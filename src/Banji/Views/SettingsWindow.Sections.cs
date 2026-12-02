@@ -1415,7 +1415,107 @@ public partial class SettingsWindow
                         if (confirm == MessageBoxResult.Yes) AppServices.Current.RestartApplication();
                     }))
             ),
-            Card(FullRow("备份说明", null, infoText)));
+            Card(FullRow("备份说明", null, infoText)),
+            Card(
+                Row("完整备份（换电脑用）",
+                    "把整个程序（含字体、运行库）和你的全部数据/配置打包成一个 zip。换电脑解压后双击 Restore 文件夹里的「一键恢复班机.bat」，免配置直接使用。",
+                    ActionButton("导出完整备份…", OnExportFullBackup, primary: false)),
+                Divider(),
+                FullRow("完整备份选项", "默认不含 AI 模型（约 1.5GB）与日志；需要连模型一起迁移时再勾选。", BuildFullBackupOptions())
+            ),
+            Card(
+                FullRow("完整备份说明", null, new TextBlock
+                {
+                    FontFamily = FontRegular,
+                    FontSize = 12.5,
+                    LineHeight = 22,
+                    Foreground = TextSecondary,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "• 完整备份包含：安装目录里的全部程序文件（Banji.exe、卸载程序、鸿蒙字体、VC++ 运行库）+ 数据目录里的全部内容（设置、花名册、课表、值日、窗口位置、AI 设置等）\n" +
+                           "• 换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复班机.bat」，会自动装字体、建快捷方式、恢复数据并启动\n" +
+                           "• 恢复脚本不会删除旧数据：本机已有班机/数据会先改名备份（带时间戳）\n" +
+                           "• 同一个 zip 也可以在本机恢复\n" +
+                           $"• 当前程序目录：{AppContext.BaseDirectory}"
+                })
+            ));
+    }
+
+    private CheckBox? _fullBackupIncludeModels;
+    private CheckBox? _fullBackupIncludeLogs;
+    private TextBlock? _fullBackupStatus;
+
+    private FrameworkElement BuildFullBackupOptions()
+    {
+        _fullBackupIncludeModels = new CheckBox
+        {
+            Content = "包含 AI 模型（约 1.5GB，可选）",
+            FontFamily = FontRegular,
+            FontSize = 12.5,
+            Foreground = TextSecondary,
+            Margin = new Thickness(0, 0, 22, 0)
+        };
+        _fullBackupIncludeLogs = new CheckBox
+        {
+            Content = "包含日志（可选）",
+            FontFamily = FontRegular,
+            FontSize = 12.5,
+            Foreground = TextSecondary
+        };
+        _fullBackupStatus = new TextBlock
+        {
+            FontFamily = FontRegular,
+            FontSize = 11.5,
+            Foreground = TextSecondary,
+            Margin = new Thickness(0, 8, 0, 0),
+            TextWrapping = TextWrapping.Wrap
+        };
+        var options = new StackPanel();
+        var checks = new StackPanel { Orientation = Orientation.Horizontal };
+        checks.Children.Add(_fullBackupIncludeModels);
+        checks.Children.Add(_fullBackupIncludeLogs);
+        options.Children.Add(checks);
+        options.Children.Add(_fullBackupStatus);
+        return options;
+    }
+
+    private async void OnExportFullBackup()
+    {
+        try
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = "导出班机完整备份（换电脑用）",
+                Filter = "完整备份 (*.zip)|*.zip|所有文件 (*.*)|*.*",
+                DefaultExt = "zip",
+                AddExtension = true,
+                FileName = FullBackupService.SuggestFileName(),
+                OverwritePrompt = true
+            };
+            if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
+
+            var includeModels = _fullBackupIncludeModels.IsChecked == true;
+            var includeLogs = _fullBackupIncludeLogs.IsChecked == true;
+            _fullBackupStatus.Text = "正在打包：准备中…";
+            var progress = new Progress<double>(p =>
+            {
+                _fullBackupStatus.Text = $"正在打包… {p:P0}（程序与数据，可能需要 1~3 分钟）";
+            });
+            var size = await Task.Run(() =>
+            {
+                var service = new FullBackupService();
+                return service.Export(dialog.FileName, includeModels, includeLogs, progress);
+            });
+            _fullBackupStatus.Text = "完成：" + dialog.FileName;
+            MessageBox.Show(
+                $"完整备份导出成功！\n\n文件：{dialog.FileName}\n大小：{FormatFileSize(size)}\n\n换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复班机.bat」，即可免配置直接使用。",
+                "完整备份成功", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            _fullBackupStatus.Text = "导出失败：" + ex.Message;
+            MessageBox.Show($"导出完整备份失败：{ex.Message}", "完整备份",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnExportBackup()

@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
 .SYNOPSIS
     生成桌面统一发布目录 `Desktop\班机Releases\班机 vX.Y.Z Release`（英文资产名：安装程序 / 便携版 / README / 发布说明 / LICENSE / SHA256SUMS / 截图）。

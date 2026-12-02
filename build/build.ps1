@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
 .SYNOPSIS
     《班机》一键构建脚本：Debug 构建 + 测试 → Release 单文件 publish → 组装负载 → 构建 WPF 安装程序 → 输出 dist。

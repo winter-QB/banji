@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using Banji.Core.Abstractions;
+using Banji.Core.Backup;
 using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 using Banji.Core.Models;
@@ -189,6 +190,24 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowDayPeriodsWindow());
                 Log.Info("QA：已打开临时时间表窗口");
                 break;
+            case "fullbackup":
+            {
+                var backupPath = Path.Combine(Path.GetTempPath(), FullBackupService.SuggestFileName());
+                Log.Info($"QA：开始完整备份 -> {backupPath}");
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        var size = new FullBackupService().Export(backupPath, false, false);
+                        Log.Info($"QA：完整备份完成 {backupPath}（{size / 1024 / 1024}MB）");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("QA：完整备份失败", ex);
+                    }
+                });
+                break;
+            }
             case "nap":
                 svc.NapReminder?.TriggerNow();
                 Log.Info("QA：已触发午间 12:50 全屏强提醒");

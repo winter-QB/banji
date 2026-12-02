@@ -62,6 +62,8 @@ public partial class TimetablePanelWindow : Window
     private double _windowLeft;
     private double _windowTop;
     private DateTime _lastActivity = DateTime.Now;
+    private DateTime? _infoDimmedUntil;
+    private DispatcherTimer? _infoDimTimer;
 
     // 面板渲染签名缓存
     private string _timetableSignature = "";
@@ -525,6 +527,17 @@ public partial class TimetablePanelWindow : Window
         if (!_dragging)
         {
             _dragCandidate = false;
+            // v1.7.1：单击信息区（距下课/距放学等倒计时标签）→ 透明度 80%，5 分钟后自动恢复
+            try
+            {
+                if (!_focusActive && InfoBody is { IsVisible: true } && InfoBody.ActualHeight > 0 && InfoBody.ActualWidth > 0)
+                {
+                    var point = e.GetPosition(InfoBody);
+                    if (point.X >= 0 && point.Y >= 0 && point.X <= InfoBody.ActualWidth && point.Y <= InfoBody.ActualHeight)
+                        ToggleInfoDim();
+                }
+            }
+            catch { /* 仅交互增强，失败不影响拖动 */ }
             Dispatcher.BeginInvoke(new Action(ReassertBelowPet), DispatcherPriority.Input);
             return;
         }
@@ -542,6 +555,50 @@ public partial class TimetablePanelWindow : Window
             if (!_dragging) return;
             try { _captureHost?.CaptureMouse(); } catch { /* ignore */ }
         }), DispatcherPriority.Input);
+    }
+
+    /// <summary>v1.7.1：点击倒计时信息区切换 80% 透明度；已淡化时再点立即恢复。</summary>
+    private void ToggleInfoDim()
+    {
+        try
+        {
+            if (_infoDimmedUntil is { } until && DateTime.Now < until)
+            {
+                RestoreInfoOpacity();
+                return;
+            }
+            InfoBody.Opacity = 0.8;
+            _infoDimmedUntil = DateTime.Now.AddMinutes(5);
+            if (_infoDimTimer is null)
+            {
+                _infoDimTimer = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromSeconds(1)
+                };
+                _infoDimTimer.Tick += (_, _) =>
+                {
+                    if (_infoDimmedUntil is { } target && DateTime.Now >= target) RestoreInfoOpacity();
+                };
+            }
+            _infoDimTimer.Start();
+            Log.Info("下课倒计时标签已淡化到 80%，5 分钟后自动恢复");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"切换倒计时标签透明度失败：{ex.Message}");
+        }
+    }
+
+    private void RestoreInfoOpacity()
+    {
+        try
+        {
+            InfoBody.Opacity = 1.0;
+            _infoDimmedUntil = null;
+            _infoDimTimer?.Stop();
+            Log.Info("下课倒计时标签透明度已恢复");
+        }
+        catch { /* ignore */ }
     }
 
     private void EndDrag(bool cancel)
