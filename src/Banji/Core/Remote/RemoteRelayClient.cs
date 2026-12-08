@@ -76,6 +76,8 @@ public sealed class RemoteRelayClient : IDisposable
             {
                 socket = new ClientWebSocket();
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+                // 走系统代理时访问 Tailscale Funnel 会失败；远程中转直连，不经过本机代理
+                try { socket.Options.Proxy = null; } catch { /* 旧运行时忽略 */ }
                 var uri = new Uri(_url + (_url.Contains('?') ? "&" : "?") + "token=" + Uri.EscapeDataString(_token));
                 Status = "连接中…";
                 Changed?.Invoke(this, EventArgs.Empty);
