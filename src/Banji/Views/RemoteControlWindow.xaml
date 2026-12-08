@@ -53,6 +53,32 @@
 
             <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
                 <StackPanel>
+                    <TextBlock Text="永久授权密码（API Key 式）" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="#5B6472" TextWrapping="Wrap"
+                               Text="6 位数字、永久有效。生成后只显示一次，请立即保存；所有者可在自己的网页上删除自己的密码，班主任/开发者可删除其他密码。开发者固定密码 250614 永远有效。" />
+                    <TextBox x:Name="PermanentOwnerBox" Margin="0,12,0,0" Padding="10,8"
+                             FontFamily="{StaticResource Font.Regular}" FontSize="13"
+                             ToolTip="所有者（必填）" />
+                    <TextBlock Text="所有者（必填）" FontSize="11" Foreground="#8A94A6" Margin="2,2,0,0" />
+                    <TextBox x:Name="PermanentSubjectBox" Margin="0,10,0,0" Padding="10,8"
+                             FontFamily="{StaticResource Font.Regular}" FontSize="13" />
+                    <TextBlock Text="所属科目（选填，如 数学 / 英语）" FontSize="11" Foreground="#8A94A6" Margin="2,2,0,0" />
+                    <CheckBox x:Name="PermanentClassTeacherBox" Content="是班主任" Margin="0,12,0,0"
+                              FontFamily="{StaticResource Font.Regular}" FontSize="13" Foreground="#42526B" />
+                    <Button Content="生成永久密码" HorizontalAlignment="Left" Margin="0,12,0,0" Padding="18,8"
+                            Click="OnGeneratePermanent" Background="#317FFF" Foreground="White" BorderThickness="0" />
+                    <TextBlock x:Name="PermanentCodeText" Margin="0,10,0,0" FontSize="16"
+                               FontFamily="{StaticResource Font.Bold}" Foreground="#D92D20" TextWrapping="Wrap" />
+                    <TextBlock Text="已有永久密码" FontSize="12" Foreground="#5B6472" Margin="0,12,0,0" />
+                    <ListBox x:Name="PermanentKeysList" Height="110" Margin="0,6,0,0" BorderThickness="0"
+                             Background="Transparent" FontSize="12" />
+                    <Button Content="删除选中" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="14,6"
+                            Click="OnDeletePermanent" Background="#FFECEC" Foreground="#D92D20" BorderThickness="0" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
+                <StackPanel>
                     <Grid>
                         <TextBlock Text="已连接设备" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
                         <Button Content="全部断开" HorizontalAlignment="Right" Padding="12,6"

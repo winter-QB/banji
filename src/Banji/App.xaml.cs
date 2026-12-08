@@ -194,6 +194,16 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowRemoteControlWindow());
                 Log.Info("QA：已打开手机遥控窗口");
                 break;
+            case "remote-perm-test":
+            {
+                var perm = svc.RemoteControl?.PermanentKeys.Create("测试老师", "数学", true);
+                Log.Info($"QA：永久密码 owner={perm?.OwnerName} subject={perm?.Subject} code={perm?.Code} id={perm?.Id} classTeacher={perm?.IsClassTeacher}");
+                break;
+            }
+            case "remote-perm-list":
+                foreach (var k in svc.RemoteControl?.PermanentKeys.Snapshot() ?? Array.Empty<Banji.Core.Remote.PermanentAccessKey>())
+                    Log.Info($"QA：永久密码 {k.OwnerName} / {k.Subject} / 班主任={k.IsClassTeacher} / id={k.Id}");
+                break;
             case "remote":
                 Log.Info($"QA：手机遥控 running={svc.RemoteControl?.IsRunning} url={svc.RemoteControl?.Url} sessions={svc.RemoteControl?.Sessions().Count}");
                 break;

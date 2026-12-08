@@ -13,6 +13,7 @@ namespace Banji.Views;
 public partial class RemoteControlWindow : Window
 {
     private readonly DispatcherTimer _refreshTimer;
+    private readonly List<PermanentAccessKey> _permanentKeys = new();
 
     public RemoteControlWindow()
     {
@@ -32,6 +33,89 @@ public partial class RemoteControlWindow : Window
 
     private static RemoteControlService? Service =>
         AppServices.IsInitialized ? AppServices.Current.RemoteControl : null;
+
+    private void OnGeneratePermanent(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var owner = PermanentOwnerBox.Text.Trim();
+            if (string.IsNullOrEmpty(owner))
+            {
+                MessageBox.Show("请填写所有者（必填）。", "永久授权密码", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var subject = PermanentSubjectBox.Text.Trim();
+            var isClassTeacher = PermanentClassTeacherBox.IsChecked == true;
+            var key = Service?.PermanentKeys.Create(owner, subject, isClassTeacher);
+            if (key is null) return;
+            PermanentCodeText.Text = $"永久密码：{key.Code}（只显示这一次，请立即保存！）";
+            MessageBox.Show(
+                $"永久授权密码：{key.Code}\n\n⚠ 只显示这一次，关闭后无法再查看！\n请立即保存并交给 {owner}。\n所有者：{owner}\n科目：{(string.IsNullOrEmpty(subject) ? "未填写" : subject)}\n班主任：{(isClassTeacher ? "是" : "否")}",
+                "请保存永久密码", MessageBoxButton.OK, MessageBoxImage.Warning);
+            PermanentOwnerBox.Text = "";
+            PermanentSubjectBox.Text = "";
+            PermanentClassTeacherBox.IsChecked = false;
+            RefreshPermanentList();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"生成失败：{ex.Message}", "永久授权密码", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnDeletePermanent(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var index = PermanentKeysList.SelectedIndex;
+            if (index < 0 || index >= _permanentKeys.Count)
+            {
+                MessageBox.Show("请先在列表里选中要删除的永久密码。", "永久授权密码");
+                return;
+            }
+            var key = _permanentKeys[index];
+            if (PermanentAccessStore.IsDeveloperId(key.Id))
+            {
+                MessageBox.Show("开发者的固定密码不可删除。", "永久授权密码");
+                return;
+            }
+            if (MessageBox.Show($"确定删除「{key.OwnerName}」的永久密码？对方会立即失效。", "删除永久密码",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+            Service?.PermanentKeys.Delete(key.Id);
+            PermanentCodeText.Text = "";
+            RefreshPermanentList();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"删除失败：{ex.Message}", "永久授权密码", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void RefreshPermanentList()
+    {
+        try
+        {
+            _permanentKeys.Clear();
+            if (Service is not null) _permanentKeys.AddRange(Service.PermanentKeys.Snapshot());
+            _permanentKeys.Add(Service?.PermanentKeys.DeveloperKey ?? new PermanentAccessKey
+            {
+                Id = PermanentAccessStore.DeveloperId,
+                Code = PermanentAccessStore.DeveloperCode,
+                OwnerName = PermanentAccessStore.DeveloperName,
+                IsClassTeacher = true
+            });
+            PermanentKeysList.ItemsSource = _permanentKeys.Select(k =>
+                k.Id == PermanentAccessStore.DeveloperId
+                    ? $"{k.OwnerName} · 班主任 · 固定密码 {PermanentAccessStore.DeveloperCode}（不可删除）"
+                    : $"{k.OwnerName}{(string.IsNullOrWhiteSpace(k.Subject) ? "" : " · " + k.Subject)}{(k.IsClassTeacher ? " · 班主任" : "")} · 创建 {k.CreatedAt:MM-dd HH:mm}")
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"刷新永久密码列表失败：{ex.Message}");
+        }
+    }
 
     private void RefreshStatus()
     {
@@ -62,6 +146,7 @@ public partial class RemoteControlWindow : Window
             SessionsList.ItemsSource = sessions.Select(s =>
                 $"{s.RoleName} · {s.Ip} · 连接 {s.CreatedAt:HH:mm} · 最近 {s.LastSeen:HH:mm}").ToList();
             if (sessions.Count == 0) SessionsList.ItemsSource = new[] { "暂无设备连接" };
+            RefreshPermanentList();
         }
         catch (Exception ex)
         {

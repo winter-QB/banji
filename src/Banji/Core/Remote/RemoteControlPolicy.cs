@@ -49,7 +49,8 @@ public static class RemotePolicy
         "state" or "refresh" => true,
         "pick" or "timer.start" or "timer.stopwatch" or "timer.cancel"
             or "pet.show" or "pet.hide" or "table.show" or "table.hide" => RemoteRoles.CanControl(role),
-        "timetable.set" or "timetable.clear" or "notice.send" => RemoteRoles.CanModifyTimetable(role),
+        "timetable.set" or "timetable.clear" or "notice.send"
+            or "auth.delete-self" or "auth.delete-key" => RemoteRoles.CanModifyTimetable(role),
         _ => false
     };
 }

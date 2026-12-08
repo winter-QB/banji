@@ -38,6 +38,7 @@ internal static class RemotePage
   .list .ops button { padding:8px 10px; font-size:12px; }
   .badge { display:inline-block; padding:3px 8px; border-radius:999px; background:#e8f0ff; color:#2463d4; font-size:11px; margin-left:6px; }
   .hidden { display:none !important; }
+  .highlight { background:#FFF3D6; box-shadow:inset 0 0 0 1px #F3D48A; border-radius:10px; padding:8px; }
   #pairCard input { width:100%; font-size:26px; letter-spacing:10px; text-align:center; border:1px solid #dbe4f2; border-radius:12px; padding:12px; outline:none; margin:12px 0; }
   #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:13px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
   #toast.show { opacity:1; }
@@ -110,6 +111,14 @@ internal static class RemotePage
       <p class="muted">消息会显示在教室电脑上：气泡是轻提醒，霸屏是全屏（和计时器超时同级）。</p>
       <textarea id="decreeText" maxlength="200" placeholder="输入要传的话…"
                 style="width:100%;min-height:90px;margin-top:10px;padding:12px;border:1px solid #dbe4f2;border-radius:12px;font:inherit;resize:vertical;outline:none"></textarea>
+      <input id="decreeSignature" maxlength="24" placeholder="署名（必填，可填“无”）"
+             style="width:100%;margin-top:10px;padding:11px;border:1px solid #dbe4f2;border-radius:12px;font:inherit;outline:none">
+      <div class="row" style="margin-top:10px">
+        <span class="muted">收件人</span>
+        <select id="decreeRecipient" style="max-width:60%;padding:10px;border:1px solid #dbe4f2;border-radius:10px;font:inherit;background:#fff">
+          <option value="全班">全班</option>
+        </select>
+      </div>
       <div class="row" style="margin-top:10px">
         <label class="muted"><input type="radio" name="decreeMode" value="bubble" checked> 气泡提醒</label>
         <label class="muted"><input type="radio" name="decreeMode" value="banner"> 全屏霸屏</label>
@@ -123,6 +132,18 @@ internal static class RemotePage
         </div>
       </div>
       <button class="primary" style="width:100%;margin-top:12px" onclick="sendDecree()">传旨</button>
+    </section>
+
+    <section class="card hidden" id="permanentCard">
+      <div class="row">
+        <h2 style="margin:0">永久授权</h2>
+        <span class="badge" id="permBadge"></span>
+      </div>
+      <div id="permInfo" class="muted" style="margin-top:6px"></div>
+      <div id="permOwnActions" class="hidden" style="margin-top:10px">
+        <button class="danger" onclick="deleteMyKey()">删除我的永久授权码</button>
+      </div>
+      <ul class="list" id="permList" style="margin-top:8px"></ul>
     </section>
 
     <section class="card">
@@ -214,7 +235,9 @@ function render() {
   if (state.untilSchoolEnd !== null && state.untilSchoolEnd !== undefined) cd += (cd ? " · " : "") + "距放学 " + hhmmss(state.untilSchoolEnd);
   $("countdown").textContent = cd;
   $("nextTitle").textContent = state.next ? ("下节 " + state.next.start + " " + (state.next.course || state.next.name)) : "";
-  $("subtitle").textContent = "已连接 · " + role + " · " + state.now;
+  $("subtitle").textContent = (state.greeting || ("已连接 · " + role)) + " · " + state.now;
+  populateRecipients();
+  renderPermanent();
   if (state.timer && state.timer.running) $("subtitle").textContent += " · 计时 " + state.timer.display;
 
   const list = $("todayList");
@@ -230,6 +253,7 @@ function render() {
     time.textContent = course.start + "–" + course.end;
     left.appendChild(name); left.appendChild(time);
     li.appendChild(left);
+    if (courseHighlighted(course)) li.classList.add("highlight");
     if (state.canModifyTimetable) {
       const ops = document.createElement("div");
       ops.className = "ops";
@@ -295,10 +319,82 @@ function startTimer() {
 async function sendDecree() {
   const text = ($("decreeText").value || "").trim();
   if (!text) { showToast("先输入要传的话"); return; }
+  const signature = ($("decreeSignature").value || "").trim();
+  if (!signature) { showToast("请填写署名（可填“无”）"); return; }
+  const recipient = (($("decreeRecipient") || {}).value || "全班").trim();
   const mode = (document.querySelector("input[name=decreeMode]:checked") || {}).value || "bubble";
   const seconds = Math.max(1, Math.min(300, parseInt(($("decreeSeconds") || {}).value || "10", 10) || 10));
-  await act("notice.send", { text, mode, seconds });
+  await act("notice.send", { text, mode, seconds, signature, recipient });
   $("decreeText").value = "";
+  $("decreeSignature").value = "";
+}
+
+function populateRecipients() {
+  const sel = $("decreeRecipient");
+  if (!sel) return;
+  const current = sel.value || "全班";
+  sel.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "全班"; all.textContent = "全班"; sel.appendChild(all);
+  (state.students || []).forEach(name => {
+    const opt = document.createElement("option");
+    opt.value = name; opt.textContent = name; sel.appendChild(opt);
+  });
+  if ([...sel.options].some(o => o.value === current)) sel.value = current;
+}
+
+function courseHighlighted(course) {
+  if (!state) return false;
+  const name = (course.course || "") + " " + (course.name || "");
+  if (state.subject && name.includes(state.subject)) return true;
+  if (state.isClassTeacher && /班会|班务|德育|班主任/.test(name)) return true;
+  return false;
+}
+
+async function deleteMyKey() {
+  if (!confirm("删除后当前登录会立即失效，且无法恢复。确定删除自己的永久授权码？")) return;
+  const r = await api("/api/action", { method:"POST", body: JSON.stringify({ action:"auth.delete-self" }) });
+  if (r.data && r.data.ok) { logout(); showToast("已删除永久授权码"); }
+  else { showToast((r.data && r.data.error) || "删除失败"); }
+}
+
+async function deleteKeyById(id) {
+  if (!confirm("确定删除这个永久授权密码？对方会立即失效。")) return;
+  await act("auth.delete-key", { id });
+}
+
+function renderPermanent() {
+  const card = $("permanentCard");
+  const visible = state.hasPermanentKey || state.canDeleteOtherKeys;
+  card.classList.toggle("hidden", !visible);
+  if (!visible) return;
+  $("permBadge").textContent = state.isDeveloper ? "开发者" : state.isClassTeacher ? "班主任" : "教师";
+  $("permInfo").textContent = state.hasPermanentKey
+    ? (state.ownerName + (state.subject ? " · " + state.subject : "") + (state.isClassTeacher ? " · 班主任" : "") + " · 永久有效")
+    : "班主任/开发者可管理下面这些永久授权密码";
+  $("permOwnActions").classList.toggle("hidden", !(state.hasPermanentKey && !state.isDeveloper));
+  const list = $("permList");
+  list.innerHTML = "";
+  (state.permanentKeys || []).forEach(k => {
+    const li = document.createElement("li");
+    const left = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = k.ownerName + (k.subject ? " · " + k.subject : "") + (k.isClassTeacher ? " · 班主任" : "");
+    const meta = document.createElement("div");
+    meta.className = "time";
+    meta.textContent = k.isDeveloper ? "开发者固定密码（不可删除）" : ("创建于 " + k.createdAt);
+    left.appendChild(name); left.appendChild(meta);
+    li.appendChild(left);
+    if (!k.isDeveloper && state.canDeleteOtherKeys) {
+      const del = document.createElement("button");
+      del.className = "danger";
+      del.textContent = "删除";
+      del.onclick = () => deleteKeyById(k.id);
+      li.appendChild(del);
+    }
+    list.appendChild(li);
+  });
 }
 
 async function clearOverride() {

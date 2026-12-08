@@ -46,6 +46,9 @@ public sealed class RemoteControlService : IDisposable
 
     public event EventHandler? Changed;
 
+    /// <summary>永久授权密码存储（API Key 式）。</summary>
+    public PermanentAccessStore PermanentKeys { get; } = new();
+
     /// <summary>启动 HTTP 服务；端口被占用时自动向后找可用端口。返回是否成功。</summary>
     public bool Start(int preferredPort = 17890)
     {
@@ -142,6 +145,16 @@ public sealed class RemoteControlService : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    private void RevokeSessionsForKey(string keyId)
+    {
+        lock (_gate)
+        {
+            foreach (var token in _sessions.Where(s => s.Value.KeyId == keyId).Select(s => s.Key).ToList())
+                _sessions.Remove(token);
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     // =========================================================================
     // HTTP 服务
     // =========================================================================
@@ -206,7 +219,7 @@ public sealed class RemoteControlService : IDisposable
             var session = FindSession(request.Token);
             if (session is null) { await WriteJsonAsync(stream, 401, new { ok = false, error = "未配对或登录已过期" }); return; }
             session.LastSeen = DateTime.Now;
-            await WriteJsonAsync(stream, 200, BuildState(session.Role));
+            await WriteJsonAsync(stream, 200, BuildState(session));
             return;
         }
         if (request.Method == "POST" && path == "/api/action")
@@ -232,37 +245,55 @@ public sealed class RemoteControlService : IDisposable
             await WriteJsonAsync(stream, 400, new { ok = false, error = "配对码格式不对（6 位数字）" });
             return;
         }
-        RemoteRole role;
+
+        SessionEntry? created = null;
         lock (_gate)
         {
             Cleanup();
-            if (!_pairs.TryGetValue(code!.Trim(), out var pair))
+            if (_pairs.TryGetValue(code!.Trim(), out var pair))
             {
-                // 不区分“不存在/过期/已用”，避免被枚举
-            }
-            else if (pair.ExpiresAt < DateTime.Now)
-            {
-                _pairs.Remove(code!.Trim());
-            }
-            else
-            {
-                _pairs.Remove(code!.Trim());
-                var token = Guid.NewGuid().ToString("N");
-                var ip = request.RemoteIp;
-                _sessions[token] = new SessionEntry(role = pair.Role, token, ip);
-                Changed?.Invoke(this, EventArgs.Empty);
-                _ = WriteJsonAsync(stream, 200, new
+                if (pair.ExpiresAt < DateTime.Now)
                 {
-                    ok = true,
-                    token,
-                    role = role.ToString(),
-                    roleName = RemoteRoles.ToChinese(role),
-                    url = Url
-                });
-                return;
+                    _pairs.Remove(code.Trim());
+                }
+                else
+                {
+                    _pairs.Remove(code.Trim());
+                    var token = Guid.NewGuid().ToString("N");
+                    created = new SessionEntry(pair.Role, token, request.RemoteIp);
+                    _sessions[token] = created;
+                }
             }
         }
-        await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在班机上重新生成" });
+
+        if (created is null)
+        {
+            var permanent = PermanentKeys.FindByCode(code);
+            if (permanent is not null)
+            {
+                var token = Guid.NewGuid().ToString("N");
+                created = new SessionEntry(RemoteRole.Manager, token, request.RemoteIp, permanent);
+                lock (_gate) _sessions[token] = created;
+            }
+        }
+
+        if (created is null)
+        {
+            await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在班机上重新生成" });
+            return;
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+        await WriteJsonAsync(stream, 200, new
+        {
+            ok = true,
+            token = created.Token,
+            role = created.Role.ToString(),
+            roleName = RemoteRoles.ToChinese(created.Role),
+            ownerName = created.OwnerName,
+            greeting = created.OwnerName.Length > 0 ? $"您好，{created.OwnerName}！" : "",
+            url = Url
+        });
     }
 
     private async Task HandleActionAsync(NetworkStream stream, HttpRequest request)
@@ -293,7 +324,7 @@ public sealed class RemoteControlService : IDisposable
         string message;
         try
         {
-            message = ExecuteAction(session.Role, action!, doc.RootElement);
+            message = ExecuteAction(session, action!, doc.RootElement);
         }
         catch (Exception ex)
         {
@@ -307,12 +338,13 @@ public sealed class RemoteControlService : IDisposable
         {
             ok = true,
             message,
-            state = BuildState(session.Role)
+            state = BuildState(session)
         });
     }
 
-    private string ExecuteAction(RemoteRole role, string action, JsonElement body)
+    private string ExecuteAction(SessionEntry session, string action, JsonElement body)
     {
+        var role = session.Role;
         int IntProperty(string name, int fallback = 0) =>
             body.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : fallback;
         string? StringProperty(string name) =>
@@ -356,28 +388,53 @@ public sealed class RemoteControlService : IDisposable
                 var text = StringProperty("text")?.Trim() ?? "";
                 var mode = StringProperty("mode") ?? "bubble";
                 var seconds = Math.Clamp(IntProperty("seconds", 10), 1, 300);
+                var signature = StringProperty("signature")?.Trim() ?? "";
+                var recipient = StringProperty("recipient")?.Trim() ?? "";
                 if (string.IsNullOrEmpty(text)) throw new InvalidOperationException("传旨内容不能为空");
+                if (string.IsNullOrEmpty(signature)) throw new InvalidOperationException("传旨必须填写署名");
+                if (string.IsNullOrEmpty(recipient)) throw new InvalidOperationException("传旨必须选择收件人");
                 if (text.Length > 200) text = text[..200];
+                if (signature.Length > 24) signature = signature[..24];
+                if (recipient.Length > 24) recipient = recipient[..24];
+                var display = $"{text}\n\n—— {signature}\n致：{recipient}";
                 if (mode == "banner")
                 {
                     OnUi(() =>
                     {
-                        var window = new RemoteDecreeWindow(text, seconds);
+                        var window = new RemoteDecreeWindow(display, seconds);
                         window.Show();
                     });
-                    return $"已全屏传旨：{text}（{seconds} 秒）";
+                    return $"已全屏传旨给{recipient}（{seconds} 秒）";
                 }
                 OnUi(() =>
                 {
                     AppServices.Current.Notices.ShowToast(new Banji.Core.Abstractions.NoticeToast
                     {
-                        Title = "传旨",
-                        Message = text,
+                        Title = $"传旨 · {signature}",
+                        Message = $"{text}（致 {recipient}）",
                         Kind = Banji.Core.Abstractions.NoticeToastKind.Generic,
                         HoldMilliseconds = Math.Clamp(seconds, 1, 120) * 1000
                     });
                 });
-                return $"已发送气泡传旨：{text}（{seconds} 秒）";
+                return $"已发送气泡传旨给{recipient}（{seconds} 秒）";
+            }
+            case "auth.delete-self":
+            {
+                if (!session.HasPermanentKey) throw new InvalidOperationException("当前不是永久授权登录");
+                if (session.IsDeveloper) throw new InvalidOperationException("开发者的永久密码不可删除");
+                if (!PermanentKeys.Delete(session.KeyId))
+                    throw new InvalidOperationException("删除失败（可能已被删除）");
+                RevokeSessionsForKey(session.KeyId);
+                return "已删除你的永久授权密码，当前登录已失效";
+            }
+            case "auth.delete-key":
+            {
+                if (!session.CanDeleteOtherKeys) throw new InvalidOperationException("只有班主任或开发者可以删除其他永久密码");
+                var id = StringProperty("id")?.Trim() ?? "";
+                if (PermanentAccessStore.IsDeveloperId(id)) throw new InvalidOperationException("开发者的永久密码不可删除");
+                if (!PermanentKeys.Delete(id)) throw new InvalidOperationException("永久密码不存在或已删除");
+                RevokeSessionsForKey(id);
+                return "已删除该永久授权密码";
             }
             case "timetable.set":
             {
@@ -432,8 +489,9 @@ public sealed class RemoteControlService : IDisposable
         }
     }
 
-    private object BuildState(RemoteRole role)
+    private object BuildState(SessionEntry session)
     {
+        var role = session.Role;
         return OnUi(() =>
         {
             var svc = AppServices.Current;
@@ -447,6 +505,16 @@ public sealed class RemoteControlService : IDisposable
                 role = role.ToString(),
                 roleName = RemoteRoles.ToChinese(role),
                 now = DateTime.Now.ToString("HH:mm:ss"),
+                greeting = session.OwnerName.Length > 0
+                    ? $"您好，{session.OwnerName}！"
+                    : $"您好，{RemoteRoles.ToChinese(role)}！",
+                ownerName = session.OwnerName,
+                subject = session.Subject,
+                isClassTeacher = session.IsClassTeacher,
+                isDeveloper = session.IsDeveloper,
+                hasPermanentKey = session.HasPermanentKey,
+                ownKeyId = session.KeyId,
+                canDeleteOtherKeys = session.CanDeleteOtherKeys,
                 phase = PhaseName(snapshot.Phase),
                 current = Occurrence(snapshot.Current),
                 next = Occurrence(snapshot.Next),
@@ -464,9 +532,48 @@ public sealed class RemoteControlService : IDisposable
                 canControl = RemoteRoles.CanControl(role),
                 canModifyTimetable = RemoteRoles.CanModifyTimetable(role),
                 duty = BuildDuty(),
-                canSendDecree = RemoteRoles.CanModifyTimetable(role)
+                canSendDecree = RemoteRoles.CanModifyTimetable(role),
+                students = ActiveRosterNames(),
+                permanentKeys = session.CanDeleteOtherKeys ? PermanentKeyList() : null
             };
         })!;
+    }
+
+    private static string[] ActiveRosterNames()
+    {
+        try
+        {
+            var roster = AppServices.Current.Rosters.Active;
+            return roster?.Students.Where(s => s.IsValid).Select(s => s.DisplayName).ToArray()
+                   ?? Array.Empty<string>();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private object[] PermanentKeyList()
+    {
+        var list = PermanentKeys.Snapshot().Select(k => (object)new
+        {
+            id = k.Id,
+            ownerName = k.OwnerName,
+            subject = k.Subject,
+            isClassTeacher = k.IsClassTeacher,
+            createdAt = k.CreatedAt.ToString("MM-dd HH:mm"),
+            isDeveloper = false
+        }).ToList();
+        list.Add(new
+        {
+            id = PermanentAccessStore.DeveloperId,
+            ownerName = PermanentAccessStore.DeveloperName,
+            subject = "",
+            isClassTeacher = true,
+            createdAt = "固定",
+            isDeveloper = true
+        });
+        return list.ToArray();
     }
 
     private static object? BuildDuty()
@@ -616,13 +723,18 @@ public sealed class RemoteControlService : IDisposable
 
     private sealed class SessionEntry
     {
-        public SessionEntry(RemoteRole role, string token, string ip)
+        public SessionEntry(RemoteRole role, string token, string ip, PermanentAccessKey? permanent = null)
         {
             Role = role;
             Token = token;
             Ip = ip;
             CreatedAt = DateTime.Now;
             LastSeen = DateTime.Now;
+            KeyId = permanent?.Id ?? "";
+            OwnerName = permanent?.OwnerName ?? "";
+            Subject = permanent?.Subject ?? "";
+            IsClassTeacher = permanent?.IsClassTeacher == true;
+            IsDeveloper = PermanentAccessStore.IsDeveloperId(permanent?.Id);
         }
 
         public RemoteRole Role { get; }
@@ -630,6 +742,13 @@ public sealed class RemoteControlService : IDisposable
         public string Ip { get; }
         public DateTime CreatedAt { get; }
         public DateTime LastSeen { get; set; }
+        public string KeyId { get; }
+        public string OwnerName { get; }
+        public string Subject { get; }
+        public bool IsClassTeacher { get; }
+        public bool IsDeveloper { get; }
+        public bool HasPermanentKey => !string.IsNullOrEmpty(KeyId);
+        public bool CanDeleteOtherKeys => IsDeveloper || IsClassTeacher;
     }
 }
 

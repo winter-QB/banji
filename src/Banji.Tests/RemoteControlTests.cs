@@ -42,6 +42,38 @@ public static class RemoteControlTests
         Assert.True(RemoteRoles.CanControl(RemoteRole.Student));
     }
 
+    [BanjiTest(Name = "v1.8 手机遥控：永久密码创建/查找/删除，开发者码不可删除")]
+    public static void v18永久密码()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "banji-keys-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new PermanentAccessStore(path);
+            Assert.Equal("250614", PermanentAccessStore.DeveloperCode);
+            var dev = store.FindByCode("250614");
+            Assert.NotNull(dev);
+            Assert.True(dev!.IsClassTeacher);
+            Assert.False(store.Delete(PermanentAccessStore.DeveloperId));
+
+            var created = store.Create("张老师", "数学", true);
+            Assert.Equal("张老师", created.OwnerName);
+            Assert.Equal("数学", created.Subject);
+            Assert.True(created.IsClassTeacher);
+            Assert.True(RemotePairCodes.IsWellFormed(created.Code));
+            var found = store.FindByCode(created.Code);
+            Assert.NotNull(found);
+            Assert.Equal(created.Id, found!.Id);
+            Assert.True(store.Snapshot().Any(k => k.Id == created.Id));
+            Assert.True(store.Delete(created.Id));
+            Assert.Null(store.FindByCode(created.Code));
+            Assert.False(store.Delete(created.Id));
+        }
+        finally
+        {
+            try { System.IO.File.Delete(path); } catch { /* ignore */ }
+        }
+    }
+
     [BanjiTest(Name = "v1.8 手机遥控：设置默认关闭且端口收敛")]
     public static void v18设置默认值()
     {
