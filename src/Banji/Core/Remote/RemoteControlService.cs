@@ -49,6 +49,38 @@ public sealed class RemoteControlService : IDisposable
     /// <summary>永久授权密码存储（API Key 式）。</summary>
     public PermanentAccessStore PermanentKeys { get; } = new();
 
+    /// <summary>公网中转客户端（第二阶段）。</summary>
+    public RemoteRelayClient? Relay { get; private set; }
+
+    public string RelayStatus => Relay?.Status ?? "未启用";
+
+    public bool StartRelay(string url, string token)
+    {
+        if (!IsRunning) return false;
+        try
+        {
+            if (Relay is null)
+            {
+                Relay = new RemoteRelayClient();
+                Relay.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+            }
+            Relay.Start(url, token, $"http://127.0.0.1:{Port}");
+            Changed?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("启动远程中转失败", ex);
+            return false;
+        }
+    }
+
+    public void StopRelay()
+    {
+        Relay?.Stop();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>启动 HTTP 服务；端口被占用时自动向后找可用端口。返回是否成功。</summary>
     public bool Start(int preferredPort = 17890)
     {
@@ -105,11 +137,17 @@ public sealed class RemoteControlService : IDisposable
         }
         try { cts?.Cancel(); } catch { /* ignore */ }
         try { listener?.Stop(); } catch { /* ignore */ }
+        try { Relay?.Stop(); } catch { /* ignore */ }
         Log.Info("手机遥控已停止");
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        Stop();
+        try { Relay?.Dispose(); } catch { /* ignore */ }
+        Relay = null;
+    }
 
     /// <summary>生成一次性配对码（角色决定手机端权限）。</summary>
     public (string Code, DateTime ExpiresAt) GeneratePairCode(RemoteRole role)

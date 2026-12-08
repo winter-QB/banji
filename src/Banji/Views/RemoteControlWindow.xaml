@@ -79,6 +79,31 @@
 
             <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
                 <StackPanel>
+                    <TextBlock Text="公网远程中转（第二阶段）" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="#5B6472" TextWrapping="Wrap"
+                               Text="教室电脑主动连到 gy7 中继后，手机不在同一 Wi-Fi 时也能通过 https://gy7.tail98ac9d.ts.net/banji/ 访问。需要在 gy7 上部署 relay/server.js 并填写同一个中转密钥。" />
+                    <CheckBox x:Name="RelayEnabledBox" Content="启用远程中转" Margin="0,12,0,0"
+                              FontFamily="{StaticResource Font.Regular}" FontSize="13" Foreground="#42526B" />
+                    <TextBlock Text="中继 WebSocket 地址" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <TextBox x:Name="RelayUrlBox" Padding="10,8" Margin="0,4,0,0"
+                             FontFamily="{StaticResource Font.Regular}" FontSize="12" />
+                    <TextBlock Text="中转密钥（与 gy7 上 relay/server.js 的 --token 相同）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <TextBox x:Name="RelayTokenBox" Padding="10,8" Margin="0,4,0,0"
+                             FontFamily="{StaticResource Font.Regular}" FontSize="12" />
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="生成中转密钥" Padding="14,7" Margin="0,0,8,0" Click="OnGenerateRelayToken"
+                                Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />
+                        <Button Content="保存并连接" Padding="14,7" Margin="0,0,8,0" Click="OnSaveRelay"
+                                Background="#317FFF" Foreground="White" BorderThickness="0" />
+                        <Button Content="断开中转" Padding="14,7" Click="OnStopRelay"
+                                Background="#FFECEC" Foreground="#D92D20" BorderThickness="0" />
+                    </StackPanel>
+                    <TextBlock x:Name="RelayStatusText" Margin="0,8,0,0" FontSize="11.5" Foreground="#8A94A6" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
+                <StackPanel>
                     <Grid>
                         <TextBlock Text="已连接设备" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
                         <Button Content="全部断开" HorizontalAlignment="Right" Padding="12,6"

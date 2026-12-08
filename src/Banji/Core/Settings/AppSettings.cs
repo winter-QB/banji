@@ -63,6 +63,12 @@ public sealed class AppSettings
     public bool RemoteControlEnabled { get; set; } = false;
     /// <summary>手机遥控 HTTP 端口。</summary>
     public int RemoteControlPort { get; set; } = 17890;
+    /// <summary>v1.8.0：是否启用公网远程中转（班机主动长连 gy7）。</summary>
+    public bool RemoteRelayEnabled { get; set; } = false;
+    /// <summary>中转 WebSocket 地址。</summary>
+    public string RemoteRelayUrl { get; set; } = "wss://gy7.tail98ac9d.ts.net/banji/agent";
+    /// <summary>中转密钥（与 gy7 中继的 token 一致）。</summary>
+    public string RemoteRelayToken { get; set; } = "";
 
     // ---------------- v1.4.0：单双周 / 值周·值日 ----------------
     /// <summary>开学第一周星期一（值周轮换起点与单双周锚点共用；null = 未设置，首次配置必填）。</summary>

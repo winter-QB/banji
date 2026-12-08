@@ -14,6 +14,7 @@ public partial class RemoteControlWindow : Window
 {
     private readonly DispatcherTimer _refreshTimer;
     private readonly List<PermanentAccessKey> _permanentKeys = new();
+    private bool _relayUiLoaded;
 
     public RemoteControlWindow()
     {
@@ -147,10 +148,93 @@ public partial class RemoteControlWindow : Window
                 $"{s.RoleName} · {s.Ip} · 连接 {s.CreatedAt:HH:mm} · 最近 {s.LastSeen:HH:mm}").ToList();
             if (sessions.Count == 0) SessionsList.ItemsSource = new[] { "暂无设备连接" };
             RefreshPermanentList();
+            if (!_relayUiLoaded)
+            {
+                _relayUiLoaded = true;
+                var settings = AppServices.Current.Settings.Current;
+                RelayEnabledBox.IsChecked = settings.RemoteRelayEnabled;
+                RelayUrlBox.Text = settings.RemoteRelayUrl;
+                RelayTokenBox.Text = settings.RemoteRelayToken;
+            }
+            RelayStatusText.Text = running
+                ? $"本地服务：{(service.IsRunning ? "运行中" : "未启动")}；远程中转：{service.RelayStatus}"
+                : "本地服务未启动，远程中转依赖本地服务。";
         }
         catch (Exception ex)
         {
             Log.Warn($"刷新手机遥控状态失败：{ex.Message}");
+        }
+    }
+
+    private void OnGenerateRelayToken(object sender, RoutedEventArgs e)
+    {
+        var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        RelayTokenBox.Text = Convert.ToHexString(bytes).ToLowerInvariant();
+        MessageBox.Show("已生成中转密钥。请把它填到 gy7 的 relay/server.js 启动参数 --token= 里（两边必须一致），再点「保存并连接」。",
+            "中转密钥", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void OnSaveRelay(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var service = Service;
+            if (service is null) return;
+            var url = RelayUrlBox.Text.Trim();
+            var token = RelayTokenBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token))
+            {
+                MessageBox.Show("请填写中转地址和密钥。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var settings = AppServices.Current.Settings;
+            if (!service.IsRunning)
+            {
+                settings.Update(s => s.RemoteControlEnabled = true);
+                if (!service.Start(settings.Current.RemoteControlPort))
+                {
+                    MessageBox.Show("本地手机遥控服务启动失败，无法连接中继。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                settings.Update(s => s.RemoteControlPort = service.Port);
+            }
+            var enabled = RelayEnabledBox.IsChecked == true;
+            settings.Update(s =>
+            {
+                s.RemoteRelayEnabled = enabled;
+                s.RemoteRelayUrl = url;
+                s.RemoteRelayToken = token;
+            });
+            if (enabled)
+            {
+                if (service.StartRelay(url, token)) MessageBox.Show("已开始连接远程中转。", "远程中转");
+                else MessageBox.Show("启动中转失败。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                service.StopRelay();
+            }
+            RefreshStatus();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"保存远程中转配置失败：{ex.Message}");
+            MessageBox.Show($"保存失败：{ex.Message}", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnStopRelay(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Service?.StopRelay();
+            RelayEnabledBox.IsChecked = false;
+            AppServices.Current.Settings.Update(s => s.RemoteRelayEnabled = false);
+            RefreshStatus();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"断开远程中转失败：{ex.Message}");
         }
     }
 

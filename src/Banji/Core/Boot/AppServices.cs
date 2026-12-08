@@ -226,7 +226,11 @@ public sealed class AppServices
         {
             RemoteControl = new RemoteControlService();
             if (Settings.Current.RemoteControlEnabled)
+            {
                 RemoteControl.Start(Settings.Current.RemoteControlPort);
+                if (Settings.Current.RemoteRelayEnabled && !string.IsNullOrWhiteSpace(Settings.Current.RemoteRelayToken))
+                    RemoteControl.StartRelay(Settings.Current.RemoteRelayUrl, Settings.Current.RemoteRelayToken);
+            }
         }
         catch (Exception ex) { Log.Error("启动手机遥控服务失败", ex); }
         try { Ai.TryAutoLoad(); }

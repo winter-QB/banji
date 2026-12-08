@@ -194,6 +194,17 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowRemoteControlWindow());
                 Log.Info("QA：已打开手机遥控窗口");
                 break;
+            case "relay-test":
+                var relayOk = svc.RemoteControl?.StartRelay("ws://127.0.0.1:8090/banji/agent", "banji-relay-test") == true;
+                Log.Info($"QA：远程中转启动={relayOk}");
+                break;
+            case "relay-stop":
+                svc.RemoteControl?.StopRelay();
+                Log.Info("QA：远程中转已停止");
+                break;
+            case "relay":
+                Log.Info($"QA：远程中转 status={svc.RemoteControl?.RelayStatus}");
+                break;
             case "remote-perm-test":
             {
                 var perm = svc.RemoteControl?.PermanentKeys.Create("测试老师", "数学", true);
