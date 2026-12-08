@@ -158,6 +158,11 @@ internal static class RemotePage
 
 <script>
 const TOKEN_KEY = "banji_remote_token";
+// 兼容：局域网根路径、/banji（无尾斜杠）、/banji/ 三种情况
+const API_BASE = (() => {
+  const p = location.pathname || "/";
+  return p.endsWith("/") ? p : p + "/";
+})();
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let state = null;
 let timer = null;
@@ -178,7 +183,8 @@ async function api(path, options = {}) {
   const headers = options.headers || {};
   if (token) headers["X-Banji-Token"] = token;
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const res = await fetch(path, { ...options, headers });
+  const target = path.startsWith("/") ? API_BASE + path.slice(1) : API_BASE + path;
+  const res = await fetch(target, { ...options, headers });
   let data = null;
   try { data = await res.json(); } catch (e) { data = { ok:false, error:"网络响应异常" }; }
   if (res.status === 401) { logout(false); showToast("配对已过期，请重新连接"); }
@@ -189,7 +195,7 @@ async function pair() {
   const code = ($("codeInput").value || "").trim();
   if (!/^\d{6}$/.test(code)) { $("pairHint").textContent = "请输入 6 位数字配对码"; return; }
   $("pairHint").textContent = "连接中…";
-  const r = await fetch("/api/pair", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({code}) });
+  const r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({code}) });
   const data = await r.json().catch(() => ({ ok:false, error:"网络异常" }));
   if (!data.ok) { $("pairHint").textContent = data.error || "配对失败"; return; }
   token = data.token;
