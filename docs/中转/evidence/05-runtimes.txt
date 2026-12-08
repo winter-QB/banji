@@ -1,0 +1,8 @@
+﻿=== NODE ===
+v24.21.0
+v24.21.0
+v24.21.0
+=== PYTHON ===
+Python 3.12.14
+=== DOTNET ===
+Microsoft.NETCore.App 8.0.14 [C:\Program Files\dotnet\shared\Microsoft.NETCore.App]

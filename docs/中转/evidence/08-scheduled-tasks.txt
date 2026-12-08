@@ -1,0 +1,20 @@
+﻿
+TaskName                                                                 TaskPath   State
+--------                                                                 --------   -----
+Campus Wall Backup                                                       \          Ready
+Campus Wall Cert Renew                                                   \          Ready
+Campus Wall DDNS                                                         \          Ready
+Campus Wall Watchdog                                                     \          Ready
+FileBrowser证书自动续期                                                        \          Ready
+MicrosoftEdgeUpdateTaskMachineCore{001F8950-BCEF-45D9-939B-C7BBDA498141} \        Running
+MicrosoftEdgeUpdateTaskMachineUA{58071492-5786-4222-B635-83CACD76B727}   \          Ready
+Shoutan Chess Hall Watchdog                                              \          Ready
+USER_ESRV_SVC_QUEENCREEK                                                 \          Ready
+
+
+Campus Wall Backup | Last=12/08/2026 18:17:17 | Result=0 | Next=12/09/2026 03:00:00
+Campus Wall Watchdog | Last=12/08/2026 21:17:17 | Result=0 | Next=12/08/2026 21:22:22
+Campus Wall Cert Renew | Last=12/08/2026 18:17:17 | Result=0 | Next=12/09/2026 04:30:30
+Campus Wall DDNS | Last=12/08/2026 21:16:16 | Result=0 | Next=12/08/2026 21:18:18
+FileBrowser证书自动续期 | Last=11/16/2026 07:07:07 | Result=0 | Next=12/14/2026 03:00:00
+Shoutan Chess Hall Watchdog | Last=12/08/2026 21:16:16 | Result=0 | Next=12/08/2026 21:21:21

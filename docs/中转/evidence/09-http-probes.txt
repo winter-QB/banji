@@ -1,0 +1,51 @@
+﻿--- https://gy7.tail98ac9d.ts.net/
+HTTP/1.1 200 OK
+Cache-Control: no-cache, no-store, must-revalidate
+Content-Type: text/html; charset=utf-8
+Date: Tue, 08 Dec 2026 13:17:46 GMT
+X-Content-Type-Options: nosniff
+X-Xss-Protection: 1; mode=block
+Transfer-Encoding: chunked
+
+--- https://gy7.tail98ac9d.ts.net/hall
+HTTP/1.1 200 OK
+Cache-Control: no-cache
+Content-Length: 32482
+Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-0c/S4Gj1PnbhFfCL7A+oFI2ezymtKcBer6LO4f3TpbI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+Content-Type: text/html; charset=utf-8
+Date: Tue, 08 Dec 2026 13:17:46 GMT
+Referrer-Policy: no-referrer
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+
+--- https://gy7.tail98ac9d.ts.net/wall
+HTTP/1.1 200 OK
+Cache-Control: no-cache
+Content-Type: text/html; charset=utf-8
+Date: Tue, 08 Dec 2026 13:17:47 GMT
+Referrer-Policy: no-referrer
+Vary: Accept-Encoding
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+Transfer-Encoding: chunked
+
+--- https://gy7.tail98ac9d.ts.net:10000/
+HTTP/1.1 200 OK
+Cache-Control: no-cache
+Content-Length: 32482
+Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-0c/S4Gj1PnbhFfCL7A+oFI2ezymtKcBer6LO4f3TpbI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+Content-Type: text/html; charset=utf-8
+Date: Tue, 08 Dec 2026 13:17:47 GMT
+Referrer-Policy: no-referrer
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+
+--- https://127.0.0.1:8443/
+HTTP/1.1 200 OK
+Cache-Control: no-cache, no-store, must-revalidate
+Content-Type: text/html; charset=utf-8
+X-Content-Type-Options: nosniff
+X-Xss-Protection: 1; mode=block
+Date: Tue, 08 Dec 2026 13:17:47 GMT
+Transfer-Encoding: chunked
+

@@ -71,14 +71,28 @@ internal static class RemotePage
     </section>
 
     <section class="card">
+      <h2>今日值日 / 值周</h2>
+      <div id="dutyInfo" class="muted">暂无值日信息</div>
+      <ul class="list" id="dutyList"></ul>
+    </section>
+
+    <section class="card">
       <h2>快捷操作</h2>
       <div class="grid">
         <button class="primary" onclick="act('pick')">抽签</button>
-        <button onclick="act('timer.start',{minutes:5})">5 分钟倒计时</button>
         <button onclick="act('timer.stopwatch')">开始正计时</button>
         <button class="ghost" onclick="act('timer.cancel')">取消计时</button>
         <button class="ghost" id="petBtn" onclick="act('pet.toggle')">显示/隐藏宠物</button>
         <button class="ghost" id="tableBtn" onclick="act('table.toggle')">显示/隐藏课表</button>
+        <button class="ghost" onclick="startTimer()">开始倒计时</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="muted">倒计时时间</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="timerMinutes" type="number" min="1" max="120" value="5"
+                 style="width:86px;padding:10px;border:1px solid #dbe4f2;border-radius:10px;text-align:center;font-size:16px">
+          <span class="muted">分钟</span>
+        </div>
       </div>
     </section>
 
@@ -89,6 +103,26 @@ internal static class RemotePage
       </div>
       <p class="muted">班主任/授权同学可直接改课；普通同学只能查看。</p>
       <ul class="list" id="todayList"></ul>
+    </section>
+
+    <section class="card" id="decreeCard">
+      <h2>传旨（远程消息）</h2>
+      <p class="muted">消息会显示在教室电脑上：气泡是轻提醒，霸屏是全屏（和计时器超时同级）。</p>
+      <textarea id="decreeText" maxlength="200" placeholder="输入要传的话…"
+                style="width:100%;min-height:90px;margin-top:10px;padding:12px;border:1px solid #dbe4f2;border-radius:12px;font:inherit;resize:vertical;outline:none"></textarea>
+      <div class="row" style="margin-top:10px">
+        <label class="muted"><input type="radio" name="decreeMode" value="bubble" checked> 气泡提醒</label>
+        <label class="muted"><input type="radio" name="decreeMode" value="banner"> 全屏霸屏</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="muted">显示时间</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="decreeSeconds" type="number" min="1" max="300" value="10"
+                 style="width:84px;padding:10px;border:1px solid #dbe4f2;border-radius:10px;text-align:center;font-size:16px">
+          <span class="muted">秒</span>
+        </div>
+      </div>
+      <button class="primary" style="width:100%;margin-top:12px" onclick="sendDecree()">传旨</button>
     </section>
 
     <section class="card">
@@ -218,6 +252,30 @@ function render() {
   });
   $("clearBtn").classList.toggle("hidden", !state.canModifyTimetable || !state.hasTodayOverride);
   $("timetableCard").classList.toggle("hidden", false);
+  $("decreeCard").classList.toggle("hidden", !state.canSendDecree);
+
+  const duty = state.duty;
+  const dutyInfo = $("dutyInfo");
+  const dutyList = $("dutyList");
+  dutyList.innerHTML = "";
+  if (duty && (duty.group || (duty.tasks || []).length > 0)) {
+    dutyInfo.textContent = (duty.mode === "Daily" ? "今日值日" : "本周值周") + "：" + (duty.group || duty.summary || "未配置") + (duty.paused ? "（暂停）" : "");
+    (duty.tasks || []).forEach(t => {
+      const li = document.createElement("li");
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = t.name;
+      const members = document.createElement("div");
+      members.className = "time";
+      members.textContent = t.members || "未安排";
+      const left = document.createElement("div");
+      left.appendChild(name); left.appendChild(members);
+      li.appendChild(left);
+      dutyList.appendChild(li);
+    });
+  } else {
+    dutyInfo.textContent = "暂无值日信息（未配置或今天没有任务）";
+  }
 }
 
 async function act(action, payload = {}) {
@@ -227,6 +285,20 @@ async function act(action, payload = {}) {
   if (!data.ok) { showToast(data.error || "操作失败"); return; }
   if (data.message) showToast(data.message);
   if (data.state) { state = data.state; render(); } else { refresh(); }
+}
+
+function startTimer() {
+  const m = Math.max(1, Math.min(120, parseInt(($("timerMinutes") || {}).value || "5", 10) || 5));
+  act("timer.start", { minutes: m });
+}
+
+async function sendDecree() {
+  const text = ($("decreeText").value || "").trim();
+  if (!text) { showToast("先输入要传的话"); return; }
+  const mode = (document.querySelector("input[name=decreeMode]:checked") || {}).value || "bubble";
+  const seconds = Math.max(1, Math.min(300, parseInt(($("decreeSeconds") || {}).value || "10", 10) || 10));
+  await act("notice.send", { text, mode, seconds });
+  $("decreeText").value = "";
 }
 
 async function clearOverride() {

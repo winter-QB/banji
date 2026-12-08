@@ -1,0 +1,103 @@
+﻿
+Name    Enabled DefaultInboundAction
+----    ------- --------------------
+Domain     True        NotConfigured
+Private    True        NotConfigured
+Public     True        NotConfigured
+
+
+
+DisplayName                                       Profile LocalPort
+-----------                                       ------- ---------
+Delivery Optimization (TCP-In)                        Any          
+Delivery Optimization (UDP-In)                        Any          
+AllJoyn 路由器(TCP-In)                       Domain, Private          
+AllJoyn 路由器 (UDP-In)                      Domain, Private          
+DIAL 协议服务器(HTTP-In)                                Domain          
+DIAL 协议服务器(HTTP-In)                               Private          
+Windows 远程管理(HTTP-In)                     Domain, Private          
+Windows 远程管理(HTTP-In)                              Public          
+远程桌面 - 用户模式(TCP-In)                                   Any          
+远程桌面 - 用户模式(UDP-In)                                   Any          
+远程桌面 - 远程监控(TCP-In)                                   Any          
+“播放到设备”流式处理服务器(HTTP-Streaming-In)                  Domain          
+“播放到设备”流式处理服务器(HTTP-Streaming-In)                 Private          
+“播放到设备”流式处理服务器(HTTP-Streaming-In)                  Public          
+“播放到设备”流式处理服务器(RTCP-Streaming-In)                  Domain          
+“播放到设备”流式处理服务器(RTCP-Streaming-In)                 Private          
+“播放到设备”流式处理服务器(RTCP-Streaming-In)                  Public          
+“播放到设备”流式处理服务器(RTSP-Streaming-In)                  Domain          
+“播放到设备”流式处理服务器(RTSP-Streaming-In)                 Private          
+“播放到设备”流式处理服务器(RTSP-Streaming-In)                  Public          
+“播放到设备”SSDP 发现(UDP-In)                             Public          
+“播放到设备”UPnP 事件(TCP-In)                             Public          
+“播放到设备”功能(qWave-UDP-In)                   Private, Public          
+“播放到设备”功能(qWave-TCP-In)                   Private, Public          
+核心网络 - 目标不可访问(ICMPv6-In)                              Any          
+核心网络 - 数据包太大(ICMPv6-In)                               Any          
+核心网络 - 超时(ICMPv6-In)                                  Any          
+核心网络 - 参数问题(ICMPv6-In)                                Any          
+核心网络 - 邻居发现请求(ICMPv6-In)                              Any          
+核心网络 - 邻居发现播发(ICMPv6-In)                              Any          
+核心网络 - 路由器播发(ICMPv6-In)                               Any          
+核心网络 - 路由器请求(ICMPv6-In)                               Any          
+核心网络 - 多播侦听程序查询(ICMPv6-In)                            Any          
+核心网络 - 多播侦听程序报告(ICMPv6-In)                            Any          
+核心网络 - 多播侦听程序报告 v2 (ICMPv6-In)                        Any          
+核心网络 - 多播侦听程序完成(ICMPv6-In)                            Any          
+核心网络 - 需要目标不可访问的碎片(ICMPv4-In)                         Any          
+核心网络 - Internet 组管理协议(IGMP-In)                        Any          
+核心网络 - 动态主机配置协议(DHCP-In)                              Any          
+核心网络 - IPv6 的动态主机配置协议(DHCPV6-In)                      Any          
+核心网络 - Teredo (UDP-In)                                Any          
+核心网络 - IPHTTPS (TCP-In)                               Any          
+核心网络 - IPv6 (IPv6-In)                                 Any          
+mDNS (UDP-In)                                     Private          
+mDNS (UDP-In)                                      Domain          
+mDNS (UDP-In)                                      Public          
+工作或学校帐户                                   Domain, Private          
+你的账户                                      Domain, Private          
+Cortana (小娜)                              Domain, Private          
+网络发现(Pub-WSD-In)                                  Private          
+网络发现(LLMNR-UDP-In)                                Private          
+网络发现(WSD-In)                                      Private          
+网络发现(SSDP-In)                                     Private          
+网络发现(WSD Events-In)                               Private          
+网络发现(WSD EventsSecure-In)                         Private          
+网络发现(NB-Datagram-In)                              Private          
+网络发现(NB-Name-In)                                  Private          
+网络发现(UPnP-In)                                     Private          
+桌面应用 Web 查看器                      Domain, Private, Public          
+Windows 安全中心                              Domain, Private          
+FileBrowser 班级云盘 8080                                 Any          
+FileBrowser HTTPS 8443                                Any          
+Shoutan Chess Hall 3200 (手谈棋馆)                    Private          
+文件和打印机共享(LLMNR-UDP-In)                            Private          
+文件和打印机共享(回显请求 - ICMPv6-In)                        Private          
+文件和打印机共享(回显请求 - ICMPv4-In)                        Private          
+文件和打印机共享(后台打印程序服务 - RPC-EPMAP)                    Private          
+文件和打印机共享(后台打印程序服务 - RPC)                          Private          
+文件和打印机共享(NB-Datagram-In)                          Private          
+文件和打印机共享(NB-Name-In)                              Private          
+文件和打印机共享(SMB-In)                                  Private          
+文件和打印机共享(NB-Session-In)                           Private          
+Campus Wall 3300 (校园墙)                                Any          
+Campus Wall 3443 HTTPS (校园墙)                          Any          
+AweSun                                             Public          
+AweSun                                             Public          
+AweSun                                             Domain          
+AweSun                                             Domain          
+AweSun                                            Private          
+AweSun                                            Private          
+AweSunDesktopAgent                                 Public          
+AweSunDesktopAgent                                 Public          
+AweSunDesktopAgent                                 Domain          
+AweSunDesktopAgent                                 Domain          
+AweSunDesktopAgent                                Private          
+AweSunDesktopAgent                                Private          
+Microsoft Edge (mDNS-In)                              Any          
+Tailscale-Process                                     Any          
+Tailscale-In                              Domain, Private          
+Tailscale-In                              Domain, Private          
+
+

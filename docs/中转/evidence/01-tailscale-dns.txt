@@ -1,0 +1,41 @@
+﻿
+=== 'Use Tailscale DNS' status ===
+
+Tailscale DNS: enabled.
+
+Tailscale is configured to handle DNS queries on this device.
+Run 'tailscale set --accept-dns=false' to revert to your system default DNS resolver.
+
+=== MagicDNS configuration ===
+
+This is the DNS configuration provided by the coordination server to this device.
+
+MagicDNS: enabled tailnet-wide (suffix = tail98ac9d.ts.net)
+
+Other devices in your tailnet can reach this device at gy7.tail98ac9d.ts.net.
+
+Resolvers (in preference order):
+  (no resolvers configured, system default will be used: see 'System DNS configuration' below)
+
+Split DNS Routes:
+  - ts.net.                        -> 199.247.155.53
+  - ts.net.                        -> 2620:111:8007::53
+
+Search Domains:
+  - tail98ac9d.ts.net
+
+=== System DNS configuration ===
+
+This is the DNS configuration that Tailscale believes your operating system is using.
+Tailscale may use this configuration if 'Override Local DNS' is disabled in the admin console,
+or if no resolvers are provided by the coordination server.
+
+Nameservers:
+  - fe80::1271:ff:fe23:9e6f
+  - 192.168.3.1
+  - fe80::1271:ff:fe23:9e6f
+
+Search domains:
+  (no search domains found)
+
+[this is a preliminary version of this command; the output format may change in the future]

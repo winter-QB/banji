@@ -1,0 +1,13 @@
+﻿
+# Funnel on:
+#     - https://gy7.tail98ac9d.ts.net:10000
+#     - https://gy7.tail98ac9d.ts.net
+
+https://gy7.tail98ac9d.ts.net:10000 (Funnel on)
+|-- / proxy http://127.0.0.1:3200
+
+https://gy7.tail98ac9d.ts.net (Funnel on)
+|-- /     proxy https+insecure://localhost:8443
+|-- /hall proxy http://127.0.0.1:3200
+|-- /wall proxy http://127.0.0.1:3300
+

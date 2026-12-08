@@ -1,0 +1,6 @@
+﻿100.121.145.114  gy7  Qmy20110314@  windows  -  
+
+# Funnel on:
+#     - https://gy7.tail98ac9d.ts.net:10000
+#     - https://gy7.tail98ac9d.ts.net
+

@@ -1,0 +1,120 @@
+﻿===== CampusWall =====
+
+
+Name      : CampusWall
+State     : Running
+StartMode : Auto
+StartName : LocalSystem
+PathName  : D:\campus-wall\nssm.exe
+
+
+
+
+
+Application   : C:\Windows\System32\cmd.exe
+AppDirectory  : D:\campus-wall\app
+AppParameters : /c D:\campus-wall\app\run-server.cmd
+AppStdout     : D:\campus-wall\logs\service.log
+AppStderr     : D:\campus-wall\logs\service.err.log
+
+
+
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: CampusWall
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+
+===== FileBrowser_ClassCloud =====
+
+
+Name      : FileBrowser_ClassCloud
+State     : Running
+StartMode : Auto
+StartName : LocalSystem
+PathName  : C:\Program Files\FileBrowser\nssm.exe
+
+
+
+
+
+Application   : C:\Program Files\FileBrowser\filebrowser.exe
+AppDirectory  : C:\Program Files\FileBrowser
+AppParameters : -a 0.0.0.0 -p 8443 -r D:\classcloud -d C:\PROGRA~1\FILEBR~1\filebrowser.db -l D:\fb\logs\filebrowser_https.log --cert D:\fb\certs\cloud.crt --key D:\fb\certs\cloud.key
+AppStdout     : D:\fb\logs\nssm_stdout.log
+AppStderr     : D:\fb\logs\nssm_stderr.log
+
+
+
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: FileBrowser_ClassCloud
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+
+===== ShoutanChess =====
+
+
+Name      : ShoutanChess
+State     : Running
+StartMode : Auto
+StartName : LocalSystem
+PathName  : D:\Program\workshop\chinese-board-games\nssm.exe
+
+
+
+
+
+Application   : C:\Windows\System32\cmd.exe
+AppDirectory  : D:\Program\workshop\chinese-board-games
+AppParameters : /c D:\Program\workshop\chinese-board-games\run-server.cmd
+AppStdout     : D:\Program\workshop\chinese-board-games\logs\service.log
+AppStderr     : D:\Program\workshop\chinese-board-games\logs\service.err.log
+
+
+
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: ShoutanChess
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+                                       RESTART -- Delay = 30000 milliseconds.
+
+===== Tailscale =====
+
+
+Name      : Tailscale
+State     : Running
+StartMode : Auto
+StartName : LocalSystem
+PathName  : "C:\Program Files\Tailscale\tailscaled.exe"
+
+
+
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: Tailscale
+        RESET_PERIOD (in seconds)    : 60
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : 
+        FAILURE_ACTIONS              : RESTART -- Delay = 1000 milliseconds.
+                                       RESTART -- Delay = 2000 milliseconds.
+                                       RESTART -- Delay = 4000 milliseconds.
+                                       RESTART -- Delay = 9000 milliseconds.
+                                       RESTART -- Delay = 16000 milliseconds.
+                                       RESTART -- Delay = 25000 milliseconds.
+                                       RESTART -- Delay = 36000 milliseconds.
+                                       RESTART -- Delay = 49000 milliseconds.
+                                       RESTART -- Delay = 64000 milliseconds.
+

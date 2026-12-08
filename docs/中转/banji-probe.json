@@ -1,0 +1,137 @@
+{
+  "probe": {
+    "target": "gy7",
+    "target_fqdn": "gy7.tail98ac9d.ts.net",
+    "hostname": "WIN-V3DTQ8P2R8K",
+    "os": "Windows Server 2019 Standard",
+    "os_version": "10.0.17763",
+    "probed_at": "2026-12-08T21:30:00+08:00",
+    "mode": "read-only",
+    "executor": "DSH 0.2.2-rc.5 on gy7"
+  },
+  "tailscale_version": "1.104.5",
+  "tailscale_long_version": "1.104.5-t7883847-gd9218e278",
+  "node_name": "gy7",
+  "node_ip": "100.121.145.114",
+  "node_ip6": "fd7a:115c:a1e0::e930:9173",
+  "magicdns": true,
+  "magicdns_suffix": "tail98ac9d.ts.net",
+  "funnel_enabled": true,
+  "funnel_entries": [
+    "https://gy7.tail98ac9d.ts.net:443",
+    "https://gy7.tail98ac9d.ts.net:10000"
+  ],
+  "public_dns": ["185.40.234.37", "185.40.234.210", "185.40.234.172"],
+  "tls": {
+    "funnel_cert_cn": "gy7.tail98ac9d.ts.net",
+    "funnel_cert_issuer": "Let's Encrypt (YE2)",
+    "funnel_cert_expires": "2027-02-15",
+    "origin_8443_cert_expires": "2026-12-17",
+    "http_80_listening": false
+  },
+  "serve_routes": [
+    {"entry": "https://gy7.tail98ac9d.ts.net", "path": "/", "upstream": "https+insecure://localhost:8443", "funnel": true},
+    {"entry": "https://gy7.tail98ac9d.ts.net", "path": "/hall", "upstream": "http://127.0.0.1:3200", "funnel": true},
+    {"entry": "https://gy7.tail98ac9d.ts.net", "path": "/wall", "upstream": "http://127.0.0.1:3300", "funnel": true},
+    {"entry": "https://gy7.tail98ac9d.ts.net:10000", "path": "/", "upstream": "http://127.0.0.1:3200", "funnel": true}
+  ],
+  "serve_path_prefix_stripped": true,
+  "services": [
+    {
+      "name": "班级云盘",
+      "id": "FileBrowser_ClassCloud",
+      "impl": "FileBrowser v2.63.23/e8a388f8 (Go)",
+      "listen": "0.0.0.0:8443",
+      "scheme": "https",
+      "root": "D:\\classcloud",
+      "data_size_gb": 22.29,
+      "data_files": 802,
+      "api": ["/api/login", "/api/resources", "/api/raw", "/api/share"],
+      "anonymous_access": "401",
+      "auth": true,
+      "supervisor": "NSSM service, Auto, restart 30s",
+      "reverse_proxy": "funnel 443 / -> https+insecure://localhost:8443"
+    },
+    {
+      "name": "手谈棋馆",
+      "id": "ShoutanChess",
+      "impl": "custom Node 24 zero-dependency http + WebSocket v1.8.0",
+      "listen": "0.0.0.0:3200",
+      "scheme": "http",
+      "auth": false,
+      "room_model": "room number + nickname, in-memory only",
+      "supervisor": "NSSM service + 1-min scheduled watchdog + run-server.cmd loop",
+      "reverse_proxy": "funnel 443 /hall -> 127.0.0.1:3200; funnel :10000 / -> 127.0.0.1:3200",
+      "access_log": false
+    },
+    {
+      "name": "校园墙",
+      "id": "CampusWall",
+      "impl": "custom Node 24 + SQLite (WAL)",
+      "listen": ["0.0.0.0:3300", "::3443"],
+      "scheme": "http+https",
+      "db": "D:\\campus-wall\\app\\data\\campus.db",
+      "auth": "anonymous read/write (rate limited); admin login for moderation",
+      "supervisor": "NSSM service + 1-min scheduled watchdog + run-server.cmd loop",
+      "reverse_proxy": "funnel 443 /wall -> 127.0.0.1:3300",
+      "backup": "daily 03:00 to D:\\campus-wall\\backups, 14 days; Sunday zip to D:\\classcloud\\05_历史归档\\校园墙备份"
+    },
+    {
+      "name": "DSH",
+      "impl": "DeepSeek Harness desktop 0.2.2-rc.5 (Electron)",
+      "listen": "127.0.0.1:56412",
+      "scheme": "http",
+      "auth": true,
+      "anonymous_access": "401",
+      "autostart": false,
+      "config_dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop",
+      "memory_mb_approx": 1000
+    }
+  ],
+  "free_ports": [80, 8080, 8090],
+  "occupied_ports": {
+    "443": "tailscaled",
+    "3200": "node (棋馆)",
+    "3300": "node (校园墙)",
+    "3443": "node (校园墙 HTTPS)",
+    "8443": "filebrowser",
+    "10000": "tailscaled (funnel)",
+    "56412": "DSH GUI (loopback)"
+  },
+  "firewall": {
+    "profiles_enabled": true,
+    "allowed_nonstandard": [8080, 8443, 3200, 3300, 3443, 3389],
+    "required_for_loopback_relay": false
+  },
+  "runtime": {
+    "node": "24.21.0",
+    "npm": null,
+    "pnpm": "11.28.5 (DSH bundled)",
+    "python": "3.12.14 (DSH bundled)",
+    "dotnet": "8.0.14 runtime (no SDK)",
+    "go": null,
+    "git": null
+  },
+  "disk_free_gb": {"C": 282.7, "D": 891.4},
+  "disk_total_gb": {"C": 465.2, "D": 931.5},
+  "memory_total_gb": 3.9,
+  "memory_free_gb": 0.3,
+  "pagefile_gb": 16,
+  "cpu": "Intel Pentium G3260 @ 3.30GHz (2C/2T)",
+  "lan_ip": "192.168.3.5",
+  "recommended_arch": "Phase 1: LAN direct (phone and classroom PC on same Wi-Fi). Phase 2: Plan B — classroom 班机 dials out WSS to a persistent Node relay on gy7 bound to 127.0.0.1:8090, exposed via 'tailscale serve --bg --set-path=/banji', with one-time pairing code + long-lived token. Do not host the relay inside DSH.",
+  "plan_notes": {
+    "A": "0 server change, 2 client installs (phone + classroom PC in tailnet); lowest latency; highest teacher friction.",
+    "B": "1 new NSSM service + 1 serve command; zero change to existing services; teacher installs nothing; recommended.",
+    "C": "classroom PC must join tailnet + per-device reverse proxy; equals A client cost plus B server cost; not cost-effective."
+  },
+  "risks": [
+    "/hall and :10000 have no authentication and are publicly reachable",
+    "/wall allows anonymous read and write (rate-limited only)",
+    "8443 origin certificate expires 2026-12-17 (9 days)",
+    "only ~0.3 GB free RAM of 3.9 GB total",
+    "DSH has no autostart and depends on a desktop session; unsuitable as relay host",
+    "chess hall has no request-level access log",
+    "Funnel is true public exposure; any new path is internet-scannable"
+  ]
+}

@@ -7,6 +7,7 @@ using System.Windows;
 using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 using Banji.Core.Models;
+using Banji.Views;
 
 namespace Banji.Core.Remote;
 
@@ -350,6 +351,34 @@ public sealed class RemoteControlService : IDisposable
             case "table.hide":
                 OnUi(() => { AppServices.Current.Settings.Update(s => s.ShowTimetablePanel = false); AppServices.Current.Clock.Refresh(); });
                 return "已隐藏课表";
+            case "notice.send":
+            {
+                var text = StringProperty("text")?.Trim() ?? "";
+                var mode = StringProperty("mode") ?? "bubble";
+                var seconds = Math.Clamp(IntProperty("seconds", 10), 1, 300);
+                if (string.IsNullOrEmpty(text)) throw new InvalidOperationException("传旨内容不能为空");
+                if (text.Length > 200) text = text[..200];
+                if (mode == "banner")
+                {
+                    OnUi(() =>
+                    {
+                        var window = new RemoteDecreeWindow(text, seconds);
+                        window.Show();
+                    });
+                    return $"已全屏传旨：{text}（{seconds} 秒）";
+                }
+                OnUi(() =>
+                {
+                    AppServices.Current.Notices.ShowToast(new Banji.Core.Abstractions.NoticeToast
+                    {
+                        Title = "传旨",
+                        Message = text,
+                        Kind = Banji.Core.Abstractions.NoticeToastKind.Generic,
+                        HoldMilliseconds = Math.Clamp(seconds, 1, 120) * 1000
+                    });
+                });
+                return $"已发送气泡传旨：{text}（{seconds} 秒）";
+            }
             case "timetable.set":
             {
                 var periodIndex = IntProperty("periodIndex");
@@ -433,9 +462,37 @@ public sealed class RemoteControlService : IDisposable
                 showTable = settings.ShowTimetablePanel,
                 hasTodayOverride = overrides is not null && !overrides.IsEmpty,
                 canControl = RemoteRoles.CanControl(role),
-                canModifyTimetable = RemoteRoles.CanModifyTimetable(role)
+                canModifyTimetable = RemoteRoles.CanModifyTimetable(role),
+                duty = BuildDuty(),
+                canSendDecree = RemoteRoles.CanModifyTimetable(role)
             };
         })!;
+    }
+
+    private static object? BuildDuty()
+    {
+        try
+        {
+            var duty = AppServices.Current.Duty.GetSchedule(DateOnly.FromDateTime(DateTime.Now));
+            return new
+            {
+                mode = duty.Mode.ToString(),
+                group = duty.GroupName ?? "",
+                paused = duty.IsPaused,
+                summary = duty.Summary,
+                lines = duty.PanelLines,
+                tasks = duty.Tasks.Select(t => new
+                {
+                    name = t.TaskName,
+                    members = t.MembersText,
+                    top = t.IsTopTask
+                }).ToArray()
+            };
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static object? Occurrence(CourseOccurrence? occurrence) => occurrence is null ? null : new

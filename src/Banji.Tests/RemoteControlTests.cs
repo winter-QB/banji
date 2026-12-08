@@ -19,6 +19,8 @@ public static class RemoteControlTests
 
         Assert.True(RemotePolicy.IsActionAllowed(RemoteRole.Manager, "timetable.set"));
         Assert.True(RemotePolicy.IsActionAllowed(RemoteRole.Manager, "timetable.clear"));
+        Assert.True(RemotePolicy.IsActionAllowed(RemoteRole.Manager, "notice.send"));
+        Assert.False(RemotePolicy.IsActionAllowed(RemoteRole.Student, "notice.send"));
         Assert.False(RemotePolicy.IsActionAllowed(RemoteRole.Manager, "unknown.action"));
     }
 

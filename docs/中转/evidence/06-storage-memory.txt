@@ -1,0 +1,12 @@
+﻿OS: Microsoft Windows Server 2019 Standard 10.0.17763
+LastBoot: 12/08/2026 20:45:14
+MemoryTotalGB: 3.9
+MemoryFreeGB: 0.3
+CPU: Intel(R) Pentium(R) CPU G3260 @ 3.30GHz
+
+Disks:
+C: totalGB=465.2 freeGB=282.7
+D: totalGB=931.5 freeGB=891.4
+
+Pagefile:
+D:\pagefile.sys allocatedMB=16384 usedMB=374
