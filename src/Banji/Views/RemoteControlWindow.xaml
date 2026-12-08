@@ -55,7 +55,7 @@
                 <StackPanel>
                     <TextBlock Text="永久授权密码（API Key 式）" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
                     <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="#5B6472" TextWrapping="Wrap"
-                               Text="6 位数字、永久有效。生成后只显示一次，请立即保存；所有者可在自己的网页上删除自己的密码，班主任/开发者可删除其他密码。开发者固定密码 250614 永远有效。" />
+                               Text="6 位数字、永久有效。生成后只显示一次，请立即保存；所有者可在自己的网页上删除自己的密码，班主任/开发者可删除其他密码。开发者固定密码永远有效且不对外显示。" />
                     <TextBox x:Name="PermanentOwnerBox" Margin="0,12,0,0" Padding="10,8"
                              FontFamily="{StaticResource Font.Regular}" FontSize="13"
                              ToolTip="所有者（必填）" />

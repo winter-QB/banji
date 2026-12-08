@@ -107,7 +107,7 @@ public partial class RemoteControlWindow : Window
             });
             PermanentKeysList.ItemsSource = _permanentKeys.Select(k =>
                 k.Id == PermanentAccessStore.DeveloperId
-                    ? $"{k.OwnerName} · 班主任 · 固定密码 {PermanentAccessStore.DeveloperCode}（不可删除）"
+                    ? $"{k.OwnerName} · 班主任 · 固定密码（不可删除）"
                     : $"{k.OwnerName}{(string.IsNullOrWhiteSpace(k.Subject) ? "" : " · " + k.Subject)}{(k.IsClassTeacher ? " · 班主任" : "")} · 创建 {k.CreatedAt:MM-dd HH:mm}")
                 .ToList();
         }

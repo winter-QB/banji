@@ -49,8 +49,8 @@ public static class RemoteControlTests
         try
         {
             var store = new PermanentAccessStore(path);
-            Assert.Equal("250614", PermanentAccessStore.DeveloperCode);
-            var dev = store.FindByCode("250614");
+            Assert.Equal(6, PermanentAccessStore.DeveloperCode.Length);
+            var dev = store.FindByCode(PermanentAccessStore.DeveloperCode);
             Assert.NotNull(dev);
             Assert.True(dev!.IsClassTeacher);
             Assert.False(store.Delete(PermanentAccessStore.DeveloperId));
