@@ -9,14 +9,15 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>BanjiInstaller</AssemblyName>
     <RootNamespace>Banji.Installer</RootNamespace>
-    <Version>1.7.1</Version>
-    <FileVersion>1.7.1.0</FileVersion>
-    <AssemblyVersion>1.7.1.0</AssemblyVersion>
+    <Version>1.8.0</Version>
+    <FileVersion>1.8.0.0</FileVersion>
+    <AssemblyVersion>1.8.0.0</AssemblyVersion>
     <Product>班机</Product>
     <AssemblyTitle>班机安装程序</AssemblyTitle>
     <Description>班机 — 课堂管理桌面宠物 安装程序</Description>
     <Company>Banji</Company>
     <Copyright>Copyright © 2026</Copyright>
+    <InformationalVersion>1.8.0-rc.1</InformationalVersion>
     <ApplicationIcon>Assets\banji.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

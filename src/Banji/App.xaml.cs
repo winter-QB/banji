@@ -190,6 +190,31 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowDayPeriodsWindow());
                 Log.Info("QA：已打开临时时间表窗口");
                 break;
+            case "remote-window":
+                AppServices.RunOnUi(() => svc.ShowRemoteControlWindow());
+                Log.Info("QA：已打开手机遥控窗口");
+                break;
+            case "remote":
+                Log.Info($"QA：手机遥控 running={svc.RemoteControl?.IsRunning} url={svc.RemoteControl?.Url} sessions={svc.RemoteControl?.Sessions().Count}");
+                break;
+            case "remote-start":
+            {
+                AppServices.RunOnUi(() => svc.Settings.Update(s => s.RemoteControlEnabled = true));
+                var remoteStarted = svc.RemoteControl?.Start(svc.Settings.Current.RemoteControlPort) == true;
+                Log.Info($"QA：手机遥控启动={remoteStarted} url={svc.RemoteControl?.Url}");
+                break;
+            }
+            case "remote-stop":
+                svc.RemoteControl?.Stop();
+                AppServices.RunOnUi(() => svc.Settings.Update(s => s.RemoteControlEnabled = false));
+                Log.Info("QA：手机遥控已停止");
+                break;
+            case "remote-pair":
+            {
+                var pair = svc.RemoteControl?.GeneratePairCode(Banji.Core.Remote.RemoteRole.Manager);
+                Log.Info($"QA：手机遥控管理配对码 = {pair?.Code}（{pair?.ExpiresAt:HH:mm} 过期）");
+                break;
+            }
             case "fullbackup":
             {
                 var backupPath = Path.Combine(Path.GetTempPath(), FullBackupService.SuggestFileName());

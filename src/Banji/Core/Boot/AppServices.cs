@@ -18,6 +18,7 @@ using Banji.Core.Settings;
 using Banji.Core.Timers;
 using Banji.Core.Timetable;
 using Banji.Core.Tray;
+using Banji.Core.Remote;
 using Banji.Core.WeekParityEngine;
 using Banji.Views;
 
@@ -59,6 +60,9 @@ public sealed class AppServices
 
     /// <summary>v1.6.0 班级私有版：每天 12:50 全屏强提醒（默认关闭）。</summary>
     public NapReminderService? NapReminder { get; private set; }
+
+    /// <summary>v1.8.0：手机遥控（校园局域网，默认关闭）。</summary>
+    public RemoteControlService? RemoteControl { get; private set; }
 
     private readonly List<Window> _windows = new();
     private readonly Dictionary<Window, DateTime> _shownAt = new();
@@ -218,6 +222,13 @@ public sealed class AppServices
             NapReminder.Start();
         }
         catch (Exception ex) { Log.Error("启动午间强提醒服务失败", ex); }
+        try
+        {
+            RemoteControl = new RemoteControlService();
+            if (Settings.Current.RemoteControlEnabled)
+                RemoteControl.Start(Settings.Current.RemoteControlPort);
+        }
+        catch (Exception ex) { Log.Error("启动手机遥控服务失败", ex); }
         try { Ai.TryAutoLoad(); }
         catch (Exception ex) { Log.Error("AI 自动加载失败", ex); }
         Log.Info("班机已启动");
@@ -277,6 +288,8 @@ public sealed class AppServices
             TrayIcon = null;
             NapReminder?.Dispose();
             NapReminder = null;
+            RemoteControl?.Dispose();
+            RemoteControl = null;
         }
         catch (Exception ex)
         {
@@ -394,6 +407,9 @@ public sealed class AppServices
     }
 
     public DutyWindow ShowDutyWindow() => ShowWindow(() => new DutyWindow());
+
+    /// <summary>v1.8.0：手机遥控管理窗口。</summary>
+    public RemoteControlWindow ShowRemoteControlWindow() => ShowWindow(() => new RemoteControlWindow());
 
     /// <summary>v1.7.0：临时修改当天时间表（提前放学 / 缩短课时）。</summary>
     public DayPeriodsWindow ShowDayPeriodsWindow() => ShowWindow(() => new DayPeriodsWindow());

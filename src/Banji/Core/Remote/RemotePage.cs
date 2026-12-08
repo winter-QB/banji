@@ -1,0 +1,258 @@
+namespace Banji.Core.Remote;
+
+/// <summary>v1.8.0 手机遥控网页（内嵌单页，无外部依赖；手机浏览器直接打开）。</summary>
+internal static class RemotePage
+{
+    public const string Html = """
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>班机 · 手机遥控</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family:-apple-system,"HarmonyOS Sans SC","Segoe UI",sans-serif; background:#eef3fb; color:#1f2329; }
+  header { background:linear-gradient(135deg,#317fff,#6ea8ff); color:#fff; padding:20px 18px 16px; border-radius:0 0 22px 22px; position:sticky; top:0; z-index:2; }
+  header h1 { margin:0; font-size:20px; letter-spacing:1px; }
+  header p { margin:6px 0 0; font-size:12px; opacity:.9; }
+  main { padding:14px; padding-bottom:36px; }
+  .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 6px 18px rgba(35,72,140,.07); }
+  .card h2 { margin:0 0 10px; font-size:15px; color:#42526b; font-weight:600; }
+  .big { font-size:28px; font-weight:700; color:#317fff; letter-spacing:1px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .muted { color:#8a94a6; font-size:12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  button { border:0; border-radius:12px; padding:13px 10px; font-size:14px; font-weight:600; background:#e8f0ff; color:#2463d4; }
+  button:active { transform:scale(.98); }
+  button.primary { background:#317fff; color:#fff; }
+  button.danger { background:#ffecec; color:#d92d20; }
+  button.ghost { background:#f3f5f9; color:#42526b; }
+  .list { margin:0; padding:0; list-style:none; }
+  .list li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid #f0f3f8; }
+  .list li:last-child { border-bottom:0; }
+  .list .name { font-size:14px; font-weight:600; }
+  .list .time { color:#8a94a6; font-size:12px; margin-top:2px; }
+  .list .ops { display:flex; gap:6px; }
+  .list .ops button { padding:8px 10px; font-size:12px; }
+  .badge { display:inline-block; padding:3px 8px; border-radius:999px; background:#e8f0ff; color:#2463d4; font-size:11px; margin-left:6px; }
+  .hidden { display:none !important; }
+  #pairCard input { width:100%; font-size:26px; letter-spacing:10px; text-align:center; border:1px solid #dbe4f2; border-radius:12px; padding:12px; outline:none; margin:12px 0; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:13px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
+  #toast.show { opacity:1; }
+  @media (min-width:560px) { main { max-width:520px; margin:0 auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>班机 · 手机遥控</h1>
+  <p id="subtitle">校园局域网 · 同 Wi-Fi 才能连接</p>
+</header>
+<main>
+  <section class="card" id="pairCard">
+    <h2>输入班机屏幕上的配对码</h2>
+    <p class="muted">在教室电脑的「手机遥控」窗口生成 6 位配对码，10 分钟内有效、一次使用。</p>
+    <input id="codeInput" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code">
+    <button class="primary" style="width:100%" onclick="pair()">连接班机</button>
+    <p class="muted" id="pairHint" style="margin:12px 0 0"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <section class="card">
+      <div class="row">
+        <h2 style="margin:0">当前</h2>
+        <span class="badge" id="roleBadge"></span>
+      </div>
+      <div class="big" id="currentTitle">—</div>
+      <div class="muted" id="currentTime"></div>
+      <div class="muted" id="countdown" style="margin-top:6px"></div>
+      <div class="muted" id="nextTitle" style="margin-top:4px"></div>
+    </section>
+
+    <section class="card">
+      <h2>快捷操作</h2>
+      <div class="grid">
+        <button class="primary" onclick="act('pick')">抽签</button>
+        <button onclick="act('timer.start',{minutes:5})">5 分钟倒计时</button>
+        <button onclick="act('timer.stopwatch')">开始正计时</button>
+        <button class="ghost" onclick="act('timer.cancel')">取消计时</button>
+        <button class="ghost" id="petBtn" onclick="act('pet.toggle')">显示/隐藏宠物</button>
+        <button class="ghost" id="tableBtn" onclick="act('table.toggle')">显示/隐藏课表</button>
+      </div>
+    </section>
+
+    <section class="card" id="timetableCard">
+      <div class="row">
+        <h2 style="margin:0">今日课表</h2>
+        <button class="ghost" id="clearBtn" onclick="clearOverride()">清除今日调课</button>
+      </div>
+      <p class="muted">班主任/授权同学可直接改课；普通同学只能查看。</p>
+      <ul class="list" id="todayList"></ul>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <span class="muted">连接正常 · 自动刷新</span>
+        <button class="danger" onclick="logout()">断开</button>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const TOKEN_KEY = "banji_remote_token";
+let token = localStorage.getItem(TOKEN_KEY) || "";
+let state = null;
+let timer = null;
+
+function $(id) { return document.getElementById(id); }
+function showToast(msg) {
+  const el = $("toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function hhmmss(sec) {
+  if (sec === null || sec === undefined) return "";
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h > 0 ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+async function api(path, options = {}) {
+  const headers = options.headers || {};
+  if (token) headers["X-Banji-Token"] = token;
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { ...options, headers });
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = { ok:false, error:"网络响应异常" }; }
+  if (res.status === 401) { logout(false); showToast("配对已过期，请重新连接"); }
+  return { status: res.status, data };
+}
+
+async function pair() {
+  const code = ($("codeInput").value || "").trim();
+  if (!/^\d{6}$/.test(code)) { $("pairHint").textContent = "请输入 6 位数字配对码"; return; }
+  $("pairHint").textContent = "连接中…";
+  const r = await fetch("/api/pair", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({code}) });
+  const data = await r.json().catch(() => ({ ok:false, error:"网络异常" }));
+  if (!data.ok) { $("pairHint").textContent = data.error || "配对失败"; return; }
+  token = data.token;
+  localStorage.setItem(TOKEN_KEY, token);
+  $("pairHint").textContent = "";
+  enterApp();
+}
+
+function enterApp() {
+  $("pairCard").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  if (timer) clearInterval(timer);
+  timer = setInterval(refresh, 1500);
+  refresh();
+}
+
+function logout(show = true) {
+  token = ""; localStorage.removeItem(TOKEN_KEY);
+  if (timer) { clearInterval(timer); timer = null; }
+  $("app").classList.add("hidden");
+  $("pairCard").classList.remove("hidden");
+  if (show) showToast("已断开");
+}
+
+async function refresh() {
+  if (!token) return;
+  const { data } = await api("/api/state");
+  if (!data || !data.ok) return;
+  state = data;
+  render();
+}
+
+function render() {
+  if (!state) return;
+  const role = state.roleName || "只读";
+  $("roleBadge").textContent = role;
+  const cur = state.current;
+  $("currentTitle").textContent = cur ? (cur.course || cur.name || "未设置") : state.phase;
+  $("currentTime").textContent = cur ? (cur.name + " · " + cur.start + "–" + cur.end) : (state.phase || "");
+  let cd = "";
+  if (state.untilCurrentEnd !== null && state.untilCurrentEnd !== undefined) cd = "距下课 " + hhmmss(state.untilCurrentEnd);
+  else if (state.untilNextStart !== null && state.untilNextStart !== undefined) cd = "距上课 " + hhmmss(state.untilNextStart);
+  if (state.untilSchoolEnd !== null && state.untilSchoolEnd !== undefined) cd += (cd ? " · " : "") + "距放学 " + hhmmss(state.untilSchoolEnd);
+  $("countdown").textContent = cd;
+  $("nextTitle").textContent = state.next ? ("下节 " + state.next.start + " " + (state.next.course || state.next.name)) : "";
+  $("subtitle").textContent = "已连接 · " + role + " · " + state.now;
+  if (state.timer && state.timer.running) $("subtitle").textContent += " · 计时 " + state.timer.display;
+
+  const list = $("todayList");
+  list.innerHTML = "";
+  (state.today || []).forEach(course => {
+    const li = document.createElement("li");
+    const left = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = (course.course || course.name || "未设置") + "  ";
+    const time = document.createElement("div");
+    time.className = "time";
+    time.textContent = course.start + "–" + course.end;
+    left.appendChild(name); left.appendChild(time);
+    li.appendChild(left);
+    if (state.canModifyTimetable) {
+      const ops = document.createElement("div");
+      ops.className = "ops";
+      const edit = document.createElement("button");
+      edit.textContent = "改课";
+      edit.onclick = () => {
+        const newCourse = prompt("第" + course.index + "节改成什么课？（留空表示取消这节）", course.course || "");
+        if (newCourse === null) return;
+        if (newCourse.trim() === "") { act("timetable.set", { periodIndex: course.index, cancel: true }); }
+        else { act("timetable.set", { periodIndex: course.index, course: newCourse.trim() }); }
+      };
+      const cancel = document.createElement("button");
+      cancel.className = "danger";
+      cancel.textContent = "取消";
+      cancel.onclick = () => { if (confirm("取消第" + course.index + "节？")) act("timetable.set", { periodIndex: course.index, cancel: true }); };
+      ops.appendChild(edit); ops.appendChild(cancel);
+      li.appendChild(ops);
+    }
+    list.appendChild(li);
+  });
+  $("clearBtn").classList.toggle("hidden", !state.canModifyTimetable || !state.hasTodayOverride);
+  $("timetableCard").classList.toggle("hidden", false);
+}
+
+async function act(action, payload = {}) {
+  if (!token) return;
+  const { data } = await api("/api/action", { method:"POST", body: JSON.stringify({ action, ...payload }) });
+  if (!data) return;
+  if (!data.ok) { showToast(data.error || "操作失败"); return; }
+  if (data.message) showToast(data.message);
+  if (data.state) { state = data.state; render(); } else { refresh(); }
+}
+
+async function clearOverride() {
+  if (!confirm("清除今天所有临时调课？")) return;
+  await act("timetable.clear");
+}
+
+// 兼容「宠物/课表切换」：先读状态再决定 hide/show
+const originalAct = act;
+async function toggleAction(kind) {
+  if (!state) return;
+  if (kind === "pet") await originalAct(state.hidePet ? "pet.show" : "pet.hide");
+  if (kind === "table") await originalAct(state.showTable ? "table.hide" : "table.show");
+}
+
+// 替换按钮行为
+$("petBtn").onclick = () => toggleAction("pet");
+$("tableBtn").onclick = () => toggleAction("table");
+
+// URL 里带 ?pair=123456 时自动配对（扫码直接进）
+const params = new URLSearchParams(location.search);
+const autoPair = params.get("pair");
+if (autoPair) { $("codeInput").value = autoPair; pair(); }
+else if (token) { enterApp(); }
+</script>
+</body>
+</html>
+""";
+}

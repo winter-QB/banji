@@ -1,0 +1,72 @@
+<Window x:Class="Banji.Views.RemoteControlWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="手机遥控 - 班机"
+        Width="580" Height="820"
+        WindowStartupLocation="CenterOwner"
+        Background="#F5F7FB"
+        FontFamily="{StaticResource Font.Regular}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,20,24,28">
+            <TextBlock Text="手机遥控（校园局域网）" FontFamily="{StaticResource Font.Bold}"
+                       FontSize="23" Foreground="#111827" />
+            <TextBlock x:Name="StatusText" Margin="0,6,0,0" FontSize="12.5" Foreground="#5B6472"
+                       TextWrapping="Wrap" />
+
+            <Border Background="White" CornerRadius="14" Padding="18" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="手机访问地址" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                    <TextBlock x:Name="AddressText" Margin="0,6,0,0" FontSize="14" Foreground="#317FFF"
+                               TextWrapping="Wrap" />
+                    <Image x:Name="QrImage" Width="190" Height="190" Margin="0,14,0,0"
+                           HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    <TextBlock x:Name="QrHint" Margin="0,8,0,0" FontSize="11.5" Foreground="#8A94A6"
+                               TextAlignment="Center" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button x:Name="StartButton" Content="启动服务" Padding="22,9" Margin="0,0,10,0"
+                                Click="OnStartClick" Background="#317FFF" Foreground="White" BorderThickness="0" />
+                        <Button x:Name="StopButton" Content="停止服务" Padding="22,9"
+                                Click="OnStopClick" Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="生成配对码" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="#5B6472" TextWrapping="Wrap"
+                               Text="配对码 10 分钟内有效、只能使用一次。权限决定手机端能做什么；二维码已包含配对码，手机扫码即可直接连接。" />
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="只读码" Padding="16,8" Margin="0,0,8,0" Tag="ReadOnly"
+                                Click="OnGenerateCode" Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />
+                        <Button Content="同学码" Padding="16,8" Margin="0,0,8,0" Tag="Student"
+                                Click="OnGenerateCode" Background="#E8F0FF" Foreground="#2463D4" BorderThickness="0" />
+                        <Button Content="班主任/授权码" Padding="16,8" Tag="Manager"
+                                Click="OnGenerateCode" Background="#317FFF" Foreground="White" BorderThickness="0" />
+                    </StackPanel>
+                    <TextBlock x:Name="CodeText" Margin="0,12,0,0" FontSize="18" FontFamily="{StaticResource Font.Bold}"
+                               Foreground="#D92D20" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="已连接设备" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                        <Button Content="全部断开" HorizontalAlignment="Right" Padding="12,6"
+                                Click="OnRevokeAll" Background="#FFECEC" Foreground="#D92D20" BorderThickness="0" />
+                    </Grid>
+                    <ListBox x:Name="SessionsList" Height="120" Margin="0,10,0,0" BorderThickness="0"
+                             Background="Transparent" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="#FFF8E6" CornerRadius="12" Padding="16" Margin="0,12,0,0">
+                <TextBlock FontSize="12" Foreground="#8A5A00" TextWrapping="Wrap"
+                           Text="安全提示：只为校园 Wi-Fi / 教室热点开启；不要在公共网络开放。手机与教室电脑必须在同一局域网。关闭窗口不会停止服务，可在设置里随时停止；所有写操作都需要配对码，班主任/授权码请勿外传。" />
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

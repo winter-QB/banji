@@ -829,6 +829,11 @@ public partial class SettingsWindow
                             Toggle(s.NapReminderEnabled, v => Settings.Update(x => x.NapReminderEnabled = v))
                         }
                     })
+            ),
+            Card(
+                Row("手机遥控（校园局域网）",
+                    "在同一 Wi-Fi 下用手机浏览器扫码遥控班机：看课表/抽签/计时；班主任/授权同学还能远程调课。默认关闭，可随时停止。",
+                    ActionButton("打开手机遥控…", () => AppServices.Current.ShowRemoteControlWindow()))
             ));
     }
 

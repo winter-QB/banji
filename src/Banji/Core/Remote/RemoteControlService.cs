@@ -1,0 +1,678 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using Banji.Core.Boot;
+using Banji.Core.Infrastructure;
+using Banji.Core.Models;
+
+namespace Banji.Core.Remote;
+
+public sealed record RemoteSessionInfo(string RoleName, string Ip, DateTime CreatedAt, DateTime LastSeen);
+
+/// <summary>
+/// v1.8.0 手机遥控：班机内嵌一个只监听局域网的小型 HTTP 服务（无管理员权限、无外部依赖）。
+/// 手机浏览器扫码/输配对码后可以看课表、抽签、计时，班主任/授权同学还可以远程调课。
+/// 安全：必须配对（一次性 6 位码）→ 换取会话 token；服务默认关闭，可随时停止；所有写操作校验角色。
+/// </summary>
+public sealed class RemoteControlService : IDisposable
+{
+    private const int MaxBodyBytes = 32 * 1024;
+    private const int PairCodeMinutes = 10;
+    private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(12);
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, PairEntry> _pairs = new();
+    private readonly Dictionary<string, SessionEntry> _sessions = new();
+    private TcpListener? _listener;
+    private CancellationTokenSource? _cts;
+    private int _port;
+
+    public bool IsRunning
+    {
+        get { lock (_gate) return _listener is not null; }
+    }
+
+    public int Port
+    {
+        get { lock (_gate) return _port; }
+    }
+
+    /// <summary>手机可访问的地址（局域网 IPv4），服务未启动时为 null。</summary>
+    public string? Url { get; private set; }
+
+    public event EventHandler? Changed;
+
+    /// <summary>启动 HTTP 服务；端口被占用时自动向后找可用端口。返回是否成功。</summary>
+    public bool Start(int preferredPort = 17890)
+    {
+        lock (_gate)
+        {
+            if (_listener is not null) return true;
+            TcpListener? listener = null;
+            var port = preferredPort;
+            for (var i = 0; i < 20; i++)
+            {
+                try
+                {
+                    var candidate = new TcpListener(IPAddress.Any, preferredPort + i);
+                    candidate.Start();
+                    listener = candidate;
+                    port = preferredPort + i;
+                    break;
+                }
+                catch (SocketException)
+                {
+                    // 端口被占，继续尝试下一个
+                }
+            }
+            if (listener is null)
+            {
+                Log.Warn("手机遥控启动失败：找不到可用端口");
+                return false;
+            }
+
+            _listener = listener;
+            _port = port;
+            Url = $"http://{GetLocalIPv4()}:{port}/";
+            _cts = new CancellationTokenSource();
+            _ = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+            Log.Info($"手机遥控已启动：{Url}");
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public void Stop()
+    {
+        TcpListener? listener;
+        CancellationTokenSource? cts;
+        lock (_gate)
+        {
+            listener = _listener;
+            cts = _cts;
+            _listener = null;
+            _cts = null;
+            _pairs.Clear();
+            _sessions.Clear();
+            Url = null;
+        }
+        try { cts?.Cancel(); } catch { /* ignore */ }
+        try { listener?.Stop(); } catch { /* ignore */ }
+        Log.Info("手机遥控已停止");
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose() => Stop();
+
+    /// <summary>生成一次性配对码（角色决定手机端权限）。</summary>
+    public (string Code, DateTime ExpiresAt) GeneratePairCode(RemoteRole role)
+    {
+        lock (_gate)
+        {
+            Cleanup();
+            string code;
+            do { code = RemotePairCodes.NewCode(Random.Shared.Next); }
+            while (_pairs.ContainsKey(code));
+            var expires = DateTime.Now.AddMinutes(PairCodeMinutes);
+            _pairs[code] = new PairEntry(role, expires);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return (code, expires);
+        }
+    }
+
+    public IReadOnlyList<RemoteSessionInfo> Sessions()
+    {
+        lock (_gate)
+        {
+            Cleanup();
+            return _sessions.Values
+                .OrderByDescending(s => s.LastSeen)
+                .Select(s => new RemoteSessionInfo(RemoteRoles.ToChinese(s.Role), s.Ip, s.CreatedAt, s.LastSeen))
+                .ToList();
+        }
+    }
+
+    public void RevokeAllSessions()
+    {
+        lock (_gate) _sessions.Clear();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // =========================================================================
+    // HTTP 服务
+    // =========================================================================
+
+    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(token); }
+            catch (OperationCanceledException) { break; }
+            catch (ObjectDisposedException) { break; }
+            catch (SocketException) { continue; }
+            _ = Task.Run(() => HandleClient(client), token);
+        }
+    }
+
+    private async Task HandleClient(TcpClient client)
+    {
+        using (client)
+        {
+            client.ReceiveTimeout = 6000;
+            client.SendTimeout = 6000;
+            try
+            {
+                using var stream = client.GetStream();
+                var request = await HttpRequest.ReadAsync(stream);
+                if (request is null) return;
+                await RouteAsync(stream, request);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                // 手机断开/超时：忽略
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"手机遥控请求处理失败：{ex.Message}");
+            }
+        }
+    }
+
+    private async Task RouteAsync(NetworkStream stream, HttpRequest request)
+    {
+        var path = request.Path;
+        if (request.Method == "GET" && path == "/")
+        {
+            await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(RemotePage.Html));
+            return;
+        }
+        if (request.Method == "GET" && path == "/favicon.ico")
+        {
+            await WriteResponseAsync(stream, 204, "text/plain", Array.Empty<byte>());
+            return;
+        }
+        if (request.Method == "POST" && path == "/api/pair")
+        {
+            await HandlePairAsync(stream, request);
+            return;
+        }
+        if (request.Method == "GET" && path == "/api/state")
+        {
+            var session = FindSession(request.Token);
+            if (session is null) { await WriteJsonAsync(stream, 401, new { ok = false, error = "未配对或登录已过期" }); return; }
+            session.LastSeen = DateTime.Now;
+            await WriteJsonAsync(stream, 200, BuildState(session.Role));
+            return;
+        }
+        if (request.Method == "POST" && path == "/api/action")
+        {
+            await HandleActionAsync(stream, request);
+            return;
+        }
+        await WriteJsonAsync(stream, 404, new { ok = false, error = "未知请求" });
+    }
+
+    private async Task HandlePairAsync(NetworkStream stream, HttpRequest request)
+    {
+        string? code = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(request.Body);
+            if (doc.RootElement.TryGetProperty("code", out var codeEl)) code = codeEl.GetString();
+        }
+        catch (JsonException) { /* fallthrough */ }
+
+        if (!RemotePairCodes.IsWellFormed(code))
+        {
+            await WriteJsonAsync(stream, 400, new { ok = false, error = "配对码格式不对（6 位数字）" });
+            return;
+        }
+        RemoteRole role;
+        lock (_gate)
+        {
+            Cleanup();
+            if (!_pairs.TryGetValue(code!.Trim(), out var pair))
+            {
+                // 不区分“不存在/过期/已用”，避免被枚举
+            }
+            else if (pair.ExpiresAt < DateTime.Now)
+            {
+                _pairs.Remove(code!.Trim());
+            }
+            else
+            {
+                _pairs.Remove(code!.Trim());
+                var token = Guid.NewGuid().ToString("N");
+                var ip = request.RemoteIp;
+                _sessions[token] = new SessionEntry(role = pair.Role, token, ip);
+                Changed?.Invoke(this, EventArgs.Empty);
+                _ = WriteJsonAsync(stream, 200, new
+                {
+                    ok = true,
+                    token,
+                    role = role.ToString(),
+                    roleName = RemoteRoles.ToChinese(role),
+                    url = Url
+                });
+                return;
+            }
+        }
+        await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在班机上重新生成" });
+    }
+
+    private async Task HandleActionAsync(NetworkStream stream, HttpRequest request)
+    {
+        string? action = null;
+        var session = FindSession(request.Token);
+        if (session is null)
+        {
+            await WriteJsonAsync(stream, 401, new { ok = false, error = "未配对或登录已过期" });
+            return;
+        }
+        session.LastSeen = DateTime.Now;
+        JsonDocument? doc = null;
+        try
+        {
+            doc = JsonDocument.Parse(request.Body);
+            if (doc.RootElement.TryGetProperty("action", out var actionEl)) action = actionEl.GetString();
+        }
+        catch (JsonException) { /* fallthrough */ }
+
+        if (string.IsNullOrWhiteSpace(action) || !RemotePolicy.IsActionAllowed(session.Role, action!))
+        {
+            await WriteJsonAsync(stream, 403, new { ok = false, error = "当前角色没有这个权限" });
+            doc?.Dispose();
+            return;
+        }
+
+        string message;
+        try
+        {
+            message = ExecuteAction(session.Role, action!, doc.RootElement);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"手机遥控动作 {action} 失败：{ex.Message}");
+            await WriteJsonAsync(stream, 500, new { ok = false, error = ex.Message });
+            doc?.Dispose();
+            return;
+        }
+        doc?.Dispose();
+        await WriteJsonAsync(stream, 200, new
+        {
+            ok = true,
+            message,
+            state = BuildState(session.Role)
+        });
+    }
+
+    private string ExecuteAction(RemoteRole role, string action, JsonElement body)
+    {
+        int IntProperty(string name, int fallback = 0) =>
+            body.TryGetProperty(name, out var el) && el.TryGetInt32(out var v) ? v : fallback;
+        string? StringProperty(string name) =>
+            body.TryGetProperty(name, out var el) ? el.GetString() : null;
+        bool BoolProperty(string name) =>
+            body.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.True;
+
+        switch (action)
+        {
+            case "pick":
+            {
+                var result = OnUi(() => AppServices.Current.Picker.Pick());
+                return $"抽中：{result.Student.DisplayName}";
+            }
+            case "timer.start":
+            {
+                var minutes = Math.Clamp(IntProperty("minutes", 5), 1, 120);
+                OnUi(() => AppServices.Current.Timers.StartCountdown(TimeSpan.FromMinutes(minutes)));
+                return $"倒计时 {minutes} 分钟已开始";
+            }
+            case "timer.stopwatch":
+                OnUi(() => AppServices.Current.Timers.StartStopwatch());
+                return "正计时已开始";
+            case "timer.cancel":
+                OnUi(() => AppServices.Current.Timers.Cancel());
+                return "计时已取消";
+            case "pet.show":
+                OnUi(() => { AppServices.Current.Settings.Update(s => s.HidePet = false); AppServices.Current.Clock.Refresh(); });
+                return "已显示宠物";
+            case "pet.hide":
+                OnUi(() => { AppServices.Current.Settings.Update(s => s.HidePet = true); AppServices.Current.Clock.Refresh(); });
+                return "已隐藏宠物";
+            case "table.show":
+                OnUi(() => { AppServices.Current.Settings.Update(s => s.ShowTimetablePanel = true); AppServices.Current.Clock.Refresh(); });
+                return "已显示课表";
+            case "table.hide":
+                OnUi(() => { AppServices.Current.Settings.Update(s => s.ShowTimetablePanel = false); AppServices.Current.Clock.Refresh(); });
+                return "已隐藏课表";
+            case "timetable.set":
+            {
+                var periodIndex = IntProperty("periodIndex");
+                var course = StringProperty("course")?.Trim() ?? "";
+                var cancel = BoolProperty("cancel");
+                if (periodIndex <= 0) throw new InvalidOperationException("节次无效");
+                OnUi(() =>
+                {
+                    var svc = AppServices.Current;
+                    var date = DateOnly.FromDateTime(DateTime.Now);
+                    var ov = svc.Timetable.GetOverride(date) ?? new DayOverride { Date = date };
+                    ov.Date = date;
+                    if (cancel)
+                    {
+                        ov.CancelledPeriods.Add(periodIndex);
+                        ov.CourseReplacements.Remove(periodIndex);
+                    }
+                    else
+                    {
+                        ov.CancelledPeriods.Remove(periodIndex);
+                        if (string.IsNullOrEmpty(course)) ov.CourseReplacements.Remove(periodIndex);
+                        else ov.CourseReplacements[periodIndex] = course;
+                    }
+                    if (ov.IsEmpty) svc.Timetable.RemoveOverride(date);
+                    else svc.Timetable.SetOverride(ov);
+                    svc.Clock.Refresh();
+                });
+                return cancel ? $"第 {periodIndex} 节已取消" : $"第 {periodIndex} 节已改为“{course}”";
+            }
+            case "timetable.clear":
+            {
+                OnUi(() =>
+                {
+                    var svc = AppServices.Current;
+                    var date = DateOnly.FromDateTime(DateTime.Now);
+                    var ov = svc.Timetable.GetOverride(date);
+                    if (ov is null) return;
+                    ov.CourseReplacements.Clear();
+                    ov.CancelledPeriods.Clear();
+                    if (ov.IsEmpty) svc.Timetable.RemoveOverride(date);
+                    else svc.Timetable.SetOverride(ov);
+                    svc.Clock.Refresh();
+                });
+                return "已清除今天的临时调课";
+            }
+            case "refresh":
+                OnUi(() => AppServices.Current.Clock.Refresh());
+                return "已刷新";
+            default:
+                throw new InvalidOperationException("不支持的操作");
+        }
+    }
+
+    private object BuildState(RemoteRole role)
+    {
+        return OnUi(() =>
+        {
+            var svc = AppServices.Current;
+            var snapshot = svc.Clock.Current;
+            var settings = svc.Settings.Current;
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var overrides = svc.Timetable.GetOverride(today);
+            return new
+            {
+                ok = true,
+                role = role.ToString(),
+                roleName = RemoteRoles.ToChinese(role),
+                now = DateTime.Now.ToString("HH:mm:ss"),
+                phase = PhaseName(snapshot.Phase),
+                current = Occurrence(snapshot.Current),
+                next = Occurrence(snapshot.Next),
+                untilCurrentEnd = Seconds(snapshot.UntilCurrentEnd),
+                untilNextStart = Seconds(snapshot.UntilNextStart),
+                untilSchoolEnd = Seconds(snapshot.UntilSchoolEnd),
+                periodsRemaining = snapshot.PeriodsRemaining,
+                today = snapshot.Today.Select(Occurrence).ToArray(),
+                timer = svc.Timers.Current is { } timer
+                    ? new { running = true, display = timer.DisplayText, kind = timer.Kind.ToString() }
+                    : null,
+                hidePet = settings.HidePet,
+                showTable = settings.ShowTimetablePanel,
+                hasTodayOverride = overrides is not null && !overrides.IsEmpty,
+                canControl = RemoteRoles.CanControl(role),
+                canModifyTimetable = RemoteRoles.CanModifyTimetable(role)
+            };
+        })!;
+    }
+
+    private static object? Occurrence(CourseOccurrence? occurrence) => occurrence is null ? null : new
+    {
+        index = occurrence.PeriodIndex,
+        name = occurrence.PeriodName,
+        course = occurrence.Course,
+        display = occurrence.CourseDisplay,
+        start = occurrence.Start.ToString("HH:mm"),
+        end = occurrence.End.ToString("HH:mm"),
+        status = occurrence.Status.ToString()
+    };
+
+    private static int? Seconds(TimeSpan? value) =>
+        value is null ? null : Math.Max(0, (int)Math.Ceiling(value.Value.TotalSeconds));
+
+    private static string PhaseName(SchedulePhase phase) => phase switch
+    {
+        SchedulePhase.BeforeSchool => "上课前",
+        SchedulePhase.InClass => "上课中",
+        SchedulePhase.Break => "课间",
+        SchedulePhase.LunchBreak => "午休",
+        SchedulePhase.AfterSchool => "放学后",
+        SchedulePhase.NoTimetable => "无课表",
+        _ => phase.ToString()
+    };
+
+    private SessionEntry? FindSession(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        lock (_gate)
+        {
+            Cleanup();
+            if (!_sessions.TryGetValue(token, out var session)) return null;
+            if (DateTime.Now - session.LastSeen > SessionLifetime)
+            {
+                _sessions.Remove(token);
+                return null;
+            }
+            return session;
+        }
+    }
+
+    private void Cleanup()
+    {
+        var now = DateTime.Now;
+        foreach (var code in _pairs.Where(p => p.Value.ExpiresAt < now).Select(p => p.Key).ToList())
+            _pairs.Remove(code);
+        foreach (var token in _sessions.Where(s => now - s.Value.LastSeen > SessionLifetime)
+                     .Select(s => s.Key).ToList())
+            _sessions.Remove(token);
+    }
+
+    private static T OnUi<T>(Func<T> func)
+    {
+        var app = Application.Current;
+        if (app is null || app.Dispatcher.CheckAccess()) return func();
+        return app.Dispatcher.Invoke(func);
+    }
+
+    private static void OnUi(Action action)
+    {
+        var app = Application.Current;
+        if (app is null || app.Dispatcher.CheckAccess()) { action(); return; }
+        app.Dispatcher.Invoke(action);
+    }
+
+    private static string GetLocalIPv4()
+    {
+        try
+        {
+            var candidates = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up
+                            && n.NetworkInterfaceType is not NetworkInterfaceType.Loopback)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                .Select(a => a.Address.ToString())
+                .Where(ip => !ip.StartsWith("127.") && !ip.StartsWith("169.254.") && !ip.StartsWith("100."))
+                .ToList();
+            return candidates.FirstOrDefault(ip => ip.StartsWith("192.168."))
+                   ?? candidates.FirstOrDefault(ip => ip.StartsWith("10."))
+                   ?? candidates.FirstOrDefault(ip => ip.StartsWith("172."))
+                   ?? candidates.FirstOrDefault()
+                   ?? "127.0.0.1";
+        }
+        catch
+        {
+            return "127.0.0.1";
+        }
+    }
+
+    private static async Task WriteJsonAsync(NetworkStream stream, int status, object payload)
+    {
+        var json = JsonSerializer.Serialize(payload);
+        await WriteResponseAsync(stream, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
+    }
+
+    private static async Task WriteResponseAsync(NetworkStream stream, int status, string contentType, byte[] body)
+    {
+        var reason = status switch
+        {
+            200 => "OK", 204 => "No Content", 400 => "Bad Request",
+            401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found",
+            500 => "Internal Server Error", _ => "OK"
+        };
+        var header = new StringBuilder()
+            .Append("HTTP/1.1 ").Append(status).Append(' ').Append(reason).Append("\r\n")
+            .Append("Content-Type: ").Append(contentType).Append("\r\n")
+            .Append("Content-Length: ").Append(body.Length).Append("\r\n")
+            .Append("Cache-Control: no-store\r\n")
+            .Append("Connection: close\r\n")
+            .Append("\r\n")
+            .ToString();
+        var headerBytes = Encoding.ASCII.GetBytes(header);
+        await stream.WriteAsync(headerBytes);
+        if (body.Length > 0) await stream.WriteAsync(body);
+        await stream.FlushAsync();
+    }
+
+    private sealed record PairEntry(RemoteRole Role, DateTime ExpiresAt);
+
+    private sealed class SessionEntry
+    {
+        public SessionEntry(RemoteRole role, string token, string ip)
+        {
+            Role = role;
+            Token = token;
+            Ip = ip;
+            CreatedAt = DateTime.Now;
+            LastSeen = DateTime.Now;
+        }
+
+        public RemoteRole Role { get; }
+        public string Token { get; }
+        public string Ip { get; }
+        public DateTime CreatedAt { get; }
+        public DateTime LastSeen { get; set; }
+    }
+}
+
+/// <summary>极简 HTTP/1.1 请求解析（只支持本项目移动端需要的 GET/POST）。</summary>
+internal sealed class HttpRequest
+{
+    private const int MaxBodyBytes = 32 * 1024;
+
+    public string Method { get; private init; } = "GET";
+    public string Path { get; private init; } = "/";
+    public string? Token { get; private init; }
+    public string RemoteIp { get; private init; } = "";
+    public byte[] Body { get; private init; } = Array.Empty<byte>();
+
+    public static async Task<HttpRequest?> ReadAsync(NetworkStream stream)
+    {
+        var buffer = new MemoryStream();
+        var read = new byte[4096];
+        var headerEnd = -1;
+        while (headerEnd < 0)
+        {
+            var n = await stream.ReadAsync(read);
+            if (n <= 0) return null;
+            buffer.Write(read, 0, n);
+            if (buffer.Length > MaxHeaderBytes) return null;
+            var bytes = buffer.GetBuffer();
+            headerEnd = IndexOfHeaderEnd(bytes, (int)buffer.Length);
+        }
+
+        var all = buffer.ToArray();
+        var headerText = Encoding.ASCII.GetString(all, 0, headerEnd);
+        var lines = headerText.Split("\r\n");
+        if (lines.Length == 0) return null;
+        var parts = lines[0].Split(' ');
+        if (parts.Length < 2) return null;
+        var method = parts[0].ToUpperInvariant();
+        var target = parts[1];
+        var path = target;
+        var query = "";
+        var q = target.IndexOf('?');
+        if (q >= 0)
+        {
+            path = target[..q];
+            query = target[(q + 1)..];
+        }
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var colon = lines[i].IndexOf(':');
+            if (colon <= 0) continue;
+            headers[lines[i][..colon].Trim()] = lines[i][(colon + 1)..].Trim();
+        }
+        var length = 0;
+        if (headers.TryGetValue("Content-Length", out var lenText)) int.TryParse(lenText, out length);
+        if (length < 0 || length > MaxBodyBytes) return null;
+        var bodyStart = headerEnd + 4;
+        var body = new byte[length];
+        var already = all.Length - bodyStart;
+        if (already > 0) Array.Copy(all, bodyStart, body, 0, Math.Min(already, length));
+        var remaining = length - Math.Min(already, length);
+        var offset = Math.Min(already, length);
+        while (remaining > 0)
+        {
+            var n = await stream.ReadAsync(body.AsMemory(offset, remaining));
+            if (n <= 0) break;
+            offset += n;
+            remaining -= n;
+        }
+        var token = headers.TryGetValue("X-Banji-Token", out var headerToken) ? headerToken : QueryValue(query, "token");
+        return new HttpRequest
+        {
+            Method = method,
+            Path = path,
+            Token = token,
+            Body = body,
+            RemoteIp = "局域网设备"
+        };
+    }
+
+    private const int MaxHeaderBytes = 16 * 1024;
+
+    private static int IndexOfHeaderEnd(byte[] bytes, int count)
+    {
+        for (var i = 0; i + 3 < count; i++)
+        {
+            if (bytes[i] == '\r' && bytes[i + 1] == '\n' && bytes[i + 2] == '\r' && bytes[i + 3] == '\n')
+                return i;
+        }
+        return -1;
+    }
+
+    private static string? QueryValue(string query, string key)
+    {
+        if (string.IsNullOrEmpty(query)) return null;
+        foreach (var part in query.Split('&'))
+        {
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            if (part[..eq] == key) return Uri.UnescapeDataString(part[(eq + 1)..]);
+        }
+        return null;
+    }
+}

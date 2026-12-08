@@ -58,6 +58,12 @@ public sealed class AppSettings
     /// <summary>班级私有版：每天 12:50 全屏强提醒 + 语音（默认关闭，仅本班电脑开启）。</summary>
     public bool NapReminderEnabled { get; set; } = false;
 
+    // ---------------- v1.8.0：手机遥控（校园局域网） ----------------
+    /// <summary>是否在启动时自动开启手机遥控。</summary>
+    public bool RemoteControlEnabled { get; set; } = false;
+    /// <summary>手机遥控 HTTP 端口。</summary>
+    public int RemoteControlPort { get; set; } = 17890;
+
     // ---------------- v1.4.0：单双周 / 值周·值日 ----------------
     /// <summary>开学第一周星期一（值周轮换起点与单双周锚点共用；null = 未设置，首次配置必填）。</summary>
     public DateOnly? SemesterFirstWeekMonday { get; set; }
@@ -157,6 +163,7 @@ public sealed class AppSettings
         FocusNoteLengthPercent = Math.Clamp(FocusNoteLengthPercent, 20, 80);
         FocusNoteDimPercent = Math.Clamp(FocusNoteDimPercent, 0, 40);
         FocusNoteBlurRadius = Math.Clamp(FocusNoteBlurRadius, 0, 24);
+        RemoteControlPort = Math.Clamp(RemoteControlPort, 1024, 65535);
         ClassDurationMinutes = Math.Clamp(ClassDurationMinutes, 1, 600);
         BellOffsetSeconds = Math.Clamp(BellOffsetSeconds, -60, 60);
         NoticeDurationSeconds = Math.Clamp(NoticeDurationSeconds, 1, 60);
