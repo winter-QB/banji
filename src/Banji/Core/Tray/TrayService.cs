@@ -1,4 +1,4 @@
-﻿using System.Drawing;
+using System.Drawing;
 using System.Windows;
 using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
@@ -35,6 +35,8 @@ public sealed class TrayService : IDisposable
         _tableItem.Click += (_, _) => TogglePanel();
         var bringItem = new WinForms.ToolStripMenuItem("全部显示并拉回屏幕");
         bringItem.Click += (_, _) => BringBack();
+        var remoteItem = new WinForms.ToolStripMenuItem("手机遥控…");
+        remoteItem.Click += (_, _) => Run(() => AppServices.Current.ShowRemoteControlWindow());
         _settingsItem = new WinForms.ToolStripMenuItem("设置…");
         _settingsItem.Click += (_, _) => Run(() => AppServices.Current.ShowSettings());
         var exitItem = new WinForms.ToolStripMenuItem("退出班机");
@@ -44,6 +46,7 @@ public sealed class TrayService : IDisposable
             _petItem,
             _tableItem,
             bringItem,
+            remoteItem,
             new WinForms.ToolStripSeparator(),
             _settingsItem,
             new WinForms.ToolStripSeparator(),

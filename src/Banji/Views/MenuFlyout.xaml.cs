@@ -497,6 +497,9 @@ public partial class MenuFlyout : Window
     /// <summary>v1.7.0：临时调整今天的时间表（提前放学 / 缩短课时）。</summary>
     private void OnDayPeriodsClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowDayPeriodsWindow());
 
+    /// <summary>v1.8.0：打开手机遥控管理窗口。</summary>
+    private void OnRemoteControlClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowRemoteControlWindow());
+
     private void OnExitClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.Shutdown());
 
     private void CloseThen(Action action)

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Banji.Core.Boot;
@@ -39,6 +39,7 @@ public partial class FunctionsBar : UserControl
     private ToolButton _stopwatchButton = null!;
     private ToolButton _stingButton = null!;
     private ToolButton _groupingButton = null!;
+    private ToolButton _remoteButton = null!;
 
     private ButtonStyleSettings _style = new();
     private FunctionsBarLayoutMode _mode = (FunctionsBarLayoutMode)(-1);
@@ -69,12 +70,14 @@ public partial class FunctionsBar : UserControl
         _stopwatchButton = CreateButton("正计时", OnStopwatchClick);
         _stingButton = CreateButton("清醒一下", OnStingClick);
         _groupingButton = CreateButton("分组", OnGroupingClick);
+        _remoteButton = CreateButton("遥控", OnRemoteClick);
         _pickButton.ToolTip = "抽签";
         _plusButton.ToolTip = "选择花名册";
         _countdownButton.ToolTip = "倒计时";
         _stopwatchButton.ToolTip = "正计时";
         _stingButton.ToolTip = "清醒一下";
         _groupingButton.ToolTip = "随机分组";
+        _remoteButton.ToolTip = "手机遥控（校园局域网）";
     }
 
     private static ToolButton CreateButton(string text, RoutedEventHandler onClick)
@@ -134,6 +137,9 @@ public partial class FunctionsBar : UserControl
     private void OnGroupingClick(object sender, RoutedEventArgs e) => Guard("随机分组", () =>
         AppServices.Current.ShowGroupingWindow());
 
+    private void OnRemoteClick(object sender, RoutedEventArgs e) => Guard("手机遥控", () =>
+        AppServices.Current.ShowRemoteControlWindow());
+
     private static void Guard(string action, Action body)
     {
         try
@@ -161,6 +167,7 @@ public partial class FunctionsBar : UserControl
         ToolButtonStyler.Apply(_stopwatchButton, _style);
         ToolButtonStyler.Apply(_stingButton, _style);
         ToolButtonStyler.Apply(_groupingButton, _style);
+        ToolButtonStyler.Apply(_remoteButton, _style);
 
         UpdateSizes();
         UpdateTimerLabels();
@@ -190,6 +197,7 @@ public partial class FunctionsBar : UserControl
         _stopwatchButton.Width = timerWidth;
         _stingButton.Width = Math.Round(4 * fs + 12);  // 清醒一下
         _groupingButton.Width = Math.Round(2 * fs + 12); // 分组
+        _remoteButton.Width = Math.Round(2 * fs + 12);   // 遥控
 
         foreach (var button in AllButtons())
             button.Height = height;
@@ -203,6 +211,7 @@ public partial class FunctionsBar : UserControl
         yield return _stopwatchButton;
         yield return _stingButton;
         yield return _groupingButton;
+        yield return _remoteButton;
     }
 
     /// <summary>计时进行中“倒计时/正计时”按钮变“取消计时”强调样式。</summary>
@@ -251,7 +260,7 @@ public partial class FunctionsBar : UserControl
             var col0 = Math.Max(
                 Math.Max(_pickButton.Width + InnerGap + _plusButton.Width, _stopwatchButton.Width),
                 _groupingButton.Width);
-            var col1 = Math.Max(_countdownButton.Width, _stingButton.Width);
+            var col1 = Math.Max(Math.Max(_countdownButton.Width, _stingButton.Width), _remoteButton.Width);
             return col0 + Gap + col1;
         }
     }
@@ -259,7 +268,7 @@ public partial class FunctionsBar : UserControl
     private double OneRowWidth =>
         _pickButton.Width + InnerGap + _plusButton.Width + Gap +
         _countdownButton.Width + Gap + _stopwatchButton.Width + Gap + _stingButton.Width +
-        Gap + _groupingButton.Width;
+        Gap + _groupingButton.Width + Gap + _remoteButton.Width;
 
     private double TwoColumnHeight => _pickButton.Height * TwoColumnRowCount + Gap * (TwoColumnRowCount - 1);
 
@@ -331,13 +340,15 @@ public partial class FunctionsBar : UserControl
         _countdownButton.Margin = new Thickness(0, 0, Gap, 0);
         _stopwatchButton.Margin = new Thickness(0, 0, Gap, 0);
         _stingButton.Margin = new Thickness(0, 0, Gap, 0);
-        _groupingButton.Margin = new Thickness(0);
+        _groupingButton.Margin = new Thickness(0, 0, Gap, 0);
+        _remoteButton.Margin = new Thickness(0);
         row.Children.Add(_pickButton);
         row.Children.Add(_plusButton);
         row.Children.Add(_countdownButton);
         row.Children.Add(_stopwatchButton);
         row.Children.Add(_stingButton);
         row.Children.Add(_groupingButton);
+        row.Children.Add(_remoteButton);
         Host.Children.Add(row);
     }
 
@@ -365,8 +376,11 @@ public partial class FunctionsBar : UserControl
         _stingButton.Margin = new Thickness(Gap, Gap, 0, 0);
         Place(_stingButton, 1, 1);
 
-        _groupingButton.Margin = new Thickness(0, Gap, 0, 0);
+        _groupingButton.Margin = new Thickness(0, Gap, Gap, 0);
         Place(_groupingButton, 2, 0);
+
+        _remoteButton.Margin = new Thickness(0, Gap, 0, 0);
+        Place(_remoteButton, 2, 1);
     }
 
     private void Place(UIElement element, int row, int column)
@@ -383,7 +397,8 @@ public partial class FunctionsBar : UserControl
         _countdownButton.Margin = new Thickness(0, 0, 0, Gap);
         _stopwatchButton.Margin = new Thickness(0, 0, 0, Gap);
         _stingButton.Margin = new Thickness(0, 0, 0, Gap);
-        _groupingButton.Margin = new Thickness(0);
+        _groupingButton.Margin = new Thickness(0, 0, 0, Gap);
+        _remoteButton.Margin = new Thickness(0);
 
         var pickGroup = new StackPanel
         {
@@ -400,6 +415,7 @@ public partial class FunctionsBar : UserControl
         column.Children.Add(_stopwatchButton);
         column.Children.Add(_stingButton);
         column.Children.Add(_groupingButton);
+        column.Children.Add(_remoteButton);
         Host.Children.Add(column);
     }
 

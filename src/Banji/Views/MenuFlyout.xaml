@@ -170,6 +170,9 @@
                 <Button x:Name="MenuDayPeriods" Style="{StaticResource Menu.Item}" Click="OnDayPeriodsClick">
                     <TextBlock Text="临时调整今天时间表…" />
                 </Button>
+                <Button x:Name="MenuRemoteControl" Style="{StaticResource Menu.Item}" Click="OnRemoteControlClick">
+                    <TextBlock Text="手机遥控…" />
+                </Button>
 
                 <Border Height="1" Background="#EDF1F8" Margin="6,5,6,5" />
 
