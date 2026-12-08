@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
 using Banji.Core.Abstractions;
@@ -27,7 +27,8 @@ public sealed class BackupService : IBackupService
         "overrides.json",
         "pick-history.json",
         "pet-growth.json",
-        "duty.json"
+        "duty.json",
+        "remote-keys.json"
     };
 
     private readonly string _rootDir;

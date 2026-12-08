@@ -1396,7 +1396,7 @@ public partial class SettingsWindow
             LineHeight = 22,
             Foreground = TextSecondary,
             TextWrapping = TextWrapping.Wrap,
-            Text = "• 备份包含：设置、花名册、课表、临时换课、抽签历史、宠物养成\n" +
+            Text = "• 备份包含：设置、花名册、课表、临时换课、值日/单双周、抽签历史、宠物养成、远程永久授权密码\n" +
                    "• 备份文件是 .banji（本质是 zip），可以拷到 U 盘/网盘，换电脑或重装后恢复\n" +
                    "• 恢复会覆盖当前全部本地数据，建议先“导出备份”一份当前数据\n" +
                    "• 恢复后请立即重启班机；重启前不要再改设置，避免旧数据写回覆盖备份\n" +
