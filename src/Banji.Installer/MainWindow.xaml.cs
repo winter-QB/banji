@@ -25,7 +25,7 @@ public partial class MainWindow : Window
 
         if (installed is not null)
         {
-            TxtInstalledHint.Text = $"检测到已安装的班机（{installed}），继续安装会覆盖升级，你的花名册、课表和设置不会丢失。";
+            TxtInstalledHint.Text = $"检测到已安装的ClassPilot（{installed}），继续安装会覆盖升级，你的花名册、课表和设置不会丢失。";
             TxtInstalledHint.Visibility = Visibility.Visible;
         }
         else if (!InstallerEngine.PayloadAvailable)
@@ -69,7 +69,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "选择班机的安装位置",
+            Title = "选择ClassPilot的安装位置",
             Multiselect = false,
         };
         if (Directory.Exists(_installDir)) dialog.InitialDirectory = _installDir;
@@ -137,7 +137,7 @@ public partial class MainWindow : Window
         if (_installing)
         {
             e.Cancel = true;
-            MessageBox.Show(this, "安装正在进行中，请等安装完成后再关闭窗口。", "班机安装程序",
+            MessageBox.Show(this, "安装正在进行中，请等安装完成后再关闭窗口。", "ClassPilot 安装程序",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -160,7 +160,7 @@ public partial class MainWindow : Window
         {
             var exe = Path.Combine(_installDir, InstallerEngine.AppExeName);
             if (!File.Exists(exe))
-                throw new FileNotFoundException("找不到班机主程序。", exe);
+                throw new FileNotFoundException("找不到ClassPilot主程序。", exe);
             Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
@@ -170,8 +170,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "启动班机失败：" + ex.Message + "\n\n你可以从桌面或开始菜单手动启动。",
-                "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "启动ClassPilot失败：" + ex.Message + "\n\n你可以从桌面或开始菜单手动启动。",
+                "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

@@ -1,7 +1,7 @@
 <Window x:Class="Banji.Views.DayPeriodsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="临时时间表 - 班机"
+        Title="临时时间表 - ClassPilot"
         Width="780" Height="820"
         MinWidth="660" MinHeight="580"
         WindowStartupLocation="CenterScreen"

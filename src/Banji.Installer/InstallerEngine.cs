@@ -26,10 +26,10 @@ public sealed record UninstallResult(string InstallDir, bool NeedSelfCleanup, st
 /// </summary>
 public sealed class InstallerEngine
 {
-    public const string AppName = "班机";
+    public const string AppName = "ClassPilot";
     public const string AppId = "Banji";
     public const string AppExeName = "Banji.exe";
-    public const string UninstallerExeName = "卸载班机.exe";
+    public const string UninstallerExeName = "卸载ClassPilot.exe";
     public const string PayloadResourceName = "Banji.Installer.payload.zip";
     public const string FontRegistryPath = @"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
     public const string UninstallRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Banji";
@@ -101,7 +101,7 @@ public sealed class InstallerEngine
             Report(2, "正在检查安装包…");
             using var payload = OpenPayload();
 
-            Report(5, "正在退出正在运行的班机…");
+            Report(5, "正在退出正在运行的ClassPilot…");
             KillBanjiProcesses(File.Exists(Path.Combine(targetDir, AppExeName)) ? targetDir : null);
 
             Report(8, "正在准备安装目录…");
@@ -159,7 +159,7 @@ public sealed class InstallerEngine
     {
         var stream = typeof(InstallerEngine).Assembly.GetManifestResourceStream(PayloadResourceName);
         return stream ?? throw new InstallerException(
-            "安装包不完整：缺少内置的程序数据。\n请重新获取完整的「班机安装程序.exe」（不要直接使用开发构建的 exe）。");
+            "安装包不完整：缺少内置的程序数据。\n请重新获取完整的「ClassPilot 安装程序.exe」（不要直接使用开发构建的 exe）。");
     }
 
     /// <summary>按负载目录结构映射到安装目录：app/ → 安装根，fonts/ → 安装目录\Fonts，其它 → 安装根。</summary>
@@ -273,7 +273,7 @@ public sealed class InstallerEngine
         {
             var lnk = Path.Combine(desktop, AppName + ".lnk");
             journal.RecordShortcut(lnk);
-            CreateShortcut(lnk, exePath, "班机 — 永远置顶的课堂管理桌面宠物");
+            CreateShortcut(lnk, exePath, "ClassPilot — 永远置顶的班级管理");
         }
         else
         {
@@ -287,11 +287,11 @@ public sealed class InstallerEngine
             journal.RecordCreatedDirectory(folder);
             var startLnk = Path.Combine(folder, AppName + ".lnk");
             journal.RecordShortcut(startLnk);
-            CreateShortcut(startLnk, exePath, "班机 — 永远置顶的课堂管理桌面宠物");
+            CreateShortcut(startLnk, exePath, "ClassPilot — 永远置顶的班级管理");
 
-            var uninstallLnk = Path.Combine(folder, "卸载班机.lnk");
+            var uninstallLnk = Path.Combine(folder, "卸载ClassPilot.lnk");
             journal.RecordShortcut(uninstallLnk);
-            CreateShortcut(uninstallLnk, uninstallerPath, "卸载班机", arguments: "/uninstall");
+            CreateShortcut(uninstallLnk, uninstallerPath, "卸载ClassPilot", arguments: "/uninstall");
         }
         else
         {
@@ -333,7 +333,7 @@ public sealed class InstallerEngine
     }
 
     /// <summary>
-    /// 把安装器自身复制成安装目录里的「卸载班机.exe」。
+    /// 把安装器自身复制成安装目录里的「卸载ClassPilot.exe」。
     /// 同盘时用硬链接（不额外占空间），否则退回文件复制。
     /// </summary>
     private static void InstallUninstaller(string targetDir, InstallJournal journal)
@@ -356,7 +356,7 @@ public sealed class InstallerEngine
             }
             catch (Exception ex)
             {
-                throw new InstallerException("无法更新卸载程序（文件被占用）。请先关闭正在运行的班机，再重试安装。", ex);
+                throw new InstallerException("无法更新卸载程序（文件被占用）。请先关闭正在运行的ClassPilot，再重试安装。", ex);
             }
         }
 
@@ -395,7 +395,7 @@ public sealed class InstallerEngine
             key.SetValue("EstimatedSize", sizeKb, RegistryValueKind.DWord);
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            key.SetValue("Comments", "永远置顶的课堂管理桌面宠物：课表提醒 / 公平抽签 / 计时器 / 清醒一下", RegistryValueKind.String);
+            key.SetValue("Comments", "永远置顶的班级管理：课表提醒 / 公平抽签 / 计时器 / 清醒一下", RegistryValueKind.String);
         }
 
         var appKeyExisted = Registry.CurrentUser.OpenSubKey(AppRegistryPath) is not null;
@@ -414,7 +414,7 @@ public sealed class InstallerEngine
         try
         {
             var lines = new StringBuilder();
-            lines.AppendLine("班机 安装信息");
+            lines.AppendLine("ClassPilot 安装信息");
             lines.AppendLine($"版本：{VersionText}");
             lines.AppendLine($"安装时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             lines.AppendLine($"安装目录：{targetDir}");
@@ -461,7 +461,7 @@ public sealed class InstallerEngine
         installDir = NormalizePath(installDir);
         InstallerLog.Info($"开始卸载：{installDir}");
 
-        Report(3, "正在退出正在运行的班机…");
+        Report(3, "正在退出正在运行的ClassPilot…");
         KillBanjiProcesses(installDir);
 
         Report(15, "正在删除快捷方式…");
@@ -602,7 +602,7 @@ public sealed class InstallerEngine
     // =========================================================================
 
     /// <summary>
-    /// 结束正在运行的班机进程。传入目录时只结束「该安装目录里的」班机（避免误杀开发用实例或便携版），
+    /// 结束正在运行的ClassPilot进程。传入目录时只结束「该安装目录里的」ClassPilot（避免误杀开发用实例或便携版），
     /// 覆盖安装/卸载自己的程序时使用。
     /// </summary>
     public static void KillBanjiProcesses(string? onlyFromDirectory = null)
@@ -615,7 +615,7 @@ public sealed class InstallerEngine
                 {
                     string? path = null;
                     try { path = process.MainModule?.FileName; }
-                    catch (Exception ex) { InstallerLog.Warn($"读取班机进程路径失败：{ex.Message}"); }
+                    catch (Exception ex) { InstallerLog.Warn($"读取ClassPilot进程路径失败：{ex.Message}"); }
 
                     if (string.IsNullOrEmpty(path) || !IsPathInside(path!, onlyFromDirectory))
                     {
@@ -626,14 +626,14 @@ public sealed class InstallerEngine
 
                 if (!process.HasExited)
                 {
-                    InstallerLog.Info($"退出正在运行的班机进程 PID={process.Id}");
+                    InstallerLog.Info($"退出正在运行的ClassPilot进程 PID={process.Id}");
                     process.Kill(entireProcessTree: true);
                     process.WaitForExit(5000);
                 }
             }
             catch (Exception ex)
             {
-                InstallerLog.Warn($"结束班机进程失败：{ex.Message}");
+                InstallerLog.Warn($"结束ClassPilot进程失败：{ex.Message}");
             }
             finally
             {
@@ -675,12 +675,12 @@ public sealed class InstallerEngine
 
         var root = Path.GetPathRoot(targetDir) ?? "";
         if (string.Equals(targetDir.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-            throw new InstallerException("不能直接安装到磁盘根目录，请选择一个文件夹（例如 D:\\班机）。");
+            throw new InstallerException("不能直接安装到磁盘根目录，请选择一个文件夹（例如 D:\\ClassPilot）。");
 
         var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (!string.IsNullOrEmpty(windowsDir) &&
             (targetDir + "\\").StartsWith(windowsDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-            throw new InstallerException("不能把班机安装到 Windows 系统目录里。");
+            throw new InstallerException("不能把ClassPilot 安装到 Windows 系统目录里。");
 
         // 磁盘空间检查：程序 + 字体 + 卸载程序（跨盘时）大约需要 500MB
         try

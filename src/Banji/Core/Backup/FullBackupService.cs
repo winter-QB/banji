@@ -7,14 +7,14 @@ namespace Banji.Core.Backup;
 /// <summary>
 /// v1.7.1：完整迁移备份（不是只备份数据）——把当前安装的程序（含字体）与
 /// %APPDATA%\Banji 数据、配置一起打成一个 zip，并附带「一键恢复」脚本。
-/// 换电脑时解压 zip、双击「一键恢复班机.bat」，即可免配置直接使用。
+/// 换电脑时解压 zip、双击「一键恢复ClassPilot.bat」，即可免配置直接使用。
 /// </summary>
 public sealed class FullBackupService
 {
     public const string Extension = ".zip";
 
     private const string RestoreScriptFileName = "restore.ps1";
-    private const string RestoreBatFileName = "一键恢复班机.bat";
+    private const string RestoreBatFileName = "一键恢复ClassPilot.bat";
     private const string RestoreReadmeFileName = "恢复说明.txt";
 
     public static string CurrentVersion()
@@ -31,7 +31,7 @@ public sealed class FullBackupService
     }
 
     public static string SuggestFileName() =>
-        $"班机完整备份-v{CurrentVersion()}-{DateTime.Now:yyyyMMdd-HHmm}{Extension}";
+        $"ClassPilot完整备份-v{CurrentVersion()}-{DateTime.Now:yyyyMMdd-HHmm}{Extension}";
 
     /// <summary>
     /// 导出完整备份。包含：程序目录（Banji.exe、卸载程序、字体、运行库）+ 数据目录 +
@@ -136,15 +136,15 @@ if (-not $TargetInstallDir) { $TargetInstallDir = Join-Path $env:LOCALAPPDATA "P
 if (-not $TargetDataDir) { $TargetDataDir = Join-Path $env:APPDATA "Banji" }
 
 Write-Host "==============================================" -ForegroundColor Cyan
-Write-Host "  班机 完整恢复（换电脑/重装系统用）" -ForegroundColor Cyan
+Write-Host "  ClassPilot 完整恢复（换电脑/重装系统用）" -ForegroundColor Cyan
 Write-Host "==============================================" -ForegroundColor Cyan
 Write-Host "程序将复制到：$TargetInstallDir"
 Write-Host "数据将复制到：$TargetDataDir"
 Write-Host ""
 
-# 1. 结束正在运行的班机
+# 1. 结束正在运行的ClassPilot
 Get-Process Banji -ErrorAction SilentlyContinue | ForEach-Object {
-    Write-Host "结束正在运行的班机进程 $($_.Id)…"
+    Write-Host "结束正在运行的ClassPilot进程 $($_.Id)…"
     try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { }
 }
 Start-Sleep -Milliseconds 800
@@ -180,7 +180,7 @@ Copy-Item -Path (Join-Path $programSrc "*") -Destination $TargetInstallDir -Recu
 Write-Host "程序已恢复。" -ForegroundColor Green
 
 $exe = Join-Path $TargetInstallDir "Banji.exe"
-$uninstaller = Join-Path $TargetInstallDir "卸载班机.exe"
+$uninstaller = Join-Path $TargetInstallDir "卸载ClassPilot.exe"
 if (-not (Test-Path $exe)) { throw "程序恢复失败，找不到：$exe" }
 
 # 5. 安装字体（当前用户，无需管理员）
@@ -220,11 +220,11 @@ function New-Lnk($Path, $Target, $Description, $Arguments = "") {
     $shortcut.IconLocation = "$Target,0"
     $shortcut.Save()
 }
-New-Lnk (Join-Path ([Environment]::GetFolderPath("Desktop")) "班机.lnk") $exe "班机 — 永远置顶的课堂管理桌面宠物"
-$menuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "班机"
-New-Lnk (Join-Path $menuDir "班机.lnk") $exe "班机 — 永远置顶的课堂管理桌面宠物"
+New-Lnk (Join-Path ([Environment]::GetFolderPath("Desktop")) "ClassPilot.lnk") $exe "ClassPilot — 永远置顶的班级管理"
+$menuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "ClassPilot"
+New-Lnk (Join-Path $menuDir "ClassPilot.lnk") $exe "ClassPilot — 永远置顶的班级管理"
 if (Test-Path $uninstaller) {
-    New-Lnk (Join-Path $menuDir "卸载班机.lnk") $uninstaller "卸载班机" "/uninstall"
+    New-Lnk (Join-Path $menuDir "卸载ClassPilot.lnk") $uninstaller "卸载ClassPilot" "/uninstall"
 }
 Write-Host "快捷方式已创建。" -ForegroundColor Green
 
@@ -238,9 +238,9 @@ if (Test-Path $infoFile) {
 $sizeKb = [int]((Get-ChildItem -LiteralPath $TargetInstallDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Banji"
 New-Item -Path $uninstallKey -Force | Out-Null
-Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "班机"
+Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "ClassPilot"
 Set-ItemProperty -Path $uninstallKey -Name "DisplayVersion" -Value $version
-Set-ItemProperty -Path $uninstallKey -Name "Publisher" -Value "班机"
+Set-ItemProperty -Path $uninstallKey -Name "Publisher" -Value "ClassPilot"
 Set-ItemProperty -Path $uninstallKey -Name "DisplayIcon" -Value $exe
 Set-ItemProperty -Path $uninstallKey -Name "InstallLocation" -Value $TargetInstallDir
 if (Test-Path $uninstaller) {
@@ -251,7 +251,7 @@ Set-ItemProperty -Path $uninstallKey -Name "InstallDate" -Value (Get-Date -Forma
 Set-ItemProperty -Path $uninstallKey -Name "EstimatedSize" -Value $sizeKb -Type DWord
 Set-ItemProperty -Path $uninstallKey -Name "NoModify" -Value 1 -Type DWord
 Set-ItemProperty -Path $uninstallKey -Name "NoRepair" -Value 1 -Type DWord
-Set-ItemProperty -Path $uninstallKey -Name "Comments" -Value "永远置顶的课堂管理桌面宠物：课表提醒 / 公平抽签 / 计时器 / 清醒一下"
+Set-ItemProperty -Path $uninstallKey -Name "Comments" -Value "永远置顶的班级管理：课表提醒 / 公平抽签 / 计时器 / 清醒一下"
 
 $appKey = "HKCU:\Software\Banji"
 New-Item -Path $appKey -Force | Out-Null
@@ -282,7 +282,7 @@ Write-Host " 数据：$TargetDataDir"
 if (-not $NoLaunch) {
     Start-Sleep -Seconds 1
     Start-Process -FilePath $exe
-    Write-Host "班机已启动。" -ForegroundColor Green
+    Write-Host "ClassPilot已启动。" -ForegroundColor Green
 }
 Write-Host ""
 """;
@@ -295,20 +295,20 @@ pause
 """;
 
     private static string BuildRestoreReadme() => $"""
-班机完整备份 · 换电脑 / 重装系统恢复说明
+ClassPilot完整备份 · 换电脑 / 重装系统恢复说明
 ================================================
 
-本备份包含整个班机程序（字体、运行库、卸载程序）和你的全部数据/配置。
+本备份包含整个ClassPilot程序（字体、运行库、卸载程序）和你的全部数据/配置。
 
 恢复步骤（新电脑）：
 1. 把整个 zip 解压到任意目录（例如桌面）。
 2. 双击打开解压出来的 Restore 文件夹。
-3. 双击「一键恢复班机.bat」，按提示等待完成即可（不需要管理员权限）。
-4. 恢复完成后班机会自动启动，花名册、课表、值日、设置、窗口位置、AI 设置等全部保留。
+3. 双击「一键恢复ClassPilot.bat」，按提示等待完成即可（不需要管理员权限）。
+4. 恢复完成后ClassPilot会自动启动，花名册、课表、值日、设置、窗口位置、AI 设置等全部保留。
 
 说明：
 - 恢复脚本会把程序安装到 %LOCALAPPDATA%\Programs\Banji，数据放到 %APPDATA%\Banji；
-  如果本机已有班机/数据，会先把旧内容改名备份（带时间戳），不会直接删除。
+  如果本机已有ClassPilot/数据，会先把旧内容改名备份（带时间戳），不会直接删除。
 - 字体、快捷方式、卸载信息、开机自启都会自动重建。
 - 默认不包含 AI 模型（约 1.5GB）；如需一起迁移，导出备份时勾选「包含 AI 模型」。
 - 备份版本：v{CurrentVersion()}

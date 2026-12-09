@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -135,7 +135,7 @@ public partial class NoticeBubbleWindow : Window
             NoticeToastKind.ClassStart => "上课提醒",
             NoticeToastKind.ClassEnd => "下课提醒",
             NoticeToastKind.Preview => "提醒预览",
-            _ => "班机提醒"
+            _ => "ClassPilot提醒"
         };
         var accent = toast.Kind switch
         {

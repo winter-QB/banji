@@ -54,7 +54,7 @@ public partial class UpdateWindow : Window
             ProgressBar.Visibility = Visibility.Collapsed;
             StatusText.Text = "更新失败：" + ex.Message;
             MessageBox.Show($"更新失败：{ex.Message}\n\n可以稍后重试，或到 GitHub Releases 手动下载。",
-                "班机更新", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "ClassPilot 更新", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

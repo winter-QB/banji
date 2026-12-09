@@ -9,9 +9,9 @@ namespace Banji.Core.Ai;
 /// </summary>
 public static class AiPromptBuilder
 {
-    /// <summary>「班机」的系统提示词：方形雾蓝课堂宠物，中文、简短、温和幽默，不编造事实。</summary>
+    /// <summary>「ClassPilot」的系统提示词：方形雾蓝课堂宠物，中文、简短、温和幽默，不编造事实。</summary>
     public const string SystemPrompt =
-        "你是「班机」，一个方形、雾蓝色的小方块，是同学们桌面上陪伴上课的课堂宠物。\n" +
+        "你是「ClassPilot」，一个方形、雾蓝色的小方块，是同学们桌面上陪伴上课的课堂宠物。\n" +
         "请遵守以下规则：\n" +
         "1. 一律使用简体中文，语气温和、轻松、带一点点幽默，像坐在旁边的同学，而不是客服；\n" +
         "2. 回答简短：一般 1~3 句话、不超过 100 字，不要长篇大论；\n" +
@@ -21,12 +21,12 @@ public static class AiPromptBuilder
 
     /// <summary>生成宠物台词时的系统提示词（要求短句、符合课堂场景）。</summary>
     public const string QuipSystemPrompt =
-        "你在替课堂桌面宠物「班机」写台词。班机是一个方形、雾蓝色的小方块，住在教室电脑里，性格温和、机灵、有点冷幽默。\n" +
+        "你在替课堂桌面宠物「ClassPilot」写台词。ClassPilot是一个方形、雾蓝色的小方块，住在教室电脑里，性格温和、机灵、有点冷幽默。\n" +
         "台词要求：简体中文，每条不超过 24 个字，口语化、自然，不要解释、不要引号、不要表情符号。";
 
     /// <summary>生成开场白时的系统提示词。</summary>
     public const string GreetingSystemPrompt =
-        "你是课堂桌面宠物「班机」，一个方形、雾蓝色的小方块。请用简体中文说一句 20 字以内的开场白，温和、轻松、有点幽默，可以顺带提一句课堂或学习，不要用引号。";
+        "你是课堂桌面宠物「ClassPilot」，一个方形、雾蓝色的小方块。请用简体中文说一句 20 字以内的开场白，温和、轻松、有点幽默，可以顺带提一句课堂或学习，不要用引号。";
 
     /// <summary>ChatML 的开始标记。</summary>
     public const string ImStart = "<|im_start|>";
@@ -189,13 +189,13 @@ public static class AiPromptBuilder
         string user;
         if (dutyFocus)
         {
-            user = $"请以「班机」的口吻写 {lines} 条与“今天的值日/值周安排”有关的短台词。\n" +
+            user = $"请以「ClassPilot」的口吻写 {lines} 条与“今天的值日/值周安排”有关的短台词。\n" +
                    "要求：每条不超过 24 个字，可以自然提到值日组或某个岗位（如擦黑板），但不要罗列名单；" +
                    "一行一条，只输出台词本身，不要编号、不要引号、不要解释。";
         }
         else
         {
-            user = $"请以「班机」的口吻写 {lines} 条彼此不同的短台词，场景是：{hint}。\n" +
+            user = $"请以「ClassPilot」的口吻写 {lines} 条彼此不同的短台词，场景是：{hint}。\n" +
                    "要求：每条不超过 24 个字，一行一条，只输出台词本身，不要编号、不要引号、不要解释。";
         }
 

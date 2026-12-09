@@ -5,7 +5,7 @@ namespace Banji.Core.Quips;
 /// <para>
 /// 规则：一轮内不重复（洗牌抽签式）；相邻两次绝不重复；
 /// 另有 <see cref="ShanxiEasterEggProbability"/> 的极低概率抽到山西方言彩蛋
-/// （“班机”在山西话里的谐音梗，轻松自黑，不含任何粗俗内容）。
+/// 另有 <see cref="ShanxiEasterEggProbability"/> 的极低概率抽到山西方言彩蛋（轻松、不含粗俗内容）。
 /// </para>
 /// </summary>
 public sealed class QuipLibrary
@@ -115,11 +115,9 @@ public sealed class QuipLibrary
 
     private static readonly string[] ShanxiQuips =
     {
-        "班机班机，山西话里可不能细琢磨，咱就当它是好词儿。",
         "额滴个乖乖，这道题咋又不会咧？",
-        "娃呀，别慌，慢慢来，班机陪着你咧。",
+        "娃呀，别慌，慢慢来，咱陪着你咧。",
         "今儿个状态不赖嘛，比昨儿个强多咧。",
-        "俺这名字在山西可不敢大声叫，咱悄悄用就行。",
         "上课铃响咧，赶紧回座位坐好。"
     };
 

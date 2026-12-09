@@ -444,7 +444,7 @@ public partial class TimetableWindow : Window
                 catch (Exception ex)
                 {
                     Log.Error("保存课程失败", ex);
-                    MessageBox.Show(this, $"保存课程失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, $"保存课程失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 finally
                 {
@@ -908,7 +908,7 @@ public partial class TimetableWindow : Window
         catch (Exception ex)
         {
             Log.Error("打开课表导入窗口失败", ex);
-            MessageBox.Show(this, $"打开导入窗口失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, $"打开导入窗口失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -921,7 +921,7 @@ public partial class TimetableWindow : Window
         catch (Exception ex)
         {
             Log.Error("打开课堂时段设置失败", ex);
-            MessageBox.Show(this, $"打开课堂时段设置失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, $"打开课堂时段设置失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

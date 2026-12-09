@@ -61,7 +61,7 @@ public partial class App : Application
 
         try
         {
-            Log.Info("=== 班机启动 ===");
+            Log.Info("=== ClassPilot启动 ===");
             AppServices.Create();
             AppServices.Current.Start();
             _ipc = new IpcServer(HandleCommand);
@@ -70,7 +70,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error("启动失败", ex);
-            MessageBox.Show($"班机启动失败：{ex.Message}\n\n详情见 {AppPaths.LogsDir}", "班机",
+            MessageBox.Show($"ClassPilot启动失败：{ex.Message}\n\n详情见 {AppPaths.LogsDir}", "ClassPilot",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.Exit(1);
         }

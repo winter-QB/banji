@@ -282,7 +282,7 @@ public sealed class AppServices
         }
         catch (Exception ex) { Log.Error("初始化自动更新失败", ex); }
 
-        Log.Info("班机已启动");
+        Log.Info("ClassPilot已启动");
     }
 
     /// <summary>重启应用（恢复备份 / 应用需要重启的设置后使用）。</summary>
@@ -369,7 +369,7 @@ public sealed class AppServices
             try { w.Close(); } catch { /* ignore */ }
         }
         _windows.Clear();
-        Log.Info("班机已退出");
+        Log.Info("ClassPilot已退出");
         Application.Current?.Shutdown();
     }
 

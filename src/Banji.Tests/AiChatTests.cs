@@ -29,7 +29,7 @@ public static class AiChatTests
         Assert.True(prompt.Contains("<|im_start|>system\n"), "缺少 system 段");
         Assert.True(prompt.Contains("<|im_start|>user\n你好<|im_end|>"), "user 段格式不对");
         Assert.True(prompt.EndsWith("<|im_start|>assistant\n"), "prompt 结尾必须是 assistant 开头");
-        Assert.True(prompt.Contains("班机"), "系统提示词应包含宠物身份「班机」");
+        Assert.True(prompt.Contains("ClassPilot"), "系统提示词应包含宠物身份「ClassPilot」");
         Assert.True(prompt.Contains("中文"), "系统提示词应要求中文回答");
     }
 

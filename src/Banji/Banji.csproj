@@ -9,13 +9,13 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Banji</AssemblyName>
     <RootNamespace>Banji</RootNamespace>
-    <Product>班机</Product>
-    <AssemblyTitle>班机</AssemblyTitle>
-    <Description>班机 — 课堂管理桌面宠物</Description>
+    <Product>ClassPilot</Product>
+    <AssemblyTitle>ClassPilot</AssemblyTitle>
+    <Description>ClassPilot — 班级管理</Description>
     <Company>Banji</Company>
     <Copyright>Copyright © 2026</Copyright>
-    <Version>1.9.0</Version>
-    <InformationalVersion>1.9.0</InformationalVersion>
+    <Version>1.9.1</Version>
+    <InformationalVersion>1.9.1</InformationalVersion>
     <ApplicationIcon>Assets\banji.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

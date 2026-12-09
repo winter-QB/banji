@@ -3,10 +3,10 @@ namespace Banji.Installer;
 /// <summary>
 /// 安装器命令行参数。
 /// 支持：
-///   班机安装程序.exe /S                     静默安装到默认目录
-///   班机安装程序.exe /S /D=D:\temp\banji     静默安装到指定目录（/D 必须最后且路径不加引号）
-///   班机安装程序.exe /uninstall              界面卸载
-///   班机安装程序.exe /uninstall /S           静默卸载
+///   ClassPilot 安装程序.exe /S                     静默安装到默认目录
+///   ClassPilot 安装程序.exe /S /D=D:\temp\banji     静默安装到指定目录（/D 必须最后且路径不加引号）
+///   ClassPilot 安装程序.exe /uninstall              界面卸载
+///   ClassPilot 安装程序.exe /uninstall /S           静默卸载
 /// </summary>
 public sealed class InstallerArgs
 {

@@ -518,12 +518,12 @@ public partial class SettingsWindow : Window
         catch (Exception ex)
         {
             Log.Error($"设置窗口「{action}」失败", ex);
-            MessageBox.Show($"{action}失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"{action}失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     private static void Info(string message) =>
-        MessageBox.Show(message, "班机", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(message, "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Information);
 
     // =========================================================================
     // 按钮样式实时预览（四态）
@@ -743,7 +743,7 @@ public partial class SettingsWindow : Window
     {
         if (!AutoStartRegistration.TryApply(enable, out var error))
         {
-            MessageBox.Show(error ?? "设置开机启动失败。", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(error ?? "设置开机启动失败。", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
             RebuildSection("general");
             return;
         }

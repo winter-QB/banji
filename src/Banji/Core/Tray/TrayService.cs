@@ -25,7 +25,7 @@ public sealed class TrayService : IDisposable
         _icon = new WinForms.NotifyIcon
         {
             Icon = LoadIcon(),
-            Text = "班机 — 课堂管理桌面宠物",
+            Text = "ClassPilot — 班级管理",
             Visible = true
         };
         _menu = new WinForms.ContextMenuStrip { ShowImageMargin = false };
@@ -39,7 +39,7 @@ public sealed class TrayService : IDisposable
         remoteItem.Click += (_, _) => Run(() => AppServices.Current.ShowRemoteControlWindow());
         _settingsItem = new WinForms.ToolStripMenuItem("设置…");
         _settingsItem.Click += (_, _) => Run(() => AppServices.Current.ShowSettings());
-        var exitItem = new WinForms.ToolStripMenuItem("退出班机");
+        var exitItem = new WinForms.ToolStripMenuItem("退出ClassPilot");
         exitItem.Click += (_, _) => Run(() => AppServices.Current.Shutdown());
         _menu.Items.AddRange(new WinForms.ToolStripItem[]
         {

@@ -22,7 +22,7 @@ public partial class SettingsWindow
     private FrameworkElement BuildGeneralSection()
     {
         var s = Settings.Current;
-        return SectionFrame("通用", "控制班机的启动方式、置顶状态和音效音量。所有修改立即生效。",
+        return SectionFrame("通用", "控制ClassPilot的启动方式、置顶状态和音效音量。所有修改立即生效。",
             Card(
                 Row("始终置顶", "让宠物与提示始终悬浮在其它窗口之上（包括 PPT 放映时）。",
                     Toggle(s.AlwaysOnTop, v => Settings.Update(x => x.AlwaysOnTop = v))),
@@ -76,7 +76,7 @@ public partial class SettingsWindow
             ),
             Card(
                 FullRow("铃声校准向导",
-                    "觉得班机上下课时间总比学校铃声快/慢几秒？点“我听到铃声了”，向导会算出需要写入的铃声误差（±60 秒内），自动对齐学校铃声。",
+                    "觉得ClassPilot上下课时间总比学校铃声快/慢几秒？点“我听到铃声了”，向导会算出需要写入的铃声误差（±60 秒内），自动对齐学校铃声。",
                     ButtonRow(ActionButton("打开铃声校准向导",
                         () => AppServices.Current.ShowRingCalibrationWindow(), primary: true)))
             ),
@@ -832,7 +832,7 @@ public partial class SettingsWindow
             ),
             Card(
                 Row("手机遥控（校园局域网）",
-                    "在同一 Wi-Fi 下用手机浏览器扫码遥控班机：看课表/抽签/计时；班主任/授权同学还能远程调课。默认关闭，可随时停止。",
+                    "在同一 Wi-Fi 下用手机浏览器扫码遥控ClassPilot：看课表/抽签/计时；班主任/授权同学还能远程调课。默认关闭，可随时停止。",
                     ActionButton("打开手机遥控…", () => AppServices.Current.ShowRemoteControlWindow()))
             ));
     }
@@ -904,7 +904,7 @@ public partial class SettingsWindow
                 Row("模型管理", "查看可下载模型、一键下载到本地，或选择已有的 GGUF 文件（下载源 hf-mirror，国内可直连）。",
                     ActionButton("打开模型管理", () => AppServices.Current.ShowAiModelManager(), primary: true)),
                 Divider(),
-                Row("与班机聊天", "打开聊天窗口和端侧模型对话（聊天记录只在内存中，不上传）。",
+                Row("与ClassPilot聊天", "打开聊天窗口和端侧模型对话（聊天记录只在内存中，不上传）。",
                     ActionButton("打开聊天", () => AppServices.Current.ShowChatWindow())),
                 Divider(),
                 Row("释放模型内存", "把模型从内存卸载（下载的文件仍保留，下次可重新加载；释放后 AI 台词自动回退本地台词库）。",
@@ -914,7 +914,7 @@ public partial class SettingsWindow
                 Row("启用 AI 台词", "摸头台词优先尝试端侧 AI 生成；未加载模型时自动回退本地台词生成器。",
                     Toggle(ai.EnableAiQuips, v => Settings.Update(x => x.Ai.EnableAiQuips = v))),
                 Divider(),
-                Row("启动时自动加载", "班机启动后在后台加载上次使用的模型，不阻塞宠物和课堂功能。",
+                Row("启动时自动加载", "ClassPilot启动后在后台加载上次使用的模型，不阻塞宠物和课堂功能。",
                     Toggle(ai.AutoLoadModel, v => Settings.Update(x => x.Ai.AutoLoadModel = v))),
                 Divider(),
                 SliderRow("温度", "越高回答越随机有创意，越低越稳定（0~1.5，默认 0.8）。",
@@ -1399,7 +1399,7 @@ public partial class SettingsWindow
             Text = "• 备份包含：设置、花名册、课表、临时换课、值日/单双周、抽签历史、宠物养成、远程永久授权密码\n" +
                    "• 备份文件是 .banji（本质是 zip），可以拷到 U 盘/网盘，换电脑或重装后恢复\n" +
                    "• 恢复会覆盖当前全部本地数据，建议先“导出备份”一份当前数据\n" +
-                   "• 恢复后请立即重启班机；重启前不要再改设置，避免旧数据写回覆盖备份\n" +
+                   "• 恢复后请立即重启ClassPilot；重启前不要再改设置，避免旧数据写回覆盖备份\n" +
                    $"• 数据目录：{AppPaths.Root}"
         };
 
@@ -1409,13 +1409,13 @@ public partial class SettingsWindow
                 Row("导出备份", "选择保存位置，把当前全部数据打包成一个 .banji 备份文件。",
                     ActionButton("导出备份…", OnExportBackup, primary: true)),
                 Divider(),
-                Row("从备份恢复", "先预览备份信息（时间/版本/名单数/课表），确认后覆盖当前数据；恢复后需要重启班机生效。",
+                Row("从备份恢复", "先预览备份信息（时间/版本/名单数/课表），确认后覆盖当前数据；恢复后需要重启ClassPilot生效。",
                     ActionButton("从备份恢复…", OnRestoreBackup)),
                 Divider(),
-                Row("立即重启班机", "恢复备份后点这里让新数据立即生效（重启前不会把当前内存里的旧数据写回磁盘）。",
-                    ActionButton("立即重启班机", () =>
+                Row("立即重启ClassPilot", "恢复备份后点这里让新数据立即生效（重启前不会把当前内存里的旧数据写回磁盘）。",
+                    ActionButton("立即重启ClassPilot", () =>
                     {
-                        var confirm = MessageBox.Show("确定立即重启班机吗？", "重启班机",
+                        var confirm = MessageBox.Show("确定立即重启ClassPilot吗？", "重启ClassPilot",
                             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
                         if (confirm == MessageBoxResult.Yes) AppServices.Current.RestartApplication();
                     }))
@@ -1423,7 +1423,7 @@ public partial class SettingsWindow
             Card(FullRow("备份说明", null, infoText)),
             Card(
                 Row("完整备份（换电脑用）",
-                    "把整个程序（含字体、运行库）和你的全部数据/配置打包成一个 zip。换电脑解压后双击 Restore 文件夹里的「一键恢复班机.bat」，免配置直接使用。",
+                    "把整个程序（含字体、运行库）和你的全部数据/配置打包成一个 zip。换电脑解压后双击 Restore 文件夹里的「一键恢复ClassPilot.bat」，免配置直接使用。",
                     ActionButton("导出完整备份…", OnExportFullBackup, primary: false)),
                 Divider(),
                 FullRow("完整备份选项", "默认不含 AI 模型（约 1.5GB）与日志；需要连模型一起迁移时再勾选。", BuildFullBackupOptions())
@@ -1437,8 +1437,8 @@ public partial class SettingsWindow
                     Foreground = TextSecondary,
                     TextWrapping = TextWrapping.Wrap,
                     Text = "• 完整备份包含：安装目录里的全部程序文件（Banji.exe、卸载程序、鸿蒙字体、VC++ 运行库）+ 数据目录里的全部内容（设置、花名册、课表、值日、窗口位置、AI 设置等）\n" +
-                           "• 换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复班机.bat」，会自动装字体、建快捷方式、恢复数据并启动\n" +
-                           "• 恢复脚本不会删除旧数据：本机已有班机/数据会先改名备份（带时间戳）\n" +
+                           "• 换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复ClassPilot.bat」，会自动装字体、建快捷方式、恢复数据并启动\n" +
+                           "• 恢复脚本不会删除旧数据：本机已有ClassPilot/数据会先改名备份（带时间戳）\n" +
                            "• 同一个 zip 也可以在本机恢复\n" +
                            $"• 当前程序目录：{AppContext.BaseDirectory}"
                 })
@@ -1489,7 +1489,7 @@ public partial class SettingsWindow
         {
             var dialog = new SaveFileDialog
             {
-                Title = "导出班机完整备份（换电脑用）",
+                Title = "导出ClassPilot完整备份（换电脑用）",
                 Filter = "完整备份 (*.zip)|*.zip|所有文件 (*.*)|*.*",
                 DefaultExt = "zip",
                 AddExtension = true,
@@ -1512,7 +1512,7 @@ public partial class SettingsWindow
             });
             _fullBackupStatus.Text = "完成：" + dialog.FileName;
             MessageBox.Show(
-                $"完整备份导出成功！\n\n文件：{dialog.FileName}\n大小：{FormatFileSize(size)}\n\n换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复班机.bat」，即可免配置直接使用。",
+                $"完整备份导出成功！\n\n文件：{dialog.FileName}\n大小：{FormatFileSize(size)}\n\n换电脑：把 zip 拷过去 → 解压 → 进入 Restore 文件夹 → 双击「一键恢复ClassPilot.bat」，即可免配置直接使用。",
                 "完整备份成功", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -1529,11 +1529,11 @@ public partial class SettingsWindow
         {
             var svc = AppServices.Current;
             var suggested = (svc.Backup as BackupService)?.SuggestFileName()
-                            ?? $"班机备份-{DateTime.Now:yyyyMMdd-HHmm}{BackupService.Extension}";
+                            ?? $"ClassPilot 备份-{DateTime.Now:yyyyMMdd-HHmm}{BackupService.Extension}";
             var dialog = new SaveFileDialog
             {
-                Title = "导出班机备份",
-                Filter = "班机备份文件 (*.banji)|*.banji|所有文件 (*.*)|*.*",
+                Title = "导出ClassPilot 备份",
+                Filter = "ClassPilot 备份文件 (*.banji)|*.banji|所有文件 (*.*)|*.*",
                 DefaultExt = "banji",
                 AddExtension = true,
                 FileName = suggested,
@@ -1556,8 +1556,8 @@ public partial class SettingsWindow
             var svc = AppServices.Current;
             var dialog = new OpenFileDialog
             {
-                Title = "选择班机备份文件",
-                Filter = "班机备份文件 (*.banji)|*.banji|所有文件 (*.*)|*.*",
+                Title = "选择ClassPilot 备份文件",
+                Filter = "ClassPilot 备份文件 (*.banji)|*.banji|所有文件 (*.*)|*.*",
                 CheckFileExists = true,
                 Multiselect = false
             };
@@ -1581,7 +1581,7 @@ public partial class SettingsWindow
             var text =
                 "备份文件信息：\n\n" +
                 $"创建时间：{info.CreatedAt:yyyy-MM-dd HH:mm}\n" +
-                $"班机版本：{info.AppVersion}\n" +
+                $"ClassPilot版本：{info.AppVersion}\n" +
                 $"花名册：{info.RosterCount} 份（{info.StudentCount} 人）\n" +
                 $"课表：{(info.HasTimetable ? "有" : "无")}　设置：{(info.HasSettings ? "有" : "无")}\n" +
                 $"文件大小：{FormatFileSize(size)}\n\n" +
@@ -1601,7 +1601,7 @@ public partial class SettingsWindow
             }
 
             var restart = MessageBox.Show(
-                "恢复成功！重启班机后生效。\n\n是否现在重启班机？（重启不会把当前内存里的旧数据写回磁盘，避免覆盖刚恢复的备份）",
+                "恢复成功！重启ClassPilot后生效。\n\n是否现在重启ClassPilot？（重启不会把当前内存里的旧数据写回磁盘，避免覆盖刚恢复的备份）",
                 "恢复成功", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
             if (restart == MessageBoxResult.Yes)
                 svc.RestartApplication(saveBeforeRestart: false);

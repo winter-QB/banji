@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Banji.Core.Ai;
@@ -54,7 +54,7 @@ public static class AiTextSanitizer
         var firstLineBreak = text.IndexOf('\n');
         var firstLine = firstLineBreak < 0 ? text : text[..firstLineBreak];
         var lower = firstLine.Trim().ToLowerInvariant();
-        if (lower is "assistant" or "assistant:" or "班机:" or "班机：")
+        if (lower is "assistant" or "assistant:" or "ClassPilot:" or "ClassPilot：")
             text = firstLineBreak < 0 ? "" : text[(firstLineBreak + 1)..].Trim();
         return text;
     }
@@ -94,8 +94,8 @@ public static class AiTextSanitizer
         line = NumberingPrefixRegex.Replace(line, "");
         line = QuoteWrapRegex.Replace(line, "");
         line = line.Trim();
-        // 去掉结尾的“——班机”之类署名
-        line = Regex.Replace(line, @"\s*[—\-]{1,2}\s*班机\s*$", "").Trim();
+        // 去掉结尾的“——ClassPilot”之类署名
+        line = Regex.Replace(line, @"\s*[—\-]{1,2}\s*ClassPilot\s*$", "").Trim();
         if (line.Length < 2 || line.Length > maxChars) return "";
         // 必须包含中文（防止模型输出英文/符号）
         if (!line.Any(c => c >= 0x4E00 && c <= 0x9FFF)) return "";

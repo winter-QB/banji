@@ -138,9 +138,9 @@
             <StackPanel Margin="6,8,6,9" TextOptions.TextFormattingMode="Ideal">
                 <!-- 标题 -->
                 <Grid Margin="10,2,10,9">
-                    <TextBlock Text="班机" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
+                    <TextBlock Text="ClassPilot" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
                                FontSize="15" Foreground="#1F2329" VerticalAlignment="Center" />
-                    <TextBlock Text="课堂管理桌面宠物" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    <TextBlock Text="班级管理" HorizontalAlignment="Right" VerticalAlignment="Center"
                                FontFamily="{StaticResource Font.Light}" FontSize="10" Foreground="#9AA3AF" />
                 </Grid>
                 <Border Height="1" Background="#EDF1F8" Margin="6,0,6,5" />
@@ -152,7 +152,7 @@
                     <TextBlock Text="仪表盘" />
                 </Button>
                 <Button x:Name="MenuChat" Style="{StaticResource Menu.Item}" Click="OnChatClick">
-                    <TextBlock Text="和班机聊天" />
+                    <TextBlock Text="和 ClassPilot聊天" />
                 </Button>
                 <Button x:Name="MenuDuty" Style="{StaticResource Menu.Item}" Click="OnDutyClick">
                     <TextBlock Text="值日与轮值" />

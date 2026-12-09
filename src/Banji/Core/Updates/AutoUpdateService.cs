@@ -19,7 +19,7 @@ public sealed record UpdateInfo(
 /// <summary>
 /// v1.8.0 自动更新：每次启动检查 GitHub 最新正式版（不可关闭），用户可选择
 /// 立即更新 / 明天提醒 / 跳过此版本；下载官方安装包后由独立 PowerShell 脚本
-/// 等待班机退出、静默覆盖安装并重新启动。
+/// 等待ClassPilot退出、静默覆盖安装并重新启动。
 /// </summary>
 public sealed class AutoUpdateService : IDisposable
 {
@@ -161,7 +161,7 @@ public sealed class AutoUpdateService : IDisposable
         return target;
     }
 
-    /// <summary>启动独立更新脚本（等待班机退出 → 静默安装 → 重新启动），随后调用方应退出应用。</summary>
+    /// <summary>启动独立更新脚本（等待ClassPilot退出 → 静默安装 → 重新启动），随后调用方应退出应用。</summary>
     public static void LaunchUpdater(string setupPath, string installDir)
     {
         if (!File.Exists(setupPath)) throw new FileNotFoundException("更新安装包不存在", setupPath);

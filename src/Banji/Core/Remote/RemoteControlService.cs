@@ -14,7 +14,7 @@ namespace Banji.Core.Remote;
 public sealed record RemoteSessionInfo(string RoleName, string Ip, DateTime CreatedAt, DateTime LastSeen);
 
 /// <summary>
-/// v1.8.0 手机遥控：班机内嵌一个只监听局域网的小型 HTTP 服务（无管理员权限、无外部依赖）。
+/// v1.8.0 手机遥控：ClassPilot内嵌一个只监听局域网的小型 HTTP 服务（无管理员权限、无外部依赖）。
 /// 手机浏览器扫码/输配对码后可以看课表、抽签、计时，班主任/授权同学还可以远程调课。
 /// 安全：必须配对（一次性 6 位码）→ 换取会话 token；服务默认关闭，可随时停止；所有写操作校验角色。
 /// </summary>
@@ -317,7 +317,7 @@ public sealed class RemoteControlService : IDisposable
 
         if (created is null)
         {
-            await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在班机上重新生成" });
+            await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在ClassPilot上重新生成" });
             return;
         }
 

@@ -172,7 +172,7 @@ public partial class TimerDialog : Window
         catch (Exception ex)
         {
             Log.Error($"计时器「{action}」失败", ex);
-            MessageBox.Show($"{action}失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"{action}失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

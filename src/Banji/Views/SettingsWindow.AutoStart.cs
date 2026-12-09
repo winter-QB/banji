@@ -42,7 +42,7 @@ public static class AutoStartRegistration
                 var exePath = Environment.ProcessPath;
                 if (string.IsNullOrWhiteSpace(exePath))
                 {
-                    error = "找不到班机程序路径，无法设置开机启动。";
+                    error = "找不到ClassPilot程序路径，无法设置开机启动。";
                     return false;
                 }
                 key.SetValue(ValueName, $"\"{exePath}\"", RegistryValueKind.String);

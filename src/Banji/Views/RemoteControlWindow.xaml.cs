@@ -128,14 +128,14 @@ public partial class RemoteControlWindow : Window
                 StatusText.Text = "服务尚未初始化。";
                 AddressText.Text = "—";
                 QrImage.Source = null;
-                QrHint.Text = "请重启班机后重试。";
+                QrHint.Text = "请重启ClassPilot后重试。";
                 return;
             }
             var running = service.IsRunning;
             StartButton.IsEnabled = !running;
             StopButton.IsEnabled = running;
             StatusText.Text = running
-                ? "服务运行中：手机连接同一 Wi-Fi，扫码或输入配对码即可控制班机。"
+                ? "服务运行中：手机连接同一 Wi-Fi，扫码或输入配对码即可控制ClassPilot。"
                 : "服务未启动。点击「启动服务」后，手机与教室电脑需在同一 Wi-Fi。";
             AddressText.Text = running ? service.Url ?? "—" : "未启动";
             if (running && QrImage.Source is null)
@@ -289,7 +289,7 @@ public partial class RemoteControlWindow : Window
             RelayRoomBox.Text = room;
             UpdateRelayPhoneUrl();
             MessageBox.Show(
-                $"已生成独立房间码：{room}\n\n手机访问地址已显示在下方，点「复制」发给同学/老师即可。\n房间密钥只保存在班机本地，不会显示，也不需要发给手机。\n\n如果本班还在用旧版单教室模式，可以先在 gy7 更新中继后再迁移；旧版连接不会立刻失效。",
+                $"已生成独立房间码：{room}\n\n手机访问地址已显示在下方，点「复制」发给同学/老师即可。\n房间密钥只保存在ClassPilot本地，不会显示，也不需要发给手机。\n\n如果本班还在用旧版单教室模式，可以先在 gy7 更新中继后再迁移；旧版连接不会立刻失效。",
                 "多教室房间", MessageBoxButton.OK, MessageBoxImage.Information);
             Log.Info($"已生成中转房间：{room}");
         }

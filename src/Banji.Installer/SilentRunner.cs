@@ -28,7 +28,7 @@ internal static class SilentRunner
             var dir = InstallerEngine.FindInstalledDir();
             if (dir is null)
             {
-                InstallerLog.Error("静默卸载失败：没有找到已安装的班机。");
+                InstallerLog.Error("静默卸载失败：没有找到已安装的ClassPilot。");
                 return 1;
             }
 

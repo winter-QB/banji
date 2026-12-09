@@ -1251,7 +1251,7 @@ public partial class DutyWindow : Window
         catch (Exception ex)
         {
             Log.Error($"值日与轮值「{action}」失败", ex);
-            MessageBox.Show($"{action}失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"{action}失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1286,5 +1286,5 @@ public partial class DutyWindow : Window
     }
 
     private static void Info(string message, MessageBoxImage image = MessageBoxImage.Information)
-        => MessageBox.Show(message, "班机", MessageBoxButton.OK, image);
+        => MessageBox.Show(message, "ClassPilot", MessageBoxButton.OK, image);
 }

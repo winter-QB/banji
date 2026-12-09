@@ -14,7 +14,7 @@ using Banji.Core.Infrastructure;
 namespace Banji.Views;
 
 /// <summary>
-/// 与班机聊天的窗口（v1.2.0）。
+/// 与ClassPilot聊天的窗口（v1.2.0）。
 /// Win11 风格、气泡列表、流式逐字显示；聊天历史只保存在内存，不落盘。
 /// 模型未安装时显示下载引导，不阻塞宠物窗。
 /// </summary>
@@ -30,7 +30,7 @@ public partial class ChatWindow : Window
 
     private static readonly string[] FallbackGreetings =
     {
-        "嗨，我是班机！今天哪节课最想吐槽？",
+        "嗨，我是ClassPilot！今天哪节课最想吐槽？",
         "我在这儿。课间想问点什么，随时说。",
         "刚擦干净屏幕，脑袋也清空了——有事尽管问，没事聊两句也行。",
         "上课别犯困，困了就眯十秒，我帮你看着老师。"
@@ -117,7 +117,7 @@ public partial class ChatWindow : Window
             {
                 ModelInfoText.Text = "本地离线运行，聊天记录只保存在内存";
                 BannerPanel.Visibility = Visibility.Visible;
-                BannerText.Text = "还没有安装 AI 模型。下载一个本地模型（推荐 1.5B）后，班机就能离线陪你聊天了。";
+                BannerText.Text = "还没有安装 AI 模型。下载一个本地模型（推荐 1.5B）后，ClassPilot就能离线陪你聊天了。";
                 BannerButton.Content = "下载模型";
                 BannerButton.Visibility = Visibility.Visible;
                 EmptyPanel.Visibility = _messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -241,7 +241,7 @@ public partial class ChatWindow : Window
 
         if (!_ai.IsModelLoaded)
         {
-            AddMessage(false, "班机还没加载 AI 模型。点右上角「模型管理」下载或加载一个本地模型，就能聊天啦。");
+            AddMessage(false, "ClassPilot还没加载 AI 模型。点右上角「模型管理」下载或加载一个本地模型，就能聊天啦。");
             return;
         }
 

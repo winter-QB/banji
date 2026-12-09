@@ -24,7 +24,7 @@ public partial class App : Application
                 InstallerLog.Error("已有另一个安装程序实例正在运行，静默任务退出。");
                 Environment.Exit(1);
             }
-            MessageBox.Show("班机安装程序已经在运行了。请先完成当前窗口里的操作。", "班机安装程序",
+            MessageBox.Show("ClassPilot 安装程序已经在运行了。请先完成当前窗口里的操作。", "ClassPilot 安装程序",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Environment.Exit(0);
             return;
@@ -53,20 +53,20 @@ public partial class App : Application
         window.Show();
     }
 
-    /// <summary>双击「卸载班机.exe」或带 /uninstall 运行时的中文确认与卸载流程。</summary>
+    /// <summary>双击「卸载ClassPilot.exe」或带 /uninstall 运行时的中文确认与卸载流程。</summary>
     private static void RunUninstallUi()
     {
         var installDir = InstallerEngine.FindInstalledDir();
         if (installDir is null)
         {
-            MessageBox.Show("没有找到已安装的班机，可能已经卸载过了。", "卸载班机",
+            MessageBox.Show("没有找到已安装的ClassPilot，可能已经卸载过了。", "卸载ClassPilot",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Environment.Exit(0);
             return;
         }
 
         var answer = MessageBox.Show(
-            $"确定要卸载班机吗？\n\n" +
+            $"确定要卸载ClassPilot吗？\n\n" +
             $"将会删除：\n" +
             $"  · 程序文件（{installDir}）\n" +
             $"  · 桌面与开始菜单里的快捷方式\n" +
@@ -74,7 +74,7 @@ public partial class App : Application
             $"你的花名册、课表、设置等数据保存在：\n" +
             $"  {InstallerEngine.DataDir}\n" +
             $"这些数据不会被删除。",
-            "卸载班机", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            "卸载ClassPilot", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
 
         if (answer != MessageBoxResult.Yes)
         {
@@ -85,8 +85,8 @@ public partial class App : Application
         try
         {
             var result = new InstallerEngine().Uninstall(installDir);
-            MessageBox.Show("班机已卸载。\n\n如果不再需要，可以手动删除数据目录：\n" + InstallerEngine.DataDir,
-                "卸载班机", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("ClassPilot已卸载。\n\n如果不再需要，可以手动删除数据目录：\n" + InstallerEngine.DataDir,
+                "卸载ClassPilot", MessageBoxButton.OK, MessageBoxImage.Information);
             if (result.NeedSelfCleanup)
             {
                 CleanupScheduler.ScheduleDirectoryDelete(result.InstallDir, result.SelfPath);
@@ -97,7 +97,7 @@ public partial class App : Application
         {
             InstallerLog.Error("卸载失败", ex);
             MessageBox.Show("卸载失败：" + ex.Message + "\n\n详细信息见日志：\n" + InstallerLog.LogPath,
-                "卸载班机", MessageBoxButton.OK, MessageBoxImage.Error);
+                "卸载ClassPilot", MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.Exit(1);
         }
     }

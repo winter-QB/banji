@@ -97,7 +97,7 @@ public partial class FunctionsBar : UserControl
         var svc = AppServices.Current;
         if (svc.Rosters.Rosters.Count == 0 || svc.Rosters.Active is null)
         {
-            MessageBox.Show("还没有花名册哦，先点击右边的 + 号导入或手动录入一份吧。", "班机",
+            MessageBox.Show("还没有花名册哦，先点击右边的 + 号导入或手动录入一份吧。", "ClassPilot",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -150,7 +150,7 @@ public partial class FunctionsBar : UserControl
         catch (Exception ex)
         {
             Log.Error($"功能区「{action}」执行失败", ex);
-            MessageBox.Show($"{action}失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"{action}失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

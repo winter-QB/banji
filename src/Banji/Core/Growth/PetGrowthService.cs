@@ -1,4 +1,4 @@
-﻿using Banji.Core.Abstractions;
+using Banji.Core.Abstractions;
 using Banji.Core.Infrastructure;
 using Banji.Core.IO;
 using Banji.Core.Models;
@@ -18,7 +18,7 @@ public sealed class PetGrowthService : IPetGrowthService
     public static readonly IReadOnlyList<(string Id, string Title, string Description, Func<PetGrowthStats, bool> Condition)> Definitions =
         new List<(string, string, string, Func<PetGrowthStats, bool>)>
         {
-            ("first_day", "初次见面", "班机第一次陪你上课", s => s.DaysUsed >= 1),
+            ("first_day", "初次见面", "ClassPilot第一次陪你上课", s => s.DaysUsed >= 1),
             ("pat_10", "摸头 10 次", "你是不是把它当猫了", s => s.PatCount >= 10),
             ("pat_100", "摸头 100 次", "它已经习惯被你摸了", s => s.PatCount >= 100),
             ("pick_10", "抽签新手", "累计抽签 10 次", s => s.PickCount >= 10),

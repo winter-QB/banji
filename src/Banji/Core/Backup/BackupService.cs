@@ -54,8 +54,8 @@ public sealed class BackupService : IBackupService
     public static string AppVersion =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
 
-    /// <summary>建议的默认备份文件名，如“班机备份-20261106-1200.banji”。</summary>
-    public string SuggestFileName() => $"班机备份-{_now():yyyyMMdd-HHmm}{Extension}";
+    /// <summary>建议的默认备份文件名，如“ClassPilot 备份-20261106-1200.banji”。</summary>
+    public string SuggestFileName() => $"ClassPilot 备份-{_now():yyyyMMdd-HHmm}{Extension}";
 
     public long ExportTo(string filePath)
     {

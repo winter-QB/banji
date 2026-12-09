@@ -3,7 +3,7 @@ namespace Banji.Core.Infrastructure;
 /// <summary>应用运行期用到的所有本地路径。</summary>
 public static class AppPaths
 {
-    public const string AppName = "班机";
+    public const string AppName = "ClassPilot";
     public const string AppId = "Banji";
 
     private static string _root = "";
@@ -12,7 +12,7 @@ public static class AppPaths
     /// <summary>
     /// %APPDATA%\Banji（正式数据目录）。
     /// 若设置了 BANJI_INSTANCE_SUFFIX 环境变量（仅开发/QA），数据目录隔离为 %APPDATA%\Banji-qa-&lt;suffix&gt;，
-    /// 避免并行测试实例与用户正在运行的班机互相覆盖设置/花名册。
+    /// 避免并行测试实例与用户正在运行的ClassPilot互相覆盖设置/花名册。
     /// </summary>
     public static string Root
     {

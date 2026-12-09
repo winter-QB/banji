@@ -1,4 +1,4 @@
-﻿namespace Banji.Core.Quips;
+namespace Banji.Core.Quips;
 
 /// <summary>台词槽位里的“对象类型”：学科（可以谈题/考试）或活动课（只能谈活动/课堂，不能谈题/公式）。</summary>
 public enum QuipSubjectKind
@@ -76,7 +76,7 @@ public sealed class LocalQuipGenerator
     private static readonly string[] ActivityTemplates =
     {
         "这节{activity}课，终于可以起来活动一下了。",
-        "{activity}时间，班机在教室后排看着你。",
+        "{activity}时间，ClassPilot在教室后排看着你。",
         "上{activity}课的时候，别偷偷走神哦。",
         "{activity}课的老师今天心情好像不错。",
         "{activity}时间到，坐直一点会更精神。",
@@ -87,7 +87,7 @@ public sealed class LocalQuipGenerator
         "老师说{activity}课要讲点有意思的，先别急着犯困。",
         "{season}的{activity}课，教室里的空气都轻快了些。",
         "{activity}时间，班里难得安静又热闹。",
-        "这节{activity}课，班机也在旁边偷偷放松。"
+        "这节{activity}课，ClassPilot也在旁边偷偷放松。"
     };
 
     // ---- 中性模板：不出现任何科目/活动名 ----
@@ -110,7 +110,7 @@ public sealed class LocalQuipGenerator
     private static readonly string[] FestivalNeutralTemplates =
     {
         "{festival}快乐！今天也要元气满满。",
-        "{festival}到了，班机祝你{season}安好。",
+        "{festival}到了，ClassPilot祝你{season}安好。",
         "今天是{festival}，连上课铃都温柔了一点。",
         "{festival}的小目标：一整天都不打瞌睡。"
     };

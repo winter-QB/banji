@@ -22,14 +22,14 @@ public sealed class PermanentAccessKey
 
 /// <summary>
 /// 永久授权密码存储（%APPDATA%\Banji\remote-keys.json）。
-/// 开发者固定密码永远有效且不可删除（不对外显示）；其他密码由用户在班机端添加，
+/// 开发者固定密码永远有效且不可删除（不对外显示）；其他密码由用户在ClassPilot 端添加，
 /// 所有者可以在自己的网页上删除自己的，班主任/开发者可以删除任意非开发者密码。
 /// </summary>
 public sealed class PermanentAccessStore
 {
     public const string DeveloperCode = "250614";
     public const string DeveloperId = "developer";
-    public const string DeveloperName = "班机开发者";
+    public const string DeveloperName = "ClassPilot 开发者";
 
     private readonly string _path;
     private readonly object _gate = new();

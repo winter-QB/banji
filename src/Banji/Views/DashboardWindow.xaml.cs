@@ -631,7 +631,7 @@ public partial class DashboardWindow : Window
         var svc = AppServices.Current;
         if (svc.Rosters.Rosters.Count == 0 || svc.Rosters.Active is null)
         {
-            MessageBox.Show("还没有可用的花名册，先导入或手动录入一份吧。", "班机",
+            MessageBox.Show("还没有可用的花名册，先导入或手动录入一份吧。", "ClassPilot",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             svc.ShowRosterManager();
             return;
@@ -670,7 +670,7 @@ public partial class DashboardWindow : Window
         catch (Exception ex)
         {
             Log.Error($"仪表盘「{action}」失败", ex);
-            MessageBox.Show($"{action}失败：{ex.Message}", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"{action}失败：{ex.Message}", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

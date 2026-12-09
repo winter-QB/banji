@@ -63,7 +63,7 @@ public sealed class AppSettings
     public bool RemoteControlEnabled { get; set; } = false;
     /// <summary>手机遥控 HTTP 端口。</summary>
     public int RemoteControlPort { get; set; } = 17890;
-    /// <summary>v1.8.0：是否启用公网远程中转（班机主动长连 gy7）。</summary>
+    /// <summary>v1.8.0：是否启用公网远程中转（ClassPilot主动长连 gy7）。</summary>
     public bool RemoteRelayEnabled { get; set; } = false;
     /// <summary>中转 WebSocket 地址。</summary>
     public string RemoteRelayUrl { get; set; } = "wss://gy7.tail98ac9d.ts.net/banji/agent";
@@ -71,7 +71,7 @@ public sealed class AppSettings
     public string RemoteRelayToken { get; set; } = "";
     /// <summary>v1.9.0：多人共享服务器时的房间码（为空则用旧版单教室模式）。</summary>
     public string RemoteRelayRoom { get; set; } = "";
-    /// <summary>v1.9.0：房间密钥（仅班机与中继使用，手机上不需要）。</summary>
+    /// <summary>v1.9.0：房间密钥（仅ClassPilot与中继使用，手机上不需要）。</summary>
     public string RemoteRelaySecret { get; set; } = "";
 
     // ---------------- v1.8.0：自动更新 ----------------

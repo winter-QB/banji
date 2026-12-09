@@ -51,7 +51,7 @@ public partial class AiModelDialog : Window
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         if (_downloadCts is null) return;
-        var result = MessageBox.Show(this, "模型还在下载中，确定取消下载并关闭窗口吗？", "班机",
+        var result = MessageBox.Show(this, "模型还在下载中，确定取消下载并关闭窗口吗？", "ClassPilot",
             MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (result != MessageBoxResult.Yes)
         {
@@ -208,7 +208,7 @@ public partial class AiModelDialog : Window
             if (sender is not Button button || button.DataContext is not ModelCardVm vm) return;
             if (_downloadCts is not null)
             {
-                MessageBox.Show(this, "已有一个模型正在下载，请等它完成或先取消。", "班机",
+                MessageBox.Show(this, "已有一个模型正在下载，请等它完成或先取消。", "ClassPilot",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
@@ -267,7 +267,7 @@ public partial class AiModelDialog : Window
         var path = AiModelCatalog.GetModelPath(_ai.ModelDirectory, vm.Option);
         if (!File.Exists(path))
         {
-            MessageBox.Show(this, "模型文件不存在，请先下载。", "班机", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "模型文件不存在，请先下载。", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         await LoadModelPathAsync(path);
@@ -282,7 +282,7 @@ public partial class AiModelDialog : Window
         var path = CurrentModelPath();
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            MessageBox.Show(this, "还没有可加载的模型文件。请先下载一档模型，或用「选择本地 GGUF 文件」。", "班机",
+            MessageBox.Show(this, "还没有可加载的模型文件。请先下载一档模型，或用「选择本地 GGUF 文件」。", "ClassPilot",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -335,7 +335,7 @@ public partial class AiModelDialog : Window
         var path = CurrentModelPath();
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            MessageBox.Show(this, "当前没有可删除的模型文件。", "班机", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "当前没有可删除的模型文件。", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -355,7 +355,7 @@ public partial class AiModelDialog : Window
         catch (Exception ex)
         {
             Log.Error("删除 AI 模型文件失败", ex);
-            MessageBox.Show(this, "删除失败：" + ShortMessage(ex), "班机", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "删除失败：" + ShortMessage(ex), "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         RefreshAll();
     }
@@ -388,7 +388,7 @@ public partial class AiModelDialog : Window
         catch (Exception ex)
         {
             Log.Error("选择本地 GGUF 文件失败", ex);
-            MessageBox.Show(this, "选择文件失败：" + ShortMessage(ex), "班机", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "选择文件失败：" + ShortMessage(ex), "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -406,7 +406,7 @@ public partial class AiModelDialog : Window
         catch (Exception ex)
         {
             Log.Error("打开模型目录失败", ex);
-            MessageBox.Show(this, "打开模型目录失败：" + ShortMessage(ex), "班机", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "打开模型目录失败：" + ShortMessage(ex), "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

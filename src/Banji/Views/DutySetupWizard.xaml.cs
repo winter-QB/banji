@@ -601,7 +601,7 @@ public partial class DutySetupWizard : Window
         }
         if (!AppServices.IsInitialized)
         {
-            Info("班机服务尚未就绪，请稍后再试。", MessageBoxImage.Warning);
+            Info("ClassPilot服务尚未就绪，请稍后再试。", MessageBoxImage.Warning);
             return;
         }
 
@@ -671,5 +671,5 @@ public partial class DutySetupWizard : Window
     };
 
     private void Info(string message, MessageBoxImage image = MessageBoxImage.Information)
-        => MessageBox.Show(message, "班机", MessageBoxButton.OK, image);
+        => MessageBox.Show(message, "ClassPilot", MessageBoxButton.OK, image);
 }

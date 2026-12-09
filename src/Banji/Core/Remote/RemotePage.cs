@@ -9,7 +9,7 @@ internal static class RemotePage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>班机 · 手机遥控</title>
+<title>ClassPilot · 手机遥控</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -47,15 +47,15 @@ internal static class RemotePage
 </head>
 <body>
 <header>
-  <h1>班机 · 手机遥控</h1>
+  <h1>ClassPilot · 手机遥控</h1>
   <p id="subtitle">校园局域网 · 同 Wi-Fi 才能连接</p>
 </header>
 <main>
   <section class="card" id="pairCard">
-    <h2>输入班机屏幕上的配对码</h2>
+    <h2>输入ClassPilot屏幕上的配对码</h2>
     <p class="muted">在教室电脑的「手机遥控」窗口生成 6 位配对码，10 分钟内有效、一次使用。</p>
     <input id="codeInput" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code">
-    <button class="primary" style="width:100%" onclick="pair()">连接班机</button>
+    <button class="primary" style="width:100%" onclick="pair()">连接 ClassPilot</button>
     <p class="muted" id="pairHint" style="margin:12px 0 0"></p>
   </section>
 

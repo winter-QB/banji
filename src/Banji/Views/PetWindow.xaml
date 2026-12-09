@@ -1,9 +1,9 @@
-﻿<Window x:Class="Banji.Views.PetWindow"
+<Window x:Class="Banji.Views.PetWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:pet="clr-namespace:Banji.Controls.Pet"
         xmlns:toolbar="clr-namespace:Banji.Controls.Toolbar"
-        Title="班机"
+        Title="ClassPilot"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="{x:Null}"
@@ -134,7 +134,7 @@
             <Border x:Name="EdgeArc" Width="16" Height="110" CornerRadius="8,0,0,8"
                     HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand"
                     MouseLeftButtonUp="OnEdgeArcLeftClick" MouseRightButtonUp="OnEdgeArcRightClick"
-                    ToolTip="展开班机">
+                    ToolTip="展开ClassPilot">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#BCD6F8" Offset="0" />

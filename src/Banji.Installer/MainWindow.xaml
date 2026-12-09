@@ -1,7 +1,7 @@
 <Window x:Class="Banji.Installer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="班机 安装程序"
+        Title="ClassPilot 安装程序"
         Width="640" Height="500"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
@@ -27,7 +27,7 @@
                 <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
                     <Image Source="Assets/banji_256.png" Width="20" Height="20"
                            RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="班机 · 安装程序" Margin="8,0,0,0" FontSize="12.5" FontWeight="Bold"
+                    <TextBlock Text="ClassPilot · 安装程序" Margin="8,0,0,0" FontSize="12.5" FontWeight="Bold"
                                Foreground="{StaticResource Brush.BrandOrange}" VerticalAlignment="Center" />
                 </StackPanel>
                 <Button Style="{StaticResource Button.Close}" HorizontalAlignment="Right"
@@ -46,9 +46,9 @@
                     <StackPanel Grid.Row="0" VerticalAlignment="Center">
                         <Image Source="Assets/banji_256.png" Width="100" Height="100" HorizontalAlignment="Center"
                                RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock Text="班机" FontSize="36" FontWeight="Bold" HorizontalAlignment="Center"
+                        <TextBlock Text="ClassPilot" FontSize="36" FontWeight="Bold" HorizontalAlignment="Center"
                                    Margin="0,8,0,0" />
-                        <TextBlock Text="课堂管理桌面宠物 · 永远置顶的课堂小助手" Style="{StaticResource Text.Sub}"
+                        <TextBlock Text="班级管理 · 永远置顶的课堂小助手" Style="{StaticResource Text.Sub}"
                                    FontSize="13.5" HorizontalAlignment="Center" Margin="0,6,0,0" />
                         <Border Margin="0,20,0,0" Background="{StaticResource Brush.BgPale}" CornerRadius="12"
                                 Padding="20,11" HorizontalAlignment="Center">
@@ -81,7 +81,7 @@
 
                     <TextBlock Grid.Row="0" Text="选择安装位置" Style="{StaticResource Text.Title}" />
                     <TextBlock Grid.Row="1" Style="{StaticResource Text.Sub}" Margin="0,8,0,0"
-                               Text="班机将安装到下面的文件夹。默认位置只在当前用户下安装，不需要管理员权限：" />
+                               Text="ClassPilot将安装到下面的文件夹。默认位置只在当前用户下安装，不需要管理员权限：" />
 
                     <Grid Grid.Row="2" Margin="0,16,0,0">
                         <Grid.ColumnDefinitions>
@@ -104,7 +104,7 @@
                             <TextBlock Text="小提示" FontWeight="Bold" FontSize="13"
                                        Foreground="{StaticResource Brush.BrandOrangeDark}" />
                             <TextBlock Style="{StaticResource Text.Sub}" FontSize="12.5" Margin="0,4,0,0"
-                                       Text="卸载班机时，程序文件、快捷方式和字体都会被清理；花名册、课表、设置等数据保存在 %APPDATA%\Banji，不会被删除。" />
+                                       Text="卸载ClassPilot时，程序文件、快捷方式和字体都会被清理；花名册、课表、设置等数据保存在 %APPDATA%\Banji，不会被删除。" />
                         </StackPanel>
                     </Border>
 
@@ -120,7 +120,7 @@
                     <StackPanel VerticalAlignment="Center">
                         <Image Source="Assets/banji_256.png" Width="72" Height="72" HorizontalAlignment="Center"
                                RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock x:Name="TxtProgressTitle" Text="正在安装班机…" FontSize="24" FontWeight="Bold"
+                        <TextBlock x:Name="TxtProgressTitle" Text="正在安装ClassPilot…" FontSize="24" FontWeight="Bold"
                                    HorizontalAlignment="Center" Margin="0,14,0,0" />
                         <ProgressBar x:Name="BarProgress" Style="{StaticResource Progress.Cute}" Maximum="100"
                                      Margin="0,28,0,0" />
@@ -148,15 +148,15 @@
                         <TextBlock Text="安装完成！" FontSize="30" FontWeight="Bold"
                                    Foreground="{StaticResource Brush.BrandOrange}"
                                    HorizontalAlignment="Center" Margin="0,10,0,0" />
-                        <TextBlock Text="班机已安装到：" Style="{StaticResource Text.Sub}"
+                        <TextBlock Text="ClassPilot已安装到：" Style="{StaticResource Text.Sub}"
                                    HorizontalAlignment="Center" Margin="0,16,0,0" />
                         <TextBlock x:Name="TxtDonePath" FontSize="12.5" TextWrapping="Wrap" TextAlignment="Center"
                                    Foreground="{StaticResource Brush.TextMain}" HorizontalAlignment="Center"
                                    MaxWidth="500" Margin="0,4,0,0" />
-                        <TextBlock Text="双击桌面上的「班机」即可启动。第一次启动后，可以导入花名册和课程表。"
+                        <TextBlock Text="双击桌面上的「ClassPilot」即可启动。第一次启动后，可以导入花名册和课程表。"
                                    Style="{StaticResource Text.Sub}" HorizontalAlignment="Center"
                                    TextAlignment="Center" MaxWidth="480" Margin="0,14,0,0" />
-                        <CheckBox x:Name="ChkLaunch" Style="{StaticResource Check.Cute}" Content="立即启动班机"
+                        <CheckBox x:Name="ChkLaunch" Style="{StaticResource Check.Cute}" Content="立即启动ClassPilot"
                                   IsChecked="True" HorizontalAlignment="Center" Margin="0,20,0,0" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">

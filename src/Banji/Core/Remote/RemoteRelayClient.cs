@@ -7,7 +7,7 @@ using Banji.Core.Infrastructure;
 namespace Banji.Core.Remote;
 
 /// <summary>
-/// v1.8.0 第二阶段：班机主动长连 gy7 中转（WebSocket）。
+/// v1.8.0 第二阶段：ClassPilot主动长连 gy7 中转（WebSocket）。
 /// 中转把手机的 HTTP 请求以 JSON 帧转发过来，本机再用 HttpClient 访问本地
 /// RemoteControlService 的 127.0.0.1 端口，从而实现“教室不用公网 IP、不用 tailnet”。
 /// </summary>
@@ -88,7 +88,7 @@ public sealed class RemoteRelayClient : IDisposable
                 Status = "已连接中转";
                 Changed?.Invoke(this, EventArgs.Empty);
                 Log.Info($"远程中转已连接：{_url}");
-                await SendAsync(new { type = "hello", name = "班机" }, token);
+                await SendAsync(new { type = "hello", name = "ClassPilot" }, token);
                 await ReceiveLoopAsync(socket, token);
             }
             catch (OperationCanceledException) { break; }
