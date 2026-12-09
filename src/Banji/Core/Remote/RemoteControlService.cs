@@ -54,7 +54,7 @@ public sealed class RemoteControlService : IDisposable
 
     public string RelayStatus => Relay?.Status ?? "未启用";
 
-    public bool StartRelay(string url, string token)
+    public bool StartRelay(string url, string token, string credentialParam = "token")
     {
         if (!IsRunning) return false;
         try
@@ -64,7 +64,7 @@ public sealed class RemoteControlService : IDisposable
                 Relay = new RemoteRelayClient();
                 Relay.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
             }
-            Relay.Start(url, token, $"http://127.0.0.1:{Port}");
+            Relay.Start(url, token, $"http://127.0.0.1:{Port}", credentialParam);
             Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }

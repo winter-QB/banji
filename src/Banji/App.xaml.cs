@@ -194,6 +194,15 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowRemoteControlWindow());
                 Log.Info("QA：已打开手机遥控窗口");
                 break;
+            case "relay-room-test":
+            {
+                var room = Banji.Core.Remote.RelayUrls.NewRoomId();
+                var secret = Banji.Core.Remote.RelayUrls.NewSecret();
+                var baseUrl = "ws://127.0.0.1:8090";
+                var ok = svc.RemoteControl?.StartRelay(Banji.Core.Remote.RelayUrls.RoomAgentUrl(baseUrl, room), secret, "secret") == true;
+                Log.Info($"QA：房间中转 start={ok} room={room} phone={Banji.Core.Remote.RelayUrls.RoomPhoneUrl(baseUrl, room)}");
+                break;
+            }
             case "relay-test":
                 var relayOk = svc.RemoteControl?.StartRelay("ws://127.0.0.1:8090/banji/agent", "banji-relay-test") == true;
                 Log.Info($"QA：远程中转启动={relayOk}");

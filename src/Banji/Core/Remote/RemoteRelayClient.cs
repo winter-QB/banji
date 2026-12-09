@@ -29,12 +29,13 @@ public sealed class RemoteRelayClient : IDisposable
     private string _localBase = "";
     private string _url = "";
     private string _token = "";
+    private string _credentialParam = "token";
 
     public string Status { get; private set; } = "未连接";
     public bool IsConnected => _socket?.State == WebSocketState.Open;
     public event EventHandler? Changed;
 
-    public void Start(string url, string token, string localBase)
+    public void Start(string url, string token, string localBase, string credentialParam = "token")
     {
         Stop();
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token))
@@ -46,6 +47,7 @@ public sealed class RemoteRelayClient : IDisposable
         _url = url.Trim();
         _token = token.Trim();
         _localBase = localBase.TrimEnd('/');
+        _credentialParam = string.IsNullOrWhiteSpace(credentialParam) ? "token" : credentialParam;
         _cts = new CancellationTokenSource();
         _loop = Task.Run(() => LoopAsync(_cts.Token));
     }
@@ -78,7 +80,7 @@ public sealed class RemoteRelayClient : IDisposable
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
                 // 走系统代理时访问 Tailscale Funnel 会失败；远程中转直连，不经过本机代理
                 try { socket.Options.Proxy = null; } catch { /* 旧运行时忽略 */ }
-                var uri = new Uri(_url + (_url.Contains('?') ? "&" : "?") + "token=" + Uri.EscapeDataString(_token));
+                var uri = new Uri(_url + (_url.Contains('?') ? "&" : "?") + _credentialParam + "=" + Uri.EscapeDataString(_token));
                 Status = "连接中…";
                 Changed?.Invoke(this, EventArgs.Empty);
                 await socket.ConnectAsync(uri, token);

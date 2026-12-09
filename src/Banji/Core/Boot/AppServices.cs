@@ -232,8 +232,22 @@ public sealed class AppServices
             if (Settings.Current.RemoteControlEnabled)
             {
                 RemoteControl.Start(Settings.Current.RemoteControlPort);
-                if (Settings.Current.RemoteRelayEnabled && !string.IsNullOrWhiteSpace(Settings.Current.RemoteRelayToken))
-                    RemoteControl.StartRelay(Settings.Current.RemoteRelayUrl, Settings.Current.RemoteRelayToken);
+                if (Settings.Current.RemoteRelayEnabled)
+                {
+                    var relay = Settings.Current;
+                    if (RelayUrls.IsValidRoom(relay.RemoteRelayRoom)
+                        && !string.IsNullOrWhiteSpace(relay.RemoteRelaySecret))
+                    {
+                        RemoteControl.StartRelay(
+                            RelayUrls.RoomAgentUrl(relay.RemoteRelayUrl, relay.RemoteRelayRoom),
+                            relay.RemoteRelaySecret,
+                            "secret");
+                    }
+                    else if (!string.IsNullOrWhiteSpace(relay.RemoteRelayToken))
+                    {
+                        RemoteControl.StartRelay(relay.RemoteRelayUrl, relay.RemoteRelayToken);
+                    }
+                }
             }
         }
         catch (Exception ex) { Log.Error("启动手机遥控服务失败", ex); }

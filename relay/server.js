@@ -1,36 +1,45 @@
-// 班机远程中继（零依赖 Node 24）
-// 用途：教室班机主动长连本服务（WebSocket），手机通过 https://<域名>/banji/ 访问。
-// 启动：node server.js --port=8090 --token=<中转密钥>
-// 反向代理：tailscale serve --bg --set-path=/banji http://127.0.0.1:8090
-// 安全：只有带正确 token 的班机 agent 才能注册；手机侧仍需班机的配对码/永久密码。
+// 班机远程中继（零依赖 Node 24）· 多教室房间隔离版
+// 用途：教室班机主动长连本服务（WebSocket），手机通过 https://<域名>/banji/<room>/ 访问。
+// 启动：node server.js --port=8090 [--token=<旧版单教室密钥>]
+// 反代：tailscale funnel --bg --set-path=/banji http://127.0.0.1:8090
+// 说明：
+//   - /agent?token=...            旧版单教室模式（兼容已部署的 1.8.0 客户端）
+//   - /<room>/agent?secret=...    多教室模式：每个班一个房间码 + 房间密钥，互不串
+//   - /<room>/...                 手机访问该房间的班机
 'use strict';
 
 const http = require('http');
 const crypto = require('crypto');
 
-const args = process.argv.slice(2);
 function arg(name, fallback) {
+  const args = process.argv.slice(2);
   const found = args.find(a => a.startsWith('--' + name + '='));
   return found ? found.slice(name.length + 3) : fallback;
 }
 const PORT = parseInt(arg('port', process.env.BANJI_RELAY_PORT || '8090'), 10);
-const TOKEN = arg('token', process.env.BANJI_RELAY_TOKEN || '');
 const BIND = arg('bind', process.env.BANJI_RELAY_BIND || '127.0.0.1');
+const LEGACY_TOKEN = arg('token', process.env.BANJI_RELAY_TOKEN || '');
+const MAX_ROOMS = parseInt(arg('max-rooms', process.env.BANJI_RELAY_MAX_ROOMS || '200'), 10);
 const REQUEST_TIMEOUT = 25000;
 const MAX_BODY = 2 * 1024 * 1024;
+const ROOM_IDLE_MS = 15 * 60 * 1000;
 
-if (!TOKEN) {
-  console.error('[banji-relay] 必须提供 --token=<中转密钥> 或 BANJI_RELAY_TOKEN');
-  process.exit(1);
+if (!LEGACY_TOKEN) {
+  console.warn(new Date().toISOString(), '[banji-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
 }
 
-let agentConn = null;
+// room -> { secret, agent: WsConn|null, lastSeen }
+const rooms = new Map();
+let legacyAgent = null;
 let nextId = 1;
 const pending = new Map();
 
+function validRoom(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9]{4,16}$/.test(id);
+}
+
 function base64ToBuffer(s) { return Buffer.from(s || '', 'base64'); }
 
-// ---------- 极简 WebSocket 服务端（RFC6455，文本帧） ----------
 class WsConn {
   constructor(socket) {
     this.socket = socket;
@@ -84,18 +93,15 @@ class WsConn {
         payload = out;
       }
       this.buffer = this.buffer.slice(offset + maskLen + len);
-
-      if (opcode === 0x8) { this.close(); return; } // close
-      if (opcode === 0x9) { this._sendFrame(0xA, payload); continue; } // ping
-      if (opcode === 0xA) continue; // pong
+      if (opcode === 0x8) { this.close(); return; }
+      if (opcode === 0x9) { this._sendFrame(0xA, payload); continue; }
+      if (opcode === 0xA) continue;
       if (opcode === 0x1 || opcode === 0x2) {
         this.fragmentOpcode = opcode;
         this.fragments = [payload];
       } else if (opcode === 0x0) {
         this.fragments.push(payload);
-      } else {
-        continue;
-      }
+      } else continue;
       if (!fin) continue;
       const text = Buffer.concat(this.fragments).toString('utf8');
       this.fragments = [];
@@ -110,19 +116,15 @@ class WsConn {
     const data = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
     const len = data.length;
     let header;
-    if (len < 126) {
-      header = Buffer.alloc(2); header[1] = len;
-    } else if (len < 65536) {
-      header = Buffer.alloc(4); header[1] = 126; header.writeUInt16BE(len, 2);
-    } else {
-      header = Buffer.alloc(10); header[1] = 127;
-      header.writeUInt32BE(0, 2); header.writeUInt32BE(len, 6);
-    }
+    if (len < 126) { header = Buffer.alloc(2); header[1] = len; }
+    else if (len < 65536) { header = Buffer.alloc(4); header[1] = 126; header.writeUInt16BE(len, 2); }
+    else { header = Buffer.alloc(10); header[1] = 127; header.writeUInt32BE(0, 2); header.writeUInt32BE(len, 6); }
     header[0] = 0x80 | opcode;
     try { this.socket.write(Buffer.concat([header, data])); } catch (e) { this._closed(); }
   }
 
   sendText(text) { this._sendFrame(0x1, text); }
+
   close() {
     if (this.closed) return;
     try { this._sendFrame(0x8, Buffer.alloc(0)); } catch (e) { /* ignore */ }
@@ -135,31 +137,31 @@ function acceptKey(key) {
   return crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
 }
 
-function sendAgent(obj) {
-  if (!agentConn || agentConn.closed) return false;
-  agentConn.sendText(JSON.stringify(obj));
+function sendJson(conn, obj) {
+  if (!conn || conn.closed) return false;
+  conn.sendText(JSON.stringify(obj));
   return true;
 }
 
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(agentConn && !agentConn.closed ? 'ok agent=connected' : 'ok agent=offline');
-    return;
+function cleanupRooms() {
+  const now = Date.now();
+  for (const [id, room] of rooms) {
+    if (!room.agent && now - room.lastSeen > ROOM_IDLE_MS) rooms.delete(id);
   }
-  if (!agentConn || agentConn.closed) {
-    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end('班机尚未连接中继（请在班机设置里开启远程中转）');
-    return;
-  }
+}
 
+function proxyToAgent(agent, requestPath, req, res) {
+  if (!agent || agent.closed) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('该房间的班机尚未连接');
+    return;
+  }
   const chunks = [];
   let total = 0;
   req.on('data', c => {
     total += c.length;
-    if (total > MAX_BODY) { try { req.destroy(); } catch (e) {} return; }
-    chunks.push(c);
+    if (total > MAX_BODY) { try { req.destroy(); } catch (e) {} }
+    else chunks.push(c);
   });
   req.on('end', () => {
     const id = nextId++;
@@ -173,54 +175,128 @@ const server = http.createServer((req, res) => {
         res.end('班机响应超时');
       }
     }, REQUEST_TIMEOUT);
-
-    pending.set(id, (msg) => {
+    pending.set(id, msg => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       pending.delete(id);
-      const status = msg.status || 502;
       const headers = { 'Cache-Control': 'no-store' };
       if (msg.contentType) headers['Content-Type'] = msg.contentType;
       if (msg.headers && msg.headers['set-cookie']) headers['Set-Cookie'] = msg.headers['set-cookie'];
-      res.writeHead(status, headers);
+      res.writeHead(msg.status || 502, headers);
       res.end(base64ToBuffer(msg.body));
     });
-
-    const ok = sendAgent({
+    const ok = sendJson(agent, {
       type: 'req',
       id,
       method: req.method,
-      path: req.url,
+      path: requestPath,
       token: req.headers['x-banji-token'] || '',
       contentType: req.headers['content-type'] || '',
       body: Buffer.concat(chunks).toString('base64')
     });
     if (!ok) {
-      clearTimeout(timer);
-      pending.delete(id);
+      clearTimeout(timer); pending.delete(id);
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('班机尚未连接中继');
+      res.end('该房间的班机已断开');
     }
   });
+}
+
+const server = http.createServer((req, res) => {
+  try {
+    cleanupRooms();
+    const url = new URL(req.url, 'http://localhost');
+    const pathName = decodeURIComponent(url.pathname);
+    if (pathName === '/health') {
+      let active = 0;
+      for (const room of rooms.values()) if (room.agent && !room.agent.closed) active++;
+      const agents = active + (legacyAgent && !legacyAgent.closed ? 1 : 0);
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(`ok rooms=${rooms.size} agents=${agents} legacy=${legacyAgent && !legacyAgent.closed ? 1 : 0} mode=multiroom`);
+      return;
+    }
+
+    let parts = pathName.split('/').filter(Boolean);
+    if (parts.length > 0 && parts[0] === 'banji') parts = parts.slice(1);
+    // /<room>/...（多教室）
+    if (parts.length >= 1 && validRoom(parts[0])) {
+      const roomId = parts[0];
+      const room = rooms.get(roomId);
+      if (!room || !room.agent || room.agent.closed) {
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('该房间的班机尚未连接');
+        return;
+      }
+      room.lastSeen = Date.now();
+      const subPath = '/' + parts.slice(1).join('/') + (url.search || '');
+      proxyToAgent(room.agent, subPath, req, res);
+      return;
+    }
+
+    // 旧版单教室模式
+    if (!legacyAgent || legacyAgent.closed) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('班机尚未连接中继（旧版单教室模式）');
+      return;
+    }
+    proxyToAgent(legacyAgent, req.url, req, res);
+  } catch (e) {
+    console.error('[banji-relay] 请求错误', e);
+    try { if (!res.headersSent) res.writeHead(500); res.end('relay error'); } catch (e2) {}
+  }
 });
 
-server.on('upgrade', (req, socket, head) => {
+server.on('upgrade', (req, socket) => {
   try {
     const url = new URL(req.url, 'http://localhost');
-    const isAgentPath = url.pathname === '/agent' || url.pathname === '/banji/agent' || url.pathname === '/banji/agent/';
-    if (!isAgentPath) {
+    const pathName = decodeURIComponent(url.pathname);
+    let parts = pathName.split('/').filter(Boolean);
+    if (parts.length > 0 && parts[0] === 'banji') parts = parts.slice(1);
+    const isLegacyAgent = parts.length === 1 && parts[0] === 'agent';
+    const isRoomAgent = parts.length === 2 && parts[1] === 'agent' && validRoom(parts[0]);
+    if (!isLegacyAgent && !isRoomAgent) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
-    if (url.searchParams.get('token') !== TOKEN) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
+
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
+
+    let roomId = null;
+    if (isLegacyAgent) {
+      if (!LEGACY_TOKEN || url.searchParams.get('token') !== LEGACY_TOKEN) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    } else {
+      roomId = parts[0];
+      const secret = url.searchParams.get('secret') || '';
+      if (secret.length < 16) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const existing = rooms.get(roomId);
+      if (existing && existing.secret !== secret) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (!existing && rooms.size >= MAX_ROOMS) {
+        socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (existing && existing.agent && !existing.agent.closed) {
+        // 同一房间的新连接顶掉旧连接（班机重启/换机）
+        try { existing.agent.close(); } catch (e) {}
+      }
+      rooms.set(roomId, { secret, agent: null, lastSeen: Date.now() });
+    }
+
     socket.write(
       'HTTP/1.1 101 Switching Protocols\r\n' +
       'Upgrade: websocket\r\n' +
@@ -228,8 +304,15 @@ server.on('upgrade', (req, socket, head) => {
       'Sec-WebSocket-Accept: ' + acceptKey(key) + '\r\n\r\n'
     );
     const conn = new WsConn(socket);
-    agentConn = conn;
-    console.log(new Date().toISOString(), '[banji-relay] agent 已连接');
+    if (isLegacyAgent) {
+      legacyAgent = conn;
+      console.log(new Date().toISOString(), '[banji-relay] 旧版 agent 已连接');
+    } else {
+      const room = rooms.get(roomId);
+      room.agent = conn;
+      room.lastSeen = Date.now();
+      console.log(new Date().toISOString(), `[banji-relay] 房间 ${roomId} 的 agent 已连接`);
+    }
     conn.onText = text => {
       let msg;
       try { msg = JSON.parse(text); } catch (e) { return; }
@@ -241,9 +324,16 @@ server.on('upgrade', (req, socket, head) => {
       }
     };
     conn.onClose = () => {
-      if (agentConn === conn) {
-        agentConn = null;
-        console.log(new Date().toISOString(), '[banji-relay] agent 已断开');
+      if (isLegacyAgent) {
+        if (legacyAgent === conn) legacyAgent = null;
+        console.log(new Date().toISOString(), '[banji-relay] 旧版 agent 已断开');
+      } else {
+        const room = rooms.get(roomId);
+        if (room && room.agent === conn) {
+          room.agent = null;
+          room.lastSeen = Date.now();
+          console.log(new Date().toISOString(), `[banji-relay] 房间 ${roomId} 的 agent 已断开`);
+        }
       }
     };
   } catch (e) {
@@ -253,5 +343,5 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 server.listen(PORT, BIND, () => {
-  console.log(new Date().toISOString(), `[banji-relay] 监听 ${BIND}:${PORT}（token 已配置）`);
+  console.log(new Date().toISOString(), `[banji-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}）`);
 });

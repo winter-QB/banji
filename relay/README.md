@@ -1,3 +1,20 @@
+# 班机远程中继 · v1.9.0 多教室房间版
+
+> **v1.9.0 升级重点：多教室隔离。** 同一个 gy7 中继可以同时承载多个班：
+> 每个班在班机端「生成房间」，手机访问 `https://gy7.tail98ac9d.ts.net/banji/<房间码>/`；
+> 每个房间独立 agent，配对码/连接不会串班。旧版单教室 token 模式继续兼容。
+
+## gy7 升级（DSH 执行，2026-12-09）
+1. 用新 `relay/server.js` 覆盖 `D:\banji-relay\server.js`（保留原 `--token` 配置，旧客户端仍能连）。
+2. `nssm restart BanjiRelay`
+3. 验证：
+   - `curl http://127.0.0.1:8090/health` 应含 `mode=multiroom`
+   - 旧版班机（1.8.0）约 4 秒内自动重连，`legacy=1`
+   - 手机/房建：班机 v1.9.0 生成房间后，访问 `https://gy7.tail98ac9d.ts.net/banji/<房间码>/`
+4. **不要**改 `tailscale funnel` 的 `/banji` 配置；房间路径会自动复用同一入口。
+5. 旧版单教室入口 `https://gy7.tail98ac9d.ts.net/banji/` 继续可用。
+
+回滚：把旧 server.js 放回并 `nssm restart BanjiRelay` 即可；旧客户端兼容。
 # 班机远程中继（gy7 / Node 24 · 零依赖）
 
 > 目标：让**不在教室 Wi-Fi** 的老师/同学用手机访问班机（https://gy7.tail98ac9d.ts.net/banji/）。
@@ -70,3 +87,4 @@ tailscale serve --set-path=/banji off
 nssm stop BanjiRelay
 nssm remove BanjiRelay confirm
 ```
+

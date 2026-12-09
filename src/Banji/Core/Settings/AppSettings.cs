@@ -69,6 +69,10 @@ public sealed class AppSettings
     public string RemoteRelayUrl { get; set; } = "wss://gy7.tail98ac9d.ts.net/banji/agent";
     /// <summary>中转密钥（与 gy7 中继的 token 一致）。</summary>
     public string RemoteRelayToken { get; set; } = "";
+    /// <summary>v1.9.0：多人共享服务器时的房间码（为空则用旧版单教室模式）。</summary>
+    public string RemoteRelayRoom { get; set; } = "";
+    /// <summary>v1.9.0：房间密钥（仅班机与中继使用，手机上不需要）。</summary>
+    public string RemoteRelaySecret { get; set; } = "";
 
     // ---------------- v1.8.0：自动更新 ----------------
     /// <summary>“明天提醒我”的截止日期（此日期前不再提示）。</summary>

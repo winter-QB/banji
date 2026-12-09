@@ -154,11 +154,16 @@ public partial class RemoteControlWindow : Window
                 var settings = AppServices.Current.Settings.Current;
                 RelayEnabledBox.IsChecked = settings.RemoteRelayEnabled;
                 RelayUrlBox.Text = settings.RemoteRelayUrl;
+                RelayRoomBox.Text = settings.RemoteRelayRoom;
                 RelayTokenBox.Text = settings.RemoteRelayToken;
+                UpdateRelayPhoneUrl();
             }
             RelayStatusText.Text = running
                 ? $"本地服务：{(service.IsRunning ? "运行中" : "未启动")}；远程中转：{service.RelayStatus}"
                 : "本地服务未启动，远程中转依赖本地服务。";
+            RelayStatusText.Text += string.IsNullOrWhiteSpace(RelayRoomBox.Text)
+                ? "（旧版单教室模式）"
+                : $"（房间 {RelayRoomBox.Text}）";
         }
         catch (Exception ex)
         {
@@ -180,14 +185,49 @@ public partial class RemoteControlWindow : Window
         {
             var service = Service;
             if (service is null) return;
-            var url = RelayUrlBox.Text.Trim();
+            var urlInput = RelayUrlBox.Text.Trim();
+            var room = RelayRoomBox.Text.Trim();
             var token = RelayTokenBox.Text.Trim();
-            if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token))
+            if (string.IsNullOrWhiteSpace(urlInput))
             {
-                MessageBox.Show("请填写中转地址和密钥。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("请填写中转地址。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            var baseUrl = RelayUrls.NormalizeBase(urlInput);
             var settings = AppServices.Current.Settings;
+            string agentUrl;
+            string credential;
+            string credentialParam;
+            if (!string.IsNullOrWhiteSpace(room))
+            {
+                if (!RelayUrls.IsValidRoom(room))
+                {
+                    MessageBox.Show("房间码格式不对，请重新点「生成房间」。", "远程中转");
+                    return;
+                }
+                var secret = settings.Current.RemoteRelaySecret;
+                if (string.IsNullOrWhiteSpace(secret))
+                {
+                    secret = RelayUrls.NewSecret();
+                    var newSecret = secret;
+                    settings.Update(s => s.RemoteRelaySecret = newSecret);
+                }
+                agentUrl = RelayUrls.RoomAgentUrl(baseUrl, room);
+                credential = secret;
+                credentialParam = "secret";
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(token))
+                {
+                    MessageBox.Show("使用旧版单教室模式需要填写中转密钥；也可以点「生成房间」使用多人共享模式。", "远程中转");
+                    return;
+                }
+                agentUrl = urlInput;
+                credential = token;
+                credentialParam = "token";
+            }
+
             if (!service.IsRunning)
             {
                 settings.Update(s => s.RemoteControlEnabled = true);
@@ -198,22 +238,34 @@ public partial class RemoteControlWindow : Window
                 }
                 settings.Update(s => s.RemoteControlPort = service.Port);
             }
+
             var enabled = RelayEnabledBox.IsChecked == true;
             settings.Update(s =>
             {
                 s.RemoteRelayEnabled = enabled;
-                s.RemoteRelayUrl = url;
+                s.RemoteRelayUrl = baseUrl;
                 s.RemoteRelayToken = token;
+                s.RemoteRelayRoom = room;
             });
             if (enabled)
             {
-                if (service.StartRelay(url, token)) MessageBox.Show("已开始连接远程中转。", "远程中转");
-                else MessageBox.Show("启动中转失败。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (service.StartRelay(agentUrl, credential, credentialParam))
+                {
+                    MessageBox.Show(string.IsNullOrWhiteSpace(room)
+                        ? "已开始连接远程中转（旧版单教室模式）。"
+                        : $"已开始连接房间 {room}。\n手机访问地址：{RelayUrls.RoomPhoneUrl(baseUrl, room)}",
+                        "远程中转");
+                }
+                else
+                {
+                    MessageBox.Show("启动中转失败。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             else
             {
                 service.StopRelay();
             }
+            UpdateRelayPhoneUrl();
             RefreshStatus();
         }
         catch (Exception ex)
@@ -221,6 +273,48 @@ public partial class RemoteControlWindow : Window
             Log.Warn($"保存远程中转配置失败：{ex.Message}");
             MessageBox.Show($"保存失败：{ex.Message}", "远程中转", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private void OnGenerateRelayRoom(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var room = RelayUrls.NewRoomId();
+            var secret = RelayUrls.NewSecret();
+            AppServices.Current.Settings.Update(s =>
+            {
+                s.RemoteRelayRoom = room;
+                s.RemoteRelaySecret = secret;
+            });
+            RelayRoomBox.Text = room;
+            UpdateRelayPhoneUrl();
+            MessageBox.Show(
+                $"已生成独立房间码：{room}\n\n手机访问地址已显示在下方，点「复制」发给同学/老师即可。\n房间密钥只保存在班机本地，不会显示，也不需要发给手机。\n\n如果本班还在用旧版单教室模式，可以先在 gy7 更新中继后再迁移；旧版连接不会立刻失效。",
+                "多教室房间", MessageBoxButton.OK, MessageBoxImage.Information);
+            Log.Info($"已生成中转房间：{room}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"生成房间失败：{ex.Message}");
+        }
+    }
+
+    private void UpdateRelayPhoneUrl()
+    {
+        var room = RelayRoomBox.Text.Trim();
+        var baseUrl = RelayUrls.NormalizeBase(RelayUrlBox.Text);
+        RelayPhoneUrlBox.Text = string.IsNullOrEmpty(room) ? "" : RelayUrls.RoomPhoneUrl(baseUrl, room);
+    }
+
+    private void OnCopyRelayPhone(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(RelayPhoneUrlBox.Text))
+        {
+            MessageBox.Show("请先点「生成房间」。", "手机访问地址");
+            return;
+        }
+        try { Clipboard.SetText(RelayPhoneUrlBox.Text); MessageBox.Show("手机访问地址已复制。", "已复制"); }
+        catch (Exception ex) { MessageBox.Show($"复制失败：{ex.Message}", "已复制"); }
     }
 
     private void OnStopRelay(object sender, RoutedEventArgs e)

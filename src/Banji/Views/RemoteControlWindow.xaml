@@ -79,15 +79,29 @@
 
             <Border Background="White" CornerRadius="14" Padding="18" Margin="0,12,0,0">
                 <StackPanel>
-                    <TextBlock Text="公网远程中转（第二阶段）" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
+                    <TextBlock Text="公网远程中转（第二 / 三阶段）" FontFamily="{StaticResource Font.Medium}" FontSize="14" Foreground="#1F2329" />
                     <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="#5B6472" TextWrapping="Wrap"
-                               Text="教室电脑主动连到 gy7 中继后，手机不在同一 Wi-Fi 时也能通过 https://gy7.tail98ac9d.ts.net/banji/ 访问。需要在 gy7 上部署 relay/server.js 并填写同一个中转密钥。" />
+                               Text="教室电脑主动连到 gy7 中继后，手机不在同一 Wi-Fi 时也能访问。多人共享服务器时请生成独立房间码：每个班一条独立通道，配对码/连接不会串班；不生成房间则使用旧版单教室模式。" />
                     <CheckBox x:Name="RelayEnabledBox" Content="启用远程中转" Margin="0,12,0,0"
                               FontFamily="{StaticResource Font.Regular}" FontSize="13" Foreground="#42526B" />
-                    <TextBlock Text="中继 WebSocket 地址" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <TextBlock Text="中继 WebSocket 地址（到 /banji 为止）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
                     <TextBox x:Name="RelayUrlBox" Padding="10,8" Margin="0,4,0,0"
                              FontFamily="{StaticResource Font.Regular}" FontSize="12" />
-                    <TextBlock Text="中转密钥（与 gy7 上 relay/server.js 的 --token 相同）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <TextBlock Text="房间码（多人共享时每个班独立；不生成 = 旧版单教室）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBox x:Name="RelayRoomBox" Padding="10,8" Width="190" IsReadOnly="True"
+                                 FontFamily="{StaticResource Font.Medium}" FontSize="13" Foreground="#317FFF" />
+                        <Button Content="生成房间" Padding="14,7" Margin="8,0,0,0" Click="OnGenerateRelayRoom"
+                                Background="#E8F0FF" Foreground="#2463D4" BorderThickness="0" />
+                    </StackPanel>
+                    <TextBlock Text="手机访问地址（发给同学/老师）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBox x:Name="RelayPhoneUrlBox" Padding="10,8" Width="360" IsReadOnly="True"
+                                 FontFamily="{StaticResource Font.Regular}" FontSize="12" />
+                        <Button Content="复制" Padding="14,7" Margin="8,0,0,0" Click="OnCopyRelayPhone"
+                                Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />
+                    </StackPanel>
+                    <TextBlock Text="旧版单教室密钥（兼容；生成房间后可留空）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
                     <TextBox x:Name="RelayTokenBox" Padding="10,8" Margin="0,4,0,0"
                              FontFamily="{StaticResource Font.Regular}" FontSize="12" />
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
