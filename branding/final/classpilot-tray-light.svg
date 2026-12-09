@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ClassPilot">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color=""/>
+      <stop offset="0.55" stop-color=""/>
+      <stop offset="1" stop-color=""/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#67D7FF"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D8E8FF"/>
+    </linearGradient>
+
+  </defs>
+  
+  <g>
+
+    
+    
+    <path d="M 385 165 A 158 158 0 1 0 385 347" fill="none" stroke="url(#ring)" stroke-width="38" stroke-linecap="round"/>
+    <g transform="rotate(45 256 256)">
+      <path d="M 256 118 L 300 256 L 256 394 L 212 256 Z" fill="url(#blade)"/>
+      <path d="M 256 118 L 300 256 L 256 256 Z" fill="#67D7FF"/>
+      <path d="M 256 394 L 212 256 L 256 256 Z" fill="#8FB8FF"/>
+    </g>
+    <circle cx="256" cy="256" r="13" fill="#FFB45C"/>
+    <circle cx="256" cy="256" r="26" fill="none" stroke="#FFB45C" stroke-opacity="0.32" stroke-width="3"/>
+  </g>
+</svg>

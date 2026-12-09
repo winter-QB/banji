@@ -71,6 +71,15 @@ public sealed class TrayService : IDisposable
 
     private static Icon LoadIcon()
     {
+        // v1.9.2：托盘使用透明 mark，并按 Windows 浅色/深色主题选择深色或浅色版本。
+        try
+        {
+            var lightTaskbar = IsLightTaskbar();
+            var resource = lightTaskbar ? "classpilot-tray-dark.ico" : "classpilot-tray-light.ico";
+            var res = Application.GetResourceStream(new Uri($"pack://application:,,,/Assets/{resource}"));
+            if (res is not null) return new Icon(res.Stream);
+        }
+        catch { /* fallback */ }
         try
         {
             var exe = Environment.ProcessPath;
@@ -88,6 +97,21 @@ public sealed class TrayService : IDisposable
         }
         catch { /* fallback */ }
         return SystemIcons.Application;
+    }
+
+    private static bool IsLightTaskbar()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var value = key?.GetValue("AppsUseLightTheme");
+            return value is null || Convert.ToInt32(value) != 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private static void Run(Action action)

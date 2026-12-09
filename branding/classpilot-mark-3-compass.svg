@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ClassPilot logo concept 3: Compass C">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07182F"/>
+      <stop offset="0.55" stop-color="#0F2E57"/>
+      <stop offset="1" stop-color="#1D4C86"/>
+    </linearGradient>
+    <linearGradient id="ring3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3E7BFF"/>
+      <stop offset="1" stop-color="#7BE0FF"/>
+    </linearGradient>
+    <linearGradient id="needle3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D8E8FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg3)"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2"/>
+  <!-- C ring with a gap where the needle points -->
+  <path d="M 368 128 A 168 168 0 1 0 368 384" fill="none" stroke="url(#ring3)" stroke-width="38" stroke-linecap="round"/>
+  <!-- compass needle, rotated 45 degrees -->
+  <g transform="rotate(45 256 256)">
+    <path d="M 256 104 L 300 256 L 256 408 L 212 256 Z" fill="url(#needle3)"/>
+    <path d="M 256 104 L 300 256 L 256 256 Z" fill="#5FCFFF"/>
+    <path d="M 256 408 L 212 256 L 256 256 Z" fill="#2F6BFF"/>
+    <circle cx="256" cy="256" r="13" fill="#FFB45C"/>
+  </g>
+  <!-- orbit accent -->
+  <path d="M 126 320 A 168 168 0 0 1 116 214" fill="none" stroke="#FFB45C" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8"/>
+</svg>

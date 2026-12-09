@@ -244,6 +244,19 @@ public sealed class RemoteControlService : IDisposable
         }
         if (request.Method == "GET" && path == "/favicon.ico")
         {
+            try
+            {
+                var favicon = System.Windows.Application.GetResourceStream(
+                    new Uri("pack://application:,,,/Assets/classpilot-favicon.ico"));
+                if (favicon is not null)
+                {
+                    using var buffer = new MemoryStream();
+                    await favicon.Stream.CopyToAsync(buffer);
+                    await WriteResponseAsync(stream, 200, "image/x-icon", buffer.ToArray());
+                    return;
+                }
+            }
+            catch { /* 回退 204 */ }
             await WriteResponseAsync(stream, 204, "text/plain", Array.Empty<byte>());
             return;
         }

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ClassPilot logo concept 2: ClassTile C">
+  <defs>
+    <linearGradient id="tile2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F6BFF"/>
+      <stop offset="1" stop-color="#66D5FF"/>
+    </linearGradient>
+    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8F5EC"/>
+      <stop offset="1" stop-color="#EFE9DA"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg2)"/>
+  <!-- C arc, opening to the right -->
+  <path d="M 379 151 A 162 162 0 1 0 379 361" fill="none" stroke="#0D2241" stroke-width="50" stroke-linecap="round"/>
+  <!-- class tile / timetable -->
+  <rect x="190" y="186" width="132" height="140" rx="34" fill="url(#tile2)"/>
+  <rect x="214" y="216" width="84" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.94"/>
+  <rect x="214" y="242" width="58" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.94"/>
+  <rect x="214" y="268" width="72" height="9" rx="4.5" fill="#FFFFFF" fill-opacity="0.94"/>
+  <circle cx="292" cy="296" r="10" fill="#FFB45C"/>
+  <!-- small pilot tab -->
+  <path d="M 252 326 L 268 326" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="7" stroke-linecap="round"/>
+</svg>

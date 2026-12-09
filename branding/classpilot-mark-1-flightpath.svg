@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ClassPilot logo concept 1: Flightpath C">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07182F"/>
+      <stop offset="1" stop-color="#123A68"/>
+    </linearGradient>
+    <linearGradient id="arc1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3E7BFF"/>
+      <stop offset="1" stop-color="#7BE0FF"/>
+    </linearGradient>
+    <linearGradient id="trail1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFB45C" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#FFB45C"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg1)"/>
+  <circle cx="256" cy="256" r="188" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/>
+  <!-- C arc, opening to the right -->
+  <path d="M 370 160 A 150 150 0 1 0 370 352" fill="none" stroke="url(#arc1)" stroke-width="54" stroke-linecap="round"/>
+  <!-- flight path through the opening -->
+  <path d="M 150 356 C 214 330 248 280 356 214" fill="none" stroke="url(#trail1)" stroke-width="10" stroke-linecap="round" stroke-dasharray="3 24"/>
+  <circle cx="370" cy="204" r="17" fill="#FFB45C"/>
+  <circle cx="370" cy="204" r="30" fill="none" stroke="#FFB45C" stroke-opacity="0.28" stroke-width="3"/>
+</svg>

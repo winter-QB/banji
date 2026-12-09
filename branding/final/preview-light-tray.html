@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>ClassPilot · Light & Tray</title>
+<style>
+ *{box-sizing:border-box} body{margin:0;padding:36px 52px;background:#F1EEE5;color:#0B1B33;font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+ .kicker{font-size:11px;letter-spacing:3px;color:#7A725F;text-transform:uppercase}
+ h1{margin:8px 0 4px;font-size:34px;letter-spacing:-1px} h1 span{color:#2F6BFF}
+ .lead{margin:0 0 22px;color:#5C6472;font-size:13px}
+ .row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-bottom:20px}
+ .card{background:#FCFAF4;border:1px solid #E1D8C5;border-radius:20px;padding:16px;box-shadow:0 14px 34px rgba(30,38,52,.06)}
+ .stage{height:190px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:#F7F3E9}
+ .stage.dark{background:#08192F}
+ .stage img{width:170px;height:170px;display:block}
+ .name{font-size:16px;font-weight:700;margin:12px 0 2px}
+ .desc{font-size:11px;color:#5C6472;margin:0;line-height:1.45}
+ .trayRow{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+ .trayCard{border-radius:20px;padding:18px;border:1px solid #E1D8C5;background:#FCFAF4}
+ .trayCard h3{margin:0 0 4px;font-size:15px}
+ .trayCard p{margin:0 0 14px;font-size:11px;color:#5C6472}
+ .trayStage{border-radius:14px;height:120px;display:flex;align-items:center;justify-content:center;gap:26px}
+ .trayStage.light{background:#F3EFE4}
+ .trayStage.dark{background:#0B1B31}
+ .trayStage figure{margin:0;text-align:center}
+ .trayStage figcaption{font-size:9px;color:#8B8270;margin-top:4px}
+ .foot{display:flex;justify-content:space-between;margin-top:18px;color:#8B8270;font-size:10px;letter-spacing:.5px}
+</style></head><body>
+<div class="kicker">ClassPilot · light + transparent tray system</div>
+<h1>Class<span>Pilot</span> 浅色与托盘版本</h1>
+<p class="lead">浅色容器用于浅色背景、打印与文档；透明 mark 用于托盘和单色场景。图形、指针、贯穿线保持同一套。</p>
+<div class="row">
+ <section class="card"><div class="stage"><img src="classpilot-light-square-1024.png"></div><div class="name">Light Square</div><p class="desc">浅色底、无圆角；适合印刷与浅色方图。</p></section>
+ <section class="card"><div class="stage"><img src="classpilot-light-rounded-1024.png"></div><div class="name">Light Rounded</div><p class="desc">浅色圆角矩形；文档、浅色网页、演示文稿。</p></section>
+ <section class="card"><div class="stage"><img src="classpilot-light-circle-1024.png"></div><div class="name">Light Circle</div><p class="desc">浅色正圆；浅色头像、贴纸、圆形徽章。</p></section>
+</div>
+<div class="trayRow">
+ <section class="trayCard"><h3>透明托盘 · 深色 mark</h3><p>用于浅色任务栏；透明背景，只保留 C 环、指针与琥珀点。</p><div class="trayStage light"><figure><img src="classpilot-tray-dark-512.png" width="72"><figcaption>72</figcaption></figure><figure><img src="classpilot-tray-dark-512.png" width="32"><figcaption>32</figcaption></figure><figure><img src="classpilot-tray-dark-512.png" width="16"><figcaption>16</figcaption></figure></div></section>
+ <section class="trayCard"><h3>透明托盘 · 浅色 mark</h3><p>用于深色任务栏；透明背景，白色 C 环与浅色指针。</p><div class="trayStage dark"><figure><img src="classpilot-tray-light-512.png" width="72"><figcaption>72</figcaption></figure><figure><img src="classpilot-tray-light-512.png" width="32"><figcaption>32</figcaption></figure><figure><img src="classpilot-tray-light-512.png" width="16"><figcaption>16</figcaption></figure></div></section>
+</div>
+<div class="foot"><span>ClassPilot v1.9.2 · icon system · light + transparent tray</span><span>SVG / PNG / ICO</span></div>
+</body></html>

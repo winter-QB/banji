@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ClassPilot">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07182F"/>
+      <stop offset="0.55" stop-color="#0F2E57"/>
+      <stop offset="1" stop-color="#1D4C86"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3E7BFF"/>
+      <stop offset="1" stop-color="#7BE0FF"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D8E8FF"/>
+    </linearGradient>
+    <clipPath id="clip"><circle cx="256" cy="256" r="256"/></clipPath>
+  </defs>
+    <circle cx="256" cy="256" r="256" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <!-- 贯穿整个图标的两条航线，一条与罗盘指针同向 -->
+    <path d="M 40 472 L 472 40" fill="none" stroke="#67D7FF" stroke-opacity="0.42" stroke-width="6" stroke-linecap="round"/>
+    <path d="M 34 256 L 478 256" fill="none" stroke="#F5F0E6" stroke-opacity="0.24" stroke-width="4" stroke-linecap="round"/>
+    <path d="M 256 34 L 256 478" fill="none" stroke="#F5F0E6" stroke-opacity="0.10" stroke-width="3" stroke-linecap="round"/>
+    <!-- 罗盘外环：C 形缺口朝向右上 -->
+    <path d="M 385 165 A 158 158 0 1 0 385 347" fill="none" stroke="url(#ring)" stroke-width="38" stroke-linecap="round"/>
+    <!-- 指针：与主航线同轴 -->
+    <g transform="rotate(45 256 256)">
+      <path d="M 256 118 L 300 256 L 256 394 L 212 256 Z" fill="url(#blade)"/>
+      <path d="M 256 118 L 300 256 L 256 256 Z" fill="#5FCFFF"/>
+      <path d="M 256 394 L 212 256 L 256 256 Z" fill="#2F6BFF"/>
+    </g>
+    <circle cx="256" cy="256" r="13" fill="#FFB45C"/>
+    <circle cx="256" cy="256" r="26" fill="none" stroke="#FFB45C" stroke-opacity="0.32" stroke-width="3"/>
+  </g>
+</svg>
