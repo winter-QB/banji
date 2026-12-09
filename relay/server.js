@@ -49,7 +49,17 @@ class WsConn {
     this.closed = false;
     this.onText = null;
     this.onClose = null;
+    this.alive = true;
+    this.heartbeat = setInterval(() => {
+      if (this.closed) return;
+      if (!this.alive) { this.close(); return; }
+      this.alive = false;
+      this._sendFrame(0x9, Buffer.alloc(0));
+    }, 30000);
+    if (this.heartbeat.unref) this.heartbeat.unref();
+    socket.setKeepAlive(true, 30000);
     socket.on('data', data => this._onData(data));
+    socket.on('end', () => this._closed());
     socket.on('close', () => this._closed());
     socket.on('error', () => this._closed());
   }
@@ -57,11 +67,14 @@ class WsConn {
   _closed() {
     if (this.closed) return;
     this.closed = true;
+    if (this.heartbeat) { clearInterval(this.heartbeat); this.heartbeat = null; }
+    try { this.socket.destroy(); } catch (e) { /* ignore */ }
     try { if (this.onClose) this.onClose(); } catch (e) { /* ignore */ }
   }
 
   _onData(data) {
     if (this.closed) return;
+    this.alive = true;
     this.buffer = Buffer.concat([this.buffer, data]);
     while (true) {
       if (this.buffer.length < 2) return;
@@ -95,7 +108,7 @@ class WsConn {
       this.buffer = this.buffer.slice(offset + maskLen + len);
       if (opcode === 0x8) { this.close(); return; }
       if (opcode === 0x9) { this._sendFrame(0xA, payload); continue; }
-      if (opcode === 0xA) continue;
+      if (opcode === 0xA) { this.alive = true; continue; }
       if (opcode === 0x1 || opcode === 0x2) {
         this.fragmentOpcode = opcode;
         this.fragments = [payload];
