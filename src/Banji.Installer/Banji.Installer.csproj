@@ -17,7 +17,7 @@
     <Description>班机 — 课堂管理桌面宠物 安装程序</Description>
     <Company>Banji</Company>
     <Copyright>Copyright © 2026</Copyright>
-    <InformationalVersion>1.8.0-rc.1</InformationalVersion>
+    <InformationalVersion>1.8.0</InformationalVersion>
     <ApplicationIcon>Assets\banji.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

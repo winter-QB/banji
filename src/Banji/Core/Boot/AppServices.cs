@@ -18,6 +18,7 @@ using Banji.Core.Settings;
 using Banji.Core.Timers;
 using Banji.Core.Timetable;
 using Banji.Core.Tray;
+using Banji.Core.Updates;
 using Banji.Core.Remote;
 using Banji.Core.WeekParityEngine;
 using Banji.Views;
@@ -63,6 +64,9 @@ public sealed class AppServices
 
     /// <summary>v1.8.0：手机遥控（校园局域网，默认关闭）。</summary>
     public RemoteControlService? RemoteControl { get; private set; }
+
+    /// <summary>v1.8.0：自动更新检查（强制开启，不可关闭）。</summary>
+    public AutoUpdateService? AutoUpdate { get; private set; }
 
     private readonly List<Window> _windows = new();
     private readonly Dictionary<Window, DateTime> _shownAt = new();
@@ -235,6 +239,35 @@ public sealed class AppServices
         catch (Exception ex) { Log.Error("启动手机遥控服务失败", ex); }
         try { Ai.TryAutoLoad(); }
         catch (Exception ex) { Log.Error("AI 自动加载失败", ex); }
+
+        try
+        {
+            AutoUpdate = new AutoUpdateService();
+            if (Environment.GetEnvironmentVariable("BANJI_NO_UPDATE_CHECK") != "1")
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(6));
+                        var info = await AutoUpdate.CheckAsync();
+                        if (info is null) return;
+                        if (!AutoUpdateService.ShouldPrompt(info, Settings.Current, DateOnly.FromDateTime(DateTime.Now))) return;
+                        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            try { new UpdateWindow(info).ShowDialog(); }
+                            catch (Exception ex) { Log.Error("显示更新窗口失败", ex); }
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn($"自动更新检查失败：{ex.Message}");
+                    }
+                });
+            }
+        }
+        catch (Exception ex) { Log.Error("初始化自动更新失败", ex); }
+
         Log.Info("班机已启动");
     }
 
@@ -294,6 +327,8 @@ public sealed class AppServices
             NapReminder = null;
             RemoteControl?.Dispose();
             RemoteControl = null;
+            AutoUpdate?.Dispose();
+            AutoUpdate = null;
         }
         catch (Exception ex)
         {

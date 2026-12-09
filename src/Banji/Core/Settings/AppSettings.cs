@@ -70,6 +70,12 @@ public sealed class AppSettings
     /// <summary>中转密钥（与 gy7 中继的 token 一致）。</summary>
     public string RemoteRelayToken { get; set; } = "";
 
+    // ---------------- v1.8.0：自动更新 ----------------
+    /// <summary>“明天提醒我”的截止日期（此日期前不再提示）。</summary>
+    public DateOnly? UpdateSnoozeUntil { get; set; }
+    /// <summary>用户选择“跳过此版本”的版本号（含则不再提示，直到有更新版本）。</summary>
+    public string UpdateSkippedVersion { get; set; } = "";
+
     // ---------------- v1.4.0：单双周 / 值周·值日 ----------------
     /// <summary>开学第一周星期一（值周轮换起点与单双周锚点共用；null = 未设置，首次配置必填）。</summary>
     public DateOnly? SemesterFirstWeekMonday { get; set; }
