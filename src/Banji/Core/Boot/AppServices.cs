@@ -464,6 +464,9 @@ public sealed class AppServices
     /// <summary>v1.8.0：手机遥控管理窗口。</summary>
     public RemoteControlWindow ShowRemoteControlWindow() => ShowWindow(() => new RemoteControlWindow());
 
+    /// <summary>v1.9.5：自愿捐赠页（不主动弹窗）。</summary>
+    public DonateWindow ShowDonateWindow() => ShowWindow(() => new DonateWindow());
+
     /// <summary>v1.7.0：临时修改当天时间表（提前放学 / 缩短课时）。</summary>
     public DayPeriodsWindow ShowDayPeriodsWindow() => ShowWindow(() => new DayPeriodsWindow());
 

@@ -232,9 +232,10 @@
                     <ListBoxItem Content="计时与音效" Tag="timer" />
                     <ListBoxItem Content="提示预览" Tag="preview" />
                     <ListBoxItem Content="备份与恢复" Tag="backup" />
+                    <ListBoxItem Content="支持开发" Tag="support" />
                 </ListBox>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="ClassPilot v1.9.4 · 设置会自动保存"
+                <TextBlock DockPanel.Dock="Bottom" Text="ClassPilot v1.9.5 · 设置会自动保存"
                            FontFamily="{StaticResource Font.Regular}" FontSize="11"
                            Foreground="{StaticResource Brush.TextTertiary}" Margin="8,0,0,0" />
             </DockPanel>

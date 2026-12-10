@@ -2043,4 +2043,41 @@ public partial class SettingsWindow
         Foreground = TextSecondary,
         Margin = new Thickness(0, 0, 0, 10)
     };
+
+    // =========================================================================
+    // 支持开发（v1.9.5）
+    // =========================================================================
+    private FrameworkElement BuildSupportSection()
+    {
+        return SectionFrame("支持开发", "ClassPilot 免费开源，不设付费墙；捐赠完全自愿。",
+            Card(
+                FullRow("自愿捐赠",
+                    "如果 ClassPilot 帮到了你，可以自愿支持开发：API 调用、服务器、测试设备和图标/字体工具都有成本。不捐赠也完全不影响使用，没有广告，也不会按金额区别对待。",
+                    ButtonRow(ActionButton("打开支持页面", () => new DonateWindow { Owner = this }.ShowDialog(), primary: true)))
+            ),
+            Card(
+                FullRow("收款码配置",
+                    "支持页会显示微信/支付宝收款码。作者可以把收款码放到数据目录的 donate 文件夹（wechat.png / alipay.png），或随程序内置到 Assets/Donate。",
+                    ButtonRow(ActionButton("打开捐赠文件夹", OpenDonateFolder)))
+            ),
+            Card(
+                FullRow("开源精神",
+                    "ClassPilot 的代码、文档和更新都对所有使用者开放。捐赠是感谢，不是购买功能，也不构成任何服务承诺。",
+                    null)
+            ));
+    }
+
+    private void OpenDonateFolder()
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(AppPaths.Root, "donate");
+            System.IO.Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"打开失败：{ex.Message}", "支持 ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 }

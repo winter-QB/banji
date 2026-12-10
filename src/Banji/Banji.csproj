@@ -14,8 +14,8 @@
     <Description>ClassPilot — 班级管理</Description>
     <Company>Banji</Company>
     <Copyright>Copyright © 2026</Copyright>
-    <Version>1.9.4</Version>
-    <InformationalVersion>1.9.4</InformationalVersion>
+    <Version>1.9.5</Version>
+    <InformationalVersion>1.9.5</InformationalVersion>
     <ApplicationIcon>Assets\banji.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
@@ -42,6 +42,7 @@
     <Resource Include="Assets\classpilot-tray-dark.ico" />
     <Resource Include="Assets\classpilot-tray-light.ico" />
     <Content Include="Assets\Audio\*.wav" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Donate\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Templates\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\Docs\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

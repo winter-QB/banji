@@ -184,6 +184,7 @@ public partial class SettingsWindow : Window
         "timer" or "audio" => "timer",
         "preview" or "notice" => "preview",
         "backup" or "restore" or "backup-restore" => "backup",
+        "support" or "donate" or "捐赠" or "支持" => "support",
         _ => "general"
     };
 
@@ -213,6 +214,7 @@ public partial class SettingsWindow : Window
         "timer" => BuildTimerSection(),
         "preview" => BuildPreviewSection(),
         "backup" => BuildBackupSection(),
+        "support" => BuildSupportSection(),
         _ => BuildGeneralSection()
     };
 

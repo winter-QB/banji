@@ -37,6 +37,8 @@ public sealed class TrayService : IDisposable
         bringItem.Click += (_, _) => BringBack();
         var remoteItem = new WinForms.ToolStripMenuItem("手机遥控…");
         remoteItem.Click += (_, _) => Run(() => AppServices.Current.ShowRemoteControlWindow());
+        var supportItem = new WinForms.ToolStripMenuItem("支持 ClassPilot…");
+        supportItem.Click += (_, _) => Run(() => AppServices.Current.ShowDonateWindow());
         _settingsItem = new WinForms.ToolStripMenuItem("设置…");
         _settingsItem.Click += (_, _) => Run(() => AppServices.Current.ShowSettings());
         var exitItem = new WinForms.ToolStripMenuItem("退出ClassPilot");
@@ -47,6 +49,7 @@ public sealed class TrayService : IDisposable
             _tableItem,
             bringItem,
             remoteItem,
+            supportItem,
             new WinForms.ToolStripSeparator(),
             _settingsItem,
             new WinForms.ToolStripSeparator(),

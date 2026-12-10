@@ -203,6 +203,10 @@ public partial class App : Application
                 Log.Info($"QA：房间中转 start={ok} room={room} phone={Banji.Core.Remote.RelayUrls.RoomPhoneUrl(baseUrl, room)}");
                 break;
             }
+            case "donate":
+                svc.ShowDonateWindow();
+                Log.Info("QA：已打开支持页面");
+                break;
             case "relay-test":
                 var relayOk = svc.RemoteControl?.StartRelay("ws://127.0.0.1:8090/banji/agent", "banji-relay-test") == true;
                 Log.Info($"QA：远程中转启动={relayOk}");

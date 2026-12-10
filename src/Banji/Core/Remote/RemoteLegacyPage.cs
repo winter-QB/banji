@@ -16,42 +16,42 @@ internal static class RemoteLegacyPage
 <title>ClassPilot · 兼容模式</title>
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; font-family:-apple-system,"HarmonyOS Sans SC","Segoe UI",sans-serif; background:#eef3fb; color:#1f2329; }
+  body { margin:0; font-size:17px; font-family:-apple-system,"HarmonyOS Sans SC","Segoe UI",sans-serif; background:#eef3fb; color:#1f2329; }
   header { background:#3d7df0; color:#fff; padding:16px 16px 13px; }
-  header h1 { margin:0; font-size:19px; letter-spacing:1px; }
-  header p { margin:5px 0 0; font-size:12px; opacity:.9; }
+  header h1 { margin:0; font-size:21px; letter-spacing:1px; }
+  header p { margin:5px 0 0; font-size:13.5px; opacity:.9; }
   main { padding:12px; padding-bottom:30px; }
   .card { background:#fff; border-radius:14px; padding:14px; margin-bottom:10px; }
-  .card h2 { margin:0 0 9px; font-size:15px; color:#42526b; font-weight:600; }
-  .big { font-size:27px; font-weight:700; color:#317fff; }
-  .muted { color:#8a94a6; font-size:12px; }
+  .card h2 { margin:0 0 9px; font-size:16.5px; color:#42526b; font-weight:600; }
+  .big { font-size:29px; font-weight:700; color:#317fff; }
+  .muted { color:#8a94a6; font-size:13.5px; }
   .row { display:-webkit-box; display:-webkit-flex; display:flex; -webkit-box-align:center; -webkit-align-items:center; align-items:center; -webkit-box-pack:justify; -webkit-justify-content:space-between; justify-content:space-between; }
   .row > * { margin-right:8px; }
   .row > *:last-child { margin-right:0; }
   .grid { display:-webkit-flex; display:flex; -webkit-flex-wrap:wrap; flex-wrap:wrap; margin:-4px; }
   .grid button { width:calc(50% - 8px); margin:4px; }
-  button { border:0; border-radius:11px; padding:12px 9px; font-size:14px; font-weight:600; background:#e8f0ff; color:#2463d4; }
+  button { border:0; border-radius:11px; padding:12px 9px; font-size:15px; font-weight:600; background:#e8f0ff; color:#2463d4; }
   button:active { background:#dbe8ff; }
   button.primary { background:#317fff; color:#fff; }
   button.danger { background:#ffecec; color:#d92d20; }
   button.ghost { background:#f3f5f9; color:#42526b; }
-  button.small { padding:8px 10px; font-size:12px; }
+  button.small { padding:8px 10px; font-size:13px; }
   .list { margin:0; padding:0; list-style:none; }
   .list li { display:-webkit-flex; display:flex; -webkit-box-align:center; -webkit-align-items:center; align-items:center; -webkit-box-pack:justify; -webkit-justify-content:space-between; justify-content:space-between; padding:9px 0; border-bottom:1px solid #f0f3f8; }
   .list li:last-child { border-bottom:0; }
-  .list .name { font-size:14px; font-weight:600; }
-  .list .time { color:#8a94a6; font-size:12px; margin-top:2px; }
+  .list .name { font-size:15.5px; font-weight:600; }
+  .list .time { color:#8a94a6; font-size:13px; margin-top:2px; }
   .list .ops { display:-webkit-flex; display:flex; }
   .list .ops button { margin-left:6px; }
-  .badge { display:inline-block; padding:2px 8px; border-radius:99px; background:#e8f0ff; color:#2463d4; font-size:11px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:99px; background:#e8f0ff; color:#2463d4; font-size:12px; }
   .highlight { background:#FFF3D6; border-radius:9px; padding:7px; }
   .hidden { display:none !important; }
-  #codeInput { width:100%; font-size:25px; letter-spacing:9px; text-align:center; border:1px solid #dbe4f2; border-radius:11px; padding:11px; margin:10px 0; }
+  #codeInput { width:100%; font-size:26px; letter-spacing:9px; text-align:center; border:1px solid #dbe4f2; border-radius:11px; padding:11px; margin:10px 0; }
   #timerMinutes, #decreeSeconds { width:80px; padding:9px; border:1px solid #dbe4f2; border-radius:9px; text-align:center; font-size:16px; }
   #decreeText { width:100%; min-height:80px; padding:10px; border:1px solid #dbe4f2; border-radius:10px; font:inherit; }
   #decreeSignature { width:100%; margin-top:8px; padding:10px; border:1px solid #dbe4f2; border-radius:10px; font:inherit; }
   select { max-width:58%; padding:9px; border:1px solid #dbe4f2; border-radius:9px; font:inherit; background:#fff; }
-  #toast { position:fixed; left:50%; bottom:20px; margin-left:-40%; width:80%; background:#1e283a; color:#fff; font-size:13px; padding:10px; border-radius:99px; opacity:0; text-align:center; pointer-events:none; }
+  #toast { position:fixed; left:50%; bottom:20px; margin-left:-40%; width:80%; background:#1e283a; color:#fff; font-size:14px; padding:10px; border-radius:99px; opacity:0; text-align:center; pointer-events:none; }
   #toast.show { opacity:1; }
   .compatNote { margin-top:12px; color:#8a94a6; font-size:11px; text-align:center; }
 </style>

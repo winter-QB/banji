@@ -21,18 +21,18 @@ internal static class RemotePage
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin:0; font-family:-apple-system,"HarmonyOS Sans SC","Segoe UI",sans-serif; background:#eef3fb; color:#1f2329; }
+  body { margin:0; font-size:17px; font-family:-apple-system,"HarmonyOS Sans SC","Segoe UI",sans-serif; background:#eef3fb; color:#1f2329; }
   header { background:linear-gradient(135deg,#317fff,#6ea8ff); color:#fff; padding:20px 18px 16px; border-radius:0 0 22px 22px; position:sticky; top:0; z-index:2; }
-  header h1 { margin:0; font-size:20px; letter-spacing:1px; }
-  header p { margin:6px 0 0; font-size:12px; opacity:.9; }
+  header h1 { margin:0; font-size:22px; letter-spacing:1px; }
+  header p { margin:6px 0 0; font-size:13.5px; opacity:.9; }
   main { padding:14px; padding-bottom:36px; }
   .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 6px 18px rgba(35,72,140,.07); }
-  .card h2 { margin:0 0 10px; font-size:15px; color:#42526b; font-weight:600; }
-  .big { font-size:28px; font-weight:700; color:#317fff; letter-spacing:1px; }
+  .card h2 { margin:0 0 10px; font-size:16.5px; color:#42526b; font-weight:600; }
+  .big { font-size:30px; font-weight:700; color:#317fff; letter-spacing:1px; }
   .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  .muted { color:#8a94a6; font-size:12px; }
+  .muted { color:#8a94a6; font-size:13.5px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
-  button { border:0; border-radius:12px; padding:13px 10px; font-size:14px; font-weight:600; background:#e8f0ff; color:#2463d4; }
+  button { border:0; border-radius:12px; padding:13px 10px; font-size:15px; font-weight:600; background:#e8f0ff; color:#2463d4; }
   button:active { transform:scale(.98); }
   button.primary { background:#317fff; color:#fff; }
   button.danger { background:#ffecec; color:#d92d20; }
@@ -40,15 +40,15 @@ internal static class RemotePage
   .list { margin:0; padding:0; list-style:none; }
   .list li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid #f0f3f8; }
   .list li:last-child { border-bottom:0; }
-  .list .name { font-size:14px; font-weight:600; }
-  .list .time { color:#8a94a6; font-size:12px; margin-top:2px; }
+  .list .name { font-size:15.5px; font-weight:600; }
+  .list .time { color:#8a94a6; font-size:13px; margin-top:2px; }
   .list .ops { display:flex; gap:6px; }
-  .list .ops button { padding:8px 10px; font-size:12px; }
-  .badge { display:inline-block; padding:3px 8px; border-radius:999px; background:#e8f0ff; color:#2463d4; font-size:11px; margin-left:6px; }
+  .list .ops button { padding:8px 10px; font-size:13px; }
+  .badge { display:inline-block; padding:3px 8px; border-radius:999px; background:#e8f0ff; color:#2463d4; font-size:12px; margin-left:6px; }
   .hidden { display:none !important; }
   .highlight { background:#FFF3D6; box-shadow:inset 0 0 0 1px #F3D48A; border-radius:10px; padding:8px; }
-  #pairCard input { width:100%; font-size:26px; letter-spacing:10px; text-align:center; border:1px solid #dbe4f2; border-radius:12px; padding:12px; outline:none; margin:12px 0; }
-  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:13px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
+  #pairCard input { width:100%; font-size:27px; letter-spacing:10px; text-align:center; border:1px solid #dbe4f2; border-radius:12px; padding:12px; outline:none; margin:12px 0; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:14px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
   #toast.show { opacity:1; }
   @media (min-width:560px) { main { max-width:520px; margin:0 auto; } }
 </style>
