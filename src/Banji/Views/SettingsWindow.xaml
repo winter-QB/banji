@@ -215,9 +215,15 @@
                                Foreground="{StaticResource Brush.TextTertiary}" Margin="0,4,0,0" />
                 </StackPanel>
 
-                <ListBox x:Name="NavList" DockPanel.Dock="Top" Margin="0,18,0,0"
+                <!-- 版本文字先固定到底部；列表占剩余高度并滚动，避免第 14 项被裁掉 -->
+                <TextBlock DockPanel.Dock="Bottom" Text="ClassPilot v1.9.6 · 设置会自动保存"
+                           FontFamily="{StaticResource Font.Regular}" FontSize="11"
+                           Foreground="{StaticResource Brush.TextTertiary}" Margin="8,0,0,0" />
+
+                <ListBox x:Name="NavList" Margin="0,18,0,0"
                          Background="Transparent" BorderThickness="0" Padding="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
                          ItemContainerStyle="{StaticResource NavItem}">
                     <ListBoxItem Content="通用" Tag="general" />
                     <ListBoxItem Content="课堂" Tag="class" />
@@ -235,9 +241,6 @@
                     <ListBoxItem Content="支持开发" Tag="support" />
                 </ListBox>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="ClassPilot v1.9.5 · 设置会自动保存"
-                           FontFamily="{StaticResource Font.Regular}" FontSize="11"
-                           Foreground="{StaticResource Brush.TextTertiary}" Margin="8,0,0,0" />
             </DockPanel>
         </Border>
 
