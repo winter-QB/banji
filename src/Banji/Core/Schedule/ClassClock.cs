@@ -6,7 +6,7 @@ using Banji.Core.Models;
 namespace Banji.Core.Schedule;
 
 /// <summary>
-/// 课堂时钟：约 250ms 刷一次课表快照，并在跨过（含铃声误差偏移后的）上课 / 下课 / 放学 /
+/// 课堂时钟：约 1s 刷一次课表快照，并在跨过（含铃声误差偏移后的）上课 / 下课 / 放学 /
 /// 大课间边界时触发一次 <see cref="Transition"/>。
 /// <para>
 /// 防重复：边界事件只落在 (上次采样时刻, 当前采样时刻] 的开区间里，同一秒不会触发两次。
@@ -57,14 +57,14 @@ public sealed class ClassClock : IClassClock
     /// <summary>课表/设置变化后立即重算（不补触发过渡事件，避免改设置时误弹提示）。</summary>
     public void Refresh() => Sync(_nowProvider(), allowTransitions: false);
 
-    /// <summary>在指定时刻采样一次（测试 / QA 用；正常运行由 DispatcherTimer 每 250ms 调用）。</summary>
+    /// <summary>在指定时刻采样一次（测试 / QA 用；正常运行由 DispatcherTimer 每 1s 调用）。</summary>
     public void PulseAt(DateTime now) => Sync(now, allowTransitions: true);
 
     private DispatcherTimer CreateTimer()
     {
         var timer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(250)
+            Interval = TimeSpan.FromMilliseconds(1000)
         };
         timer.Tick += (_, _) =>
         {

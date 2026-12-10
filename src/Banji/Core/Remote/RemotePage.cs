@@ -173,12 +173,34 @@ const API_BASE = (() => {
 })();
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let state = null;
+let stateAt = 0;
 let timer = null;
+let uiTimer = null;
 
 function $(id) { return document.getElementById(id); }
 function showToast(msg) {
   const el = $("toast"); el.textContent = msg; el.classList.add("show");
   clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function adjusted(sec) {
+  if (sec === null || sec === undefined) return null;
+  return Math.max(0, sec - Math.floor((Date.now() - stateAt) / 1000));
+}
+function countdownText() {
+  if (!state) return "";
+  const currentEnd = adjusted(state.untilCurrentEnd);
+  const nextStart = adjusted(state.untilNextStart);
+  const schoolEnd = adjusted(state.untilSchoolEnd);
+  let cd = "";
+  if (currentEnd !== null) cd = "距下课 " + hhmmss(currentEnd);
+  else if (nextStart !== null) cd = "距上课 " + hhmmss(nextStart);
+  if (schoolEnd !== null) cd += (cd ? " · " : "") + "距放学 " + hhmmss(schoolEnd);
+  return cd;
+}
+function renderCountdown() {
+  if (!state) return;
+  const el = $("countdown");
+  if (el) el.textContent = countdownText();
 }
 function hhmmss(sec) {
   if (sec === null || sec === undefined) return "";
@@ -216,13 +238,16 @@ function enterApp() {
   $("pairCard").classList.add("hidden");
   $("app").classList.remove("hidden");
   if (timer) clearInterval(timer);
-  timer = setInterval(refresh, 1500);
+  if (uiTimer) clearInterval(uiTimer);
+  timer = setInterval(refresh, 5000);
+  uiTimer = setInterval(renderCountdown, 1000);
   refresh();
 }
 
 function logout(show = true) {
   token = ""; localStorage.removeItem(TOKEN_KEY);
   if (timer) { clearInterval(timer); timer = null; }
+  if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
   $("app").classList.add("hidden");
   $("pairCard").classList.remove("hidden");
   if (show) showToast("已断开");
@@ -233,6 +258,7 @@ async function refresh() {
   const { data } = await api("/api/state");
   if (!data || !data.ok) return;
   state = data;
+  stateAt = Date.now();
   render();
 }
 
@@ -243,11 +269,7 @@ function render() {
   const cur = state.current;
   $("currentTitle").textContent = cur ? (cur.course || cur.name || "未设置") : state.phase;
   $("currentTime").textContent = cur ? (cur.name + " · " + cur.start + "–" + cur.end) : (state.phase || "");
-  let cd = "";
-  if (state.untilCurrentEnd !== null && state.untilCurrentEnd !== undefined) cd = "距下课 " + hhmmss(state.untilCurrentEnd);
-  else if (state.untilNextStart !== null && state.untilNextStart !== undefined) cd = "距上课 " + hhmmss(state.untilNextStart);
-  if (state.untilSchoolEnd !== null && state.untilSchoolEnd !== undefined) cd += (cd ? " · " : "") + "距放学 " + hhmmss(state.untilSchoolEnd);
-  $("countdown").textContent = cd;
+  $("countdown").textContent = countdownText();
   $("nextTitle").textContent = state.next ? ("下节 " + state.next.start + " " + (state.next.course || state.next.name)) : "";
   $("subtitle").textContent = (state.greeting || ("已连接 · " + role)) + " · " + state.now;
   populateRecipients();

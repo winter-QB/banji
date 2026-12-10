@@ -5,7 +5,7 @@ using Banji.Core.Models;
 namespace Banji.Core.Timers;
 
 /// <summary>
-/// 计时驱动源抽象。生产环境用 <see cref="DispatcherTimerTicker"/>（UI 线程 200ms）；
+/// 计时驱动源抽象。生产环境用 <see cref="DispatcherTimerTicker"/>（UI 线程 1s）；
 /// 单测注入假实现即可用注入的时间源精确驱动，不依赖真实时间。
 /// </summary>
 public interface ITimerTicker : IDisposable
@@ -16,7 +16,7 @@ public interface ITimerTicker : IDisposable
     void Stop();
 }
 
-/// <summary>基于 <see cref="DispatcherTimer"/> 的 200ms 节拍器（在创建它的 UI 线程上触发）。</summary>
+/// <summary>基于 <see cref="DispatcherTimer"/> 的 1s 节拍器（在创建它的 UI 线程上触发）。</summary>
 internal sealed class DispatcherTimerTicker : ITimerTicker
 {
     private readonly DispatcherTimer _timer;
@@ -25,7 +25,7 @@ internal sealed class DispatcherTimerTicker : ITimerTicker
     {
         _timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher.CurrentDispatcher)
         {
-            Interval = interval <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(200) : interval
+            Interval = interval <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1000) : interval
         };
         _timer.Tick += (_, _) => Tick?.Invoke(this, EventArgs.Empty);
     }
@@ -49,15 +49,15 @@ internal sealed class DispatcherTimerTicker : ITimerTicker
 
 /// <summary>
 /// 计时器服务：倒计时 / 正计时二选一，互斥。
-/// <para>• 运行中约每 200ms 发 <see cref="Tick"/>；</para>
+/// <para>• 运行中约每 1s 发 <see cref="Tick"/>；</para>
 /// <para>• 状态变化发 <see cref="StateChanged"/>；</para>
 /// <para>• 倒计时归零只发一次 <see cref="Expired"/>，并在 <see cref="AcknowledgeExpiry"/> 前保持 Expired 快照；</para>
 /// <para>• 全部时间用 <see cref="DateTime"/> 差值（注入的时间源）计算，长时间运行不漂移。</para>
 /// </summary>
 public sealed class TimerService : ITimerService
 {
-    /// <summary>节拍间隔（约 200ms，契约要求 100~250ms）。</summary>
-    public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(200);
+    /// <summary>节拍间隔（1s，降低 UI/电池消耗；倒计时按秒显示）。</summary>
+    public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(1000);
 
     private readonly object _gate = new();
     private readonly Func<DateTime> _now;
@@ -88,7 +88,7 @@ public sealed class TimerService : ITimerService
         get { lock (_gate) return _current; }
     }
 
-    /// <summary>运行中每约 200ms 一次。</summary>
+    /// <summary>运行中每约 1s 一次。</summary>
     public event EventHandler? Tick;
 
     /// <summary>开始/取消/归零/确认等状态变化时触发。</summary>
