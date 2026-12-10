@@ -9,6 +9,14 @@ internal static class RemotePage
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<script>
+(function(){
+  try{
+    new Function("async function x(){}");
+    new Function("return ({...{a:1},b:2})");
+  }catch(e){ location.replace("?legacy=1"); }
+})();
+</script>
 <title>ClassPilot · 手机遥控</title>
 <style>
   :root { color-scheme: light; }

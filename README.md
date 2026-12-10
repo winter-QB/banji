@@ -1131,7 +1131,7 @@ banji\
 ├─ .dotnet\                  仓库内置的 .NET 8 SDK（统一使用它构建）
 ├─ docs\                     设计文档（值周值日与单双周设计-v1.4.md 等）
 ├─ ARCHITECTURE.md           团队内部架构契约
-├─ RELEASE_NOTES-v1.9.2.md   当前版本发布说明（GitHub Release 草案）
+├─ RELEASE_NOTES-v1.9.3.md   当前版本发布说明（GitHub Release 草案）
 └─ README.md
 ```
 
@@ -1220,7 +1220,7 @@ ClassPilot v1.9.0 Release\
 ├─ Banji-Setup-1.9.0.exe
 ├─ Banji-Portable-1.9.0.zip
 ├─ README.md
-├─ RELEASE_NOTES-v1.9.2.md
+├─ RELEASE_NOTES-v1.9.3.md
 ├─ LICENSE.txt                （鸿蒙字体许可证）
 ├─ SHA256SUMS.txt             （所有文件的 SHA-256 校验）
 ├─ VERSION.txt                （版本 / 大小 / 安装提示）
@@ -1256,7 +1256,7 @@ python build\gen_templates.py
 - 预发布版本用后缀 `-rc.N`（例如 `v1.8.0-rc.1`），正式发布时去掉后缀；
 - **不使用「SP1」「增强版」之类的后缀**，补丁修复就是 PATCH +1；
 - 程序、安装器、构建报告与 README 的版本号保持一致（`build/build.ps1` 会自动从主工程 csproj 读取并同步给安装器与构建报告）；
-- 当前版本：**v1.9.2**。
+- 当前版本：**v1.9.3**。
 
 ---
 
@@ -1350,4 +1350,4 @@ python build\gen_templates.py
 
 ---
 
-<sub>版本 1.9.2 · 如果发现 bug 或者想到更有意思的点子，欢迎提出来（比如往功能区再加个按钮）。</sub>
+<sub>版本 1.9.3 · 如果发现 bug 或者想到更有意思的点子，欢迎提出来（比如往功能区再加个按钮）。</sub>

@@ -14,8 +14,8 @@
     <Description>ClassPilot — 班级管理</Description>
     <Company>Banji</Company>
     <Copyright>Copyright © 2026</Copyright>
-    <Version>1.9.2</Version>
-    <InformationalVersion>1.9.2</InformationalVersion>
+    <Version>1.9.3</Version>
+    <InformationalVersion>1.9.3</InformationalVersion>
     <ApplicationIcon>Assets\banji.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

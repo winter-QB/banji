@@ -239,7 +239,12 @@ public sealed class RemoteControlService : IDisposable
         var path = request.Path;
         if (request.Method == "GET" && path == "/")
         {
-            await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(RemotePage.Html));
+            var html = request.HasQuery("legacy", "1")
+                ? RemoteLegacyPage.Html
+                : request.HasQuery("compat", "1")
+                    ? RemoteLegacyPage.CompatHtml
+                    : RemotePage.Html;
+            await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html));
             return;
         }
         if (request.Method == "GET" && path == "/favicon.ico")
@@ -810,9 +815,12 @@ internal sealed class HttpRequest
 
     public string Method { get; private init; } = "GET";
     public string Path { get; private init; } = "/";
+    public string Query { get; private init; } = "";
     public string? Token { get; private init; }
     public string RemoteIp { get; private init; } = "";
     public byte[] Body { get; private init; } = Array.Empty<byte>();
+
+    public bool HasQuery(string key, string value) => string.Equals(QueryValue(Query, key), value, StringComparison.OrdinalIgnoreCase);
 
     public static async Task<HttpRequest?> ReadAsync(NetworkStream stream)
     {
@@ -873,6 +881,7 @@ internal sealed class HttpRequest
         {
             Method = method,
             Path = path,
+            Query = query,
             Token = token,
             Body = body,
             RemoteIp = "局域网设备"
