@@ -6,7 +6,6 @@
     "dev": "remotion studio",
     "render": "npm run render:4k",
     "render:4k": "remotion render ClassPilotPromo out/classpilot-promo-4k.mp4 --codec=h264",
-    "render:1080": "remotion render ClassPilotPromoPreview out/classpilot-promo-1080.mp4 --codec=h264",
     "still": "remotion still ClassPilotPromo out/classpilot-cover.png --frame=300"
   },
   "dependencies": {

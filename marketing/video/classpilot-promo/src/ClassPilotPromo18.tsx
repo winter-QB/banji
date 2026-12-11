@@ -155,7 +155,7 @@ const pain = [
   {t: '抽签', s: '随手点学号', x: 1200, y: 310, d: 3},
   {t: '计时', s: '手机闹钟', x: 240, y: 600, d: 6},
   {t: '值日', s: '每节课之前“谁擦黑板？”', x: 1440, y: 600, d: 9},
-  {t: '传话', s: '一句话送到屏幕', x: 820, y: 790, d: 12},
+  {t: '传话', s: '老师叫同学跑两回', x: 820, y: 790, d: 12},
 ];
 
 const Pain: React.FC = () => {
@@ -205,35 +205,85 @@ const Pain: React.FC = () => {
 const Reveal: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const s = spring({frame, fps, config: {damping: 16, stiffness: 75}});
+  const a1 = spring({frame: frame - 0, fps, config: {damping: 16, stiffness: 150}});
+  const a2 = spring({frame: frame - 10, fps, config: {damping: 16, stiffness: 150}});
+  const a3 = spring({frame: frame - 20, fps, config: {damping: 16, stiffness: 145}});
+  const a4 = spring({frame: frame - 34, fps, config: {damping: 16, stiffness: 140}});
+
   return (
     <Scene>
       <Gradient />
-      <Grid opacity={0.04} />
+      <Grid opacity={0.05} />
       <div
         style={{
           position: 'absolute',
           inset: 0,
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 70,
         }}
       >
-        <Img
-          src={staticFile('assets/classpilot-icon.png')}
-          style={{width: 290, height: 290, transform: `scale(${0.82 + s * 0.18})`, borderRadius: 64}}
-        />
-        <div style={{opacity: fade(frame, 4)}}>
-          <Kicker>CLASSPILOT</Kicker>
-          <div style={{fontSize: 104, fontWeight: 800, letterSpacing: -3, marginTop: 12}}>
+        <div
+          style={{
+            height: 44,
+            opacity: a1,
+            transform: `translateY(${(1 - a1) * 18}px)`,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{fontSize: 22, letterSpacing: 12, color: COLORS.cyan, fontWeight: 700}}>
+            隆重推出
+          </div>
+        </div>
+        <div
+          style={{
+            height: 72,
+            opacity: a2,
+            transform: `translateY(${(1 - a2) * 18}px)`,
+            display: 'flex',
+            alignItems: 'center',
+            marginTop: 4,
+          }}
+        >
+          <div style={{fontSize: 44, color: COLORS.muted, letterSpacing: 4}}>
+            班级管理软件
+          </div>
+        </div>
+        <div
+          style={{
+            height: 128,
+            opacity: a3,
+            transform: `translateY(${(1 - a3) * 20}px)`,
+            display: 'flex',
+            alignItems: 'center',
+            marginTop: 2,
+          }}
+        >
+          <div style={{fontSize: 112, fontWeight: 800, letterSpacing: -3}}>
             ClassPilot
           </div>
-          <div style={{fontSize: 27, color: COLORS.muted, marginTop: 16, lineHeight: 1.5}}>
-            课表 · 铃声 · 抽签 · 计时 · 值日
-            <br />
-            一个界面，全部收好。
-          </div>
+        </div>
+        <div
+          style={{
+            height: 236,
+            opacity: a4,
+            transform: `translateY(${(1 - a4) * 26}px) scale(${0.72 + a4 * 0.28})`,
+            display: 'flex',
+            alignItems: 'center',
+            marginTop: 14,
+          }}
+        >
+          <Img
+            src={staticFile('assets/classpilot-icon.png')}
+            style={{
+              width: 210,
+              height: 210,
+              borderRadius: 46,
+              filter: 'drop-shadow(0 24px 44px rgba(0,0,0,.35))',
+            }}
+          />
         </div>
       </div>
     </Scene>
@@ -819,7 +869,13 @@ const OpenSource: React.FC = () => {
 const Outro: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const s = spring({frame, fps, config: {damping: 18, stiffness: 70}});
+  const a1 = spring({frame: frame - 6, fps, config: {damping: 16, stiffness: 140}});
+  const a2 = spring({frame: frame - 20, fps, config: {damping: 16, stiffness: 135}});
+  const a3 = spring({frame: frame - 34, fps, config: {damping: 16, stiffness: 130}});
+  const a4 = spring({frame: frame - 48, fps, config: {damping: 16, stiffness: 125}});
+  const a5 = spring({frame: frame - 62, fps, config: {damping: 16, stiffness: 120}});
+  const fadeOut = interpolate(frame, [260, 300], [0, 1], clamp);
+
   return (
     <Scene>
       <Gradient />
@@ -832,21 +888,81 @@ const Outro: React.FC = () => {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: s,
         }}
       >
-        <Img src={staticFile('assets/classpilot-icon.png')} style={{width: 190, height: 190, borderRadius: 44}} />
-        <div style={{fontSize: 90, fontWeight: 800, marginTop: 24, letterSpacing: -2}}>ClassPilot</div>
-        <div style={{fontSize: 28, color: COLORS.muted, marginTop: 10}}>让班级事务井井有条。</div>
-        <div style={{fontSize: 17, color: COLORS.dim, marginTop: 34, letterSpacing: 2}}>
-          WINDOWS 10 / 11 · 免费开源
+        <div
+          style={{
+            opacity: a1,
+            transform: `translateY(${(1 - a1) * 22}px)`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: 206,
+          }}
+        >
+          <Img src={staticFile('assets/classpilot-icon.png')} style={{width: 190, height: 190, borderRadius: 44}} />
+        </div>
+        <div
+          style={{
+            opacity: a2,
+            transform: `translateY(${(1 - a2) * 20}px)`,
+            height: 112,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{fontSize: 92, fontWeight: 800, letterSpacing: -2}}>ClassPilot</div>
+        </div>
+        <div
+          style={{
+            opacity: a3,
+            transform: `translateY(${(1 - a3) * 18}px)`,
+            height: 46,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{fontSize: 28, color: COLORS.muted}}>让班级事务井井有条。</div>
+        </div>
+        <div
+          style={{
+            opacity: a4,
+            transform: `translateY(${(1 - a4) * 16}px)`,
+            height: 42,
+            display: 'flex',
+            alignItems: 'center',
+            marginTop: 10,
+          }}
+        >
+          <div style={{fontSize: 17, color: COLORS.dim, letterSpacing: 2}}>
+            WINDOWS 10 / 11 · 免费开源
+          </div>
+        </div>
+        <div
+          style={{
+            opacity: a5,
+            transform: `translateY(${(1 - a5) * 14}px)`,
+            display: 'flex',
+            gap: 14,
+            marginTop: 16,
+            fontSize: 16,
+          }}
+        >
+          <span style={{padding: '10px 18px', borderRadius: 99, background: 'rgba(255,255,255,.08)'}}>
+            GitHub · winter-QB/banji
+          </span>
+          <span style={{padding: '10px 18px', borderRadius: 99, background: 'rgba(47,107,255,.85)'}}>
+            公众号回复 ClassPilot
+          </span>
         </div>
       </div>
+      <AbsoluteFill style={{backgroundColor: '#000000', opacity: fadeOut}} />
     </Scene>
   );
 };
 
 const PromoBody: React.FC = () => {
+  const frame = useCurrentFrame();
   const scenes = [
     <Hook />,
     <Pain />,
@@ -920,11 +1036,26 @@ const PromoBody: React.FC = () => {
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
-      {scenes.map((scene, i) => (
-        <Sequence key={i} from={i * 60} durationInFrames={60}>
-          {scene}
-        </Sequence>
-      ))}
+      {(() => {
+        let from = 0;
+        return scenes.map((scene, i) => {
+          const duration = i === 2 ? 240 : i === 17 ? 300 : 120;
+          const sequence = (
+            <Sequence key={i} from={from} durationInFrames={duration}>
+              {scene}
+            </Sequence>
+          );
+          from += duration;
+          return sequence;
+        });
+      })()}
+      <AbsoluteFill
+        style={{
+          backgroundColor: '#000000',
+          opacity: interpolate(frame, [0, 20], [1, 0], clamp),
+          pointerEvents: 'none',
+        }}
+      />
     </AbsoluteFill>
   );
 };

@@ -1,6 +1,6 @@
 # ClassPilot 宣传片工程（Remotion）
 
-这是一个可运行的 Remotion 4 工程：36 秒 / 18 个场景 / 每场 2 秒 / 4K（3840×2160）主版，另出 1080p 预览版。
+这是一个可运行的 Remotion 4 工程：41 秒 / 18 个场景 / 4K60（3840×2160 / 60fps）。普通场景 2 秒，Logo 页 4 秒，结尾 5 秒。
 全部画面由代码渲染，不依赖文生视频或逐帧图片。
 
 ## 0. 你需要先装什么
@@ -39,14 +39,9 @@ npm run dev
 
 ```powershell
 npm run render:4k
-npm run render:1080
 ```
 
-输出：
-
-- `out/classpilot-promo-4k.mp4`（3840×2160 / 30fps）
-- `out/classpilot-promo-1080.mp4`（1920×1080 / 30fps）
-- `out/classpilot-promo-4k.mp4` 约 8–10MB，1080p 约 4–5MB
+输出：`out/classpilot-promo-4k.mp4`（3840×2160 / 60fps / 41 秒）
 
 封面截图：
 ```powershell
@@ -68,7 +63,7 @@ npm run still
 
 主文件：`src/ClassPilotPromo18.tsx`
 
-18 个场景，每个 **60 帧（2 秒）**，`Sequence` 从 `i*60` 开始：
+18 个场景。普通场景 **120 帧（2 秒）**；Logo 页 **240 帧（4 秒）**；结尾 **300 帧（5 秒）**。开头 20 帧从暗到明，结尾最后 40 帧渐暗。
 
 | # | 场景 |
 |---:|---|
@@ -91,7 +86,7 @@ npm run still
 | 17 | 开源 |
 | 18 | Outro |
 
-总长 1080 帧 = 36 秒。完整分镜见 `../方案.md`。
+总长 2460 帧 = 41 秒（60fps）。开头 20 帧从暗到明；结尾最后 40 帧渐暗。完整分镜见 `../方案.md`。
 
 ## 6. 用国内模型改代码
 

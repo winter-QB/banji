@@ -4,23 +4,15 @@ import {ClassPilotPromo} from './ClassPilotPromo18';
 
 export const RemotionRoot: React.FC = () => {
   return (
-    <>
-      <Composition
+    <><Composition
         id="ClassPilotPromo"
         component={ClassPilotPromo}
-        durationInFrames={1080}
-        fps={30}
+        durationInFrames={2460}
+        fps={60}
         width={3840}
         height={2160}
       />
-      <Composition
-        id="ClassPilotPromoPreview"
-        component={ClassPilotPromo}
-        durationInFrames={1080}
-        fps={30}
-        width={1920}
-        height={1080}
-      />
+
     </>
   );
 };
