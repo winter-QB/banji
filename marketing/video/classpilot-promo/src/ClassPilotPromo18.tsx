@@ -1373,7 +1373,7 @@ const PromoBody: React.FC = () => {
     <OpenSource key="open" />,
     <Outro key="outro" />,
   ];
-  const durations = [120, 120, 120, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 180, 120, 120, 120, 240, 300];
+  const durations = [120, 120, 120, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 240, 120, 120, 120, 240, 300];
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
