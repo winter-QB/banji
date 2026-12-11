@@ -37,7 +37,7 @@ npm run dev
 
 '## 3. 音乐
 
-背景音乐已放在 `public/music/bgm.m4a`，`src/ClassPilotPromo18.tsx` 里通过 `<BackgroundMusic />` 接入。
+背景音乐已放在 `public/music/bgm.m4a`（113 BPM / 4/4），`src/ClassPilotPromo18.tsx` 里通过 `<BackgroundMusic />` 接入，原速播放不拉伸。
 
 - 原曲约 63.744 秒
 - 从音乐第 39 帧开始，跳过前面空白；结尾按视频长度裁切
