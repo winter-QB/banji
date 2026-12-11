@@ -111,7 +111,12 @@ const Heading: React.FC<{
 
 const Hook: React.FC = () => {
   const frame = useCurrentFrame();
-  const line = interpolate(frame, [4, 28], [0, 1], clamp);
+  const {fps} = useVideoConfig();
+  const line = spring({
+    frame: frame - 4,
+    fps,
+    config: {damping: 22, stiffness: 52, mass: 0.9},
+  });
   return (
     <Scene>
       <Gradient />
@@ -131,7 +136,7 @@ const Hook: React.FC = () => {
         >
           教室电脑，
           <br />
-          <span style={{color: COLORS.cyan}}>不该只用来放 PPT。</span>
+          <span style={{color: COLORS.cyan}}>不止可以用来放 PPT。</span>
         </div>
         <div
           style={{
@@ -142,8 +147,68 @@ const Hook: React.FC = () => {
             background: `linear-gradient(90deg,${COLORS.blue},${COLORS.cyan})`,
           }}
         />
-        <div style={{fontSize: 22, color: COLORS.muted, marginTop: 26, opacity: fade(frame, 18)}}>
-          ClassPilot · 一个给教室电脑用的班级管理工具
+      </div>
+    </Scene>
+  );
+};
+
+const Question: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const q1 = spring({frame: frame - 0, fps, config: {damping: 18, stiffness: 150}});
+  const q2 = spring({frame: frame - 8, fps, config: {damping: 18, stiffness: 145}});
+  const mark = spring({frame: frame - 2, fps, config: {damping: 22, stiffness: 80}});
+
+  return (
+    <Scene>
+      <Gradient />
+      <Grid opacity={0.035} />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: 0.07,
+          transform: `scale(${0.8 + mark * 0.25})`,
+        }}
+      >
+        <div style={{fontSize: 640, fontWeight: 800, color: COLORS.cyan, lineHeight: 1}}>？</div>
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            fontSize: 36,
+            color: COLORS.muted,
+            letterSpacing: 4,
+            opacity: q1,
+            transform: `translateY(${(1 - q1) * 18}px)`,
+          }}
+        >
+          你可能会问
+        </div>
+        <div
+          style={{
+            fontSize: 82,
+            fontWeight: 800,
+            letterSpacing: -1,
+            marginTop: 18,
+            opacity: q2,
+            transform: `translateY(${(1 - q2) * 20}px)`,
+          }}
+        >
+          那还能用来干什么？
         </div>
       </div>
     </Scene>
@@ -596,6 +661,272 @@ const DutyScene: React.FC = () => {
     </Scene>
   );
 };
+const PairScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div
+        style={{
+          position: 'absolute',
+          left: 100,
+          top: '50%',
+          transform: 'translateY(-50%)',
+          width: 720,
+        }}
+      >
+        <Kicker>PHONE PAIR</Kicker>
+        <div
+          style={{
+            fontSize: 62,
+            fontWeight: 800,
+            lineHeight: 1.2,
+            letterSpacing: -1,
+            marginTop: 16,
+            opacity: fade(frame),
+            transform: `translateY(${rise(frame)}px)`,
+          }}
+        >
+          扫码输码
+          <br />
+          码上解锁
+          <br />
+          <span style={{color: COLORS.cyan}}>远程控制功能</span>
+        </div>
+        <div
+          style={{
+            marginTop: 26,
+            maxWidth: 680,
+            fontSize: 17,
+            lineHeight: 1.7,
+            color: COLORS.muted,
+            opacity: fade(frame, 12),
+          }}
+        >
+          资源有限，非同一局域网连接功能仅限非寒暑假周一至周五每天7点至22点
+        </div>
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 220,
+          top: 70,
+          width: 560,
+          height: 940,
+          borderRadius: 42,
+          background: '#FFFFFF',
+          border: '10px solid #0B1B33',
+          boxShadow: '0 40px 90px rgba(0,0,0,.42)',
+          overflow: 'hidden',
+        }}
+      >
+        <Img
+          src={staticFile('assets/phone-pair.png')}
+          style={{width: '100%', height: '100%', objectFit: 'contain'}}
+        />
+      </div>
+    </Scene>
+  );
+};
+
+const PhoneZoomScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const features = [
+    ['当前课程', '现在上什么、几点下课，一眼看到'],
+    ['抽签', '真随机，抽过不重复'],
+    ['计时', '倒计时 / 正计时，超时提醒'],
+    ['课表展示', '今日课表与改课入口'],
+  ];
+  const zoom = 1 + (frame / 240) * 0.18;
+
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', left: 100, top: 120, width: 760}}>
+        <Kicker>PHONE REMOTE</Kicker>
+        <div
+          style={{
+            fontSize: 56,
+            fontWeight: 800,
+            lineHeight: 1.18,
+            letterSpacing: -1,
+            marginTop: 14,
+            opacity: fade(frame),
+          }}
+        >
+          老师不用装 App，
+          <br />
+          <span style={{color: COLORS.cyan}}>手机就能管教室。</span>
+        </div>
+        <div style={{marginTop: 26, display: 'grid', gap: 14}}>
+          {features.map(([title, text], i) => {
+            const s = spring({frame: frame - 20 - i * 12, fps, config: {damping: 18, stiffness: 120}});
+            return (
+              <div
+                key={title}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 16,
+                  opacity: s,
+                  transform: `translateX(${(1 - s) * 18}px)`,
+                }}
+              >
+                <span style={{width: 9, height: 9, borderRadius: 99, background: COLORS.cyan}} />
+                <span style={{fontSize: 23, fontWeight: 700, width: 130}}>{title}</span>
+                <span style={{fontSize: 17, color: COLORS.muted}}>{text}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 180,
+          top: 40,
+          width: 600,
+          height: 1000,
+          borderRadius: 46,
+          border: '10px solid #0B1B33',
+          background: '#FFFFFF',
+          boxShadow: '0 40px 90px rgba(0,0,0,.42)',
+          overflow: 'hidden',
+        }}
+      >
+        <Img
+          src={staticFile('assets/phone-main.png')}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            transform: `scale(${zoom})`,
+            transformOrigin: '50% 42%',
+          }}
+        />
+      </div>
+    </Scene>
+  );
+};
+
+const PermissionScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const tap = spring({frame: frame - 42, fps, config: {damping: 18, stiffness: 160}});
+  const shake = frame > 52 ? Math.sin((frame - 52) * 1.05) * Math.max(0, 1 - (frame - 52) / 60) * 12 : 0;
+  const toast = fade(frame, 58, 12);
+
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', left: 120, top: 160, width: 740}}>
+        <Kicker>PERMISSION</Kicker>
+        <div
+          style={{
+            fontSize: 66,
+            fontWeight: 800,
+            lineHeight: 1.18,
+            letterSpacing: -1,
+            marginTop: 14,
+            opacity: fade(frame),
+          }}
+        >
+          权限分明，
+          <br />
+          不是谁都能改。
+        </div>
+        <div style={{fontSize: 21, color: COLORS.muted, lineHeight: 1.6, marginTop: 22, opacity: fade(frame, 10)}}>
+          普通同学只能查看；改课、传旨、
+          <br />
+          管理授权需要班主任/授权码。
+        </div>
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          right: 260,
+          top: 120,
+          width: 520,
+          padding: 26,
+          borderRadius: 30,
+          background: '#F7F9FD',
+          border: '10px solid #0B1B33',
+          boxShadow: '0 40px 90px rgba(0,0,0,.4)',
+          transform: `translateX(${shake}px)`,
+        }}
+      >
+        <div style={{fontSize: 14, color: '#2F6BFF', fontWeight: 700}}>ClassPilot · 永久授权</div>
+        <div style={{fontSize: 28, fontWeight: 800, color: '#1F2329', marginTop: 10}}>数学老师 · 班主任</div>
+        <div style={{fontSize: 15, color: '#8A94A6', marginTop: 6}}>永久有效 · 设备：教室电脑</div>
+        <div
+          style={{
+            marginTop: 28,
+            padding: '16px 18px',
+            borderRadius: 14,
+            background: '#FFF1F1',
+            color: '#D92D20',
+            fontSize: 18,
+            fontWeight: 700,
+            textAlign: 'center',
+          }}
+        >
+          删除我的永久授权码
+        </div>
+        <div
+          style={{
+            marginTop: 18,
+            padding: '12px 16px',
+            borderRadius: 12,
+            background: '#F3F5F9',
+            color: '#5C6472',
+            fontSize: 14,
+            lineHeight: 1.5,
+          }}
+        >
+          同学：为什么我点不动？
+          <br />
+          因为删除权限只属于本人、班主任或开发者。
+        </div>
+        <div
+          style={{
+            position: 'absolute',
+            right: 82,
+            top: 176 + (1 - tap) * 160,
+            width: 46,
+            height: 46,
+            borderRadius: 99,
+            background: 'rgba(47,107,255,.85)',
+            border: '3px solid #FFFFFF',
+            boxShadow: '0 10px 24px rgba(0,0,0,.25)',
+            opacity: tap,
+          }}
+        />
+        <div
+          style={{
+            marginTop: 18,
+            padding: '12px 16px',
+            borderRadius: 12,
+            background: '#D92D20',
+            color: '#FFFFFF',
+            fontSize: 15,
+            fontWeight: 700,
+            textAlign: 'center',
+            opacity: toast,
+          }}
+        >
+          没有权限 · 只有本人/班主任/开发者可以删除
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+
 const Temporary: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
@@ -663,6 +994,7 @@ const Temporary: React.FC = () => {
 
 const RoomScene: React.FC = () => {
   const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
   return (
     <Scene>
       <Gradient />
@@ -681,7 +1013,7 @@ const RoomScene: React.FC = () => {
           <Heading
             kicker="MULTI-ROOM RELAY"
             title={<>一个服务器，<br />多个班互不串。</>}
-            sub="每个班一个房间码，手机只连自己的班机。旧版单教室模式继续兼容。"
+            sub="每个班一个房间码，手机只连自己的电脑。旧版单教室兼容。"
             frame={frame}
           />
         </div>
@@ -702,20 +1034,26 @@ const RoomScene: React.FC = () => {
             https://gy7.tail98ac9d.ts.net/banji/5MSRX6VC/
           </div>
           <div style={{display: 'flex', gap: 12, marginTop: 28}}>
-            {['独立房间', '独立密钥', '最多 200 间'].map((x) => (
-              <span
-                key={x}
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 99,
-                  background: 'rgba(103,215,255,.12)',
-                  color: COLORS.cyan,
-                  fontSize: 14,
-                }}
-              >
-                {x}
-              </span>
-            ))}
+            {['独立房间', '独立密钥', '最多 200 间'].map((x, i) => {
+              const s = spring({frame: frame - 10 - i * 8, fps, config: {damping: 17, stiffness: 130}});
+              return (
+                <span
+                  key={x}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: 99,
+                    background: 'rgba(103,215,255,.12)',
+                    color: COLORS.cyan,
+                    fontSize: 14,
+                    opacity: s,
+                    transform: `scale(${1 + (1 - s) * 1.4})`,
+                    transformOrigin: 'center',
+                  }}
+                >
+                  {x}
+                </span>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -725,21 +1063,37 @@ const RoomScene: React.FC = () => {
 
 const UpdateScene: React.FC = () => {
   const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const card = spring({frame: frame - 8, fps, config: {damping: 18, stiffness: 110}});
+  const b1 = spring({frame: frame - 18, fps, config: {damping: 17, stiffness: 130}});
+  const b2 = spring({frame: frame - 26, fps, config: {damping: 17, stiffness: 130}});
+  const b3 = spring({frame: frame - 34, fps, config: {damping: 17, stiffness: 130}});
   return (
     <Scene>
       <Gradient />
       <Grid />
-      <div style={{position: 'absolute', inset: 0, padding: '140px 150px'}}>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
         <Heading
           kicker="AUTO UPDATE"
           title="有新版本，但不强制。"
           sub="每次启动检查 GitHub 正式版；立即更新 / 明天提醒 / 跳过此版本。"
           frame={frame}
+          align="center"
         />
         <div
           style={{
-            marginTop: 50,
-            width: 840,
+            marginTop: 46,
+            width: 1080,
             padding: 30,
             borderRadius: 24,
             background: 'rgba(13,35,66,.88)',
@@ -747,22 +1101,23 @@ const UpdateScene: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            opacity: fade(frame, 10),
+            opacity: card,
+            transform: `translateY(${(1 - card) * 18}px)`,
           }}
         >
-          <div>
+          <div style={{textAlign: 'left'}}>
             <div style={{fontSize: 13, color: COLORS.dim}}>发现新版本</div>
             <div style={{fontSize: 44, fontWeight: 800, marginTop: 6}}>v1.10.0</div>
             <div style={{fontSize: 14, color: COLORS.muted, marginTop: 4}}>当前 v1.9.6</div>
           </div>
           <div style={{display: 'flex', gap: 10}}>
-            <span style={{padding: '12px 20px', borderRadius: 12, background: COLORS.blue, fontWeight: 700}}>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: COLORS.blue, fontWeight: 700, opacity: b1, transform: `translateY(${(1 - b1) * 12}px)`}}>
               立即更新
             </span>
-            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)'}}>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)', opacity: b2, transform: `translateY(${(1 - b2) * 12}px)`}}>
               明天提醒
             </span>
-            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)'}}>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)', opacity: b3, transform: `translateY(${(1 - b3) * 12}px)`}}>
               跳过
             </span>
           </div>
@@ -784,13 +1139,24 @@ const PrivacyScene: React.FC = () => {
     <Scene>
       <Gradient />
       <Grid />
-      <div style={{position: 'absolute', inset: 0, padding: '120px 150px'}}>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
         <Heading
           kicker="PRIVACY"
           title="它是一个工具，不是监控软件。"
           frame={frame}
+          align="center"
         />
-        <div style={{display: 'flex', gap: 24, marginTop: 54}}>
+        <div style={{display: 'flex', gap: 24, marginTop: 54, width: 1640}}>
           {items.map(([title, text], i) => {
             const s = spring({frame: frame - 8 - i * 4, fps, config: {damping: 18, stiffness: 80}});
             return (
@@ -798,17 +1164,17 @@ const PrivacyScene: React.FC = () => {
                 key={title}
                 style={{
                   flex: 1,
-                  padding: '30px 30px 28px',
-                  borderRadius: 22,
+                  padding: '38px 36px 34px',
+                  borderRadius: 24,
                   background: 'rgba(13,35,66,.82)',
-                  border: '1px solid rgba(103,215,255,.2)',
+                  border: '1px solid rgba(103,215,255,.22)',
                   opacity: s,
                   transform: `translateY(${(1 - s) * 18}px)`,
                 }}
               >
-                <div style={{fontSize: 14, color: COLORS.cyan, letterSpacing: 3}}>0{i + 1}</div>
-                <div style={{fontSize: 30, fontWeight: 700, marginTop: 8}}>{title}</div>
-                <div style={{fontSize: 18, color: COLORS.muted, lineHeight: 1.6, marginTop: 10, whiteSpace: 'pre-line'}}>
+                <div style={{fontSize: 16, color: COLORS.cyan, letterSpacing: 3}}>0{i + 1}</div>
+                <div style={{fontSize: 38, fontWeight: 700, marginTop: 10}}>{title}</div>
+                <div style={{fontSize: 21, color: COLORS.muted, lineHeight: 1.65, marginTop: 12, whiteSpace: 'pre-line'}}>
                   {text}
                 </div>
               </div>
@@ -965,6 +1331,7 @@ const PromoBody: React.FC = () => {
   const frame = useCurrentFrame();
   const scenes = [
     <Hook />,
+    <Question />,
     <Pain />,
     <Reveal />,
     <ImageScene
@@ -987,26 +1354,8 @@ const PromoBody: React.FC = () => {
     />,
     <DutyScene key="duty" />,
     <Temporary key="temp" />,
-    <ImageScene
-      key="pair"
-      src="assets/phone-pair.png"
-      kicker="PHONE PAIR"
-      title={<>扫码，<br />或输入 6 位码。</>}
-      sub="手机和教室电脑连上，不需要安装 App。"
-      chips={['同 Wi-Fi', '公网房间', '10 分钟有效']}
-      phone
-      fit="contain"
-    />,
-    <ImageScene
-      key="phone"
-      src="assets/phone-main.png"
-      kicker="PHONE REMOTE"
-      title={<>老师不用装 App，<br />手机就能管教室。</>}
-      sub="看课表、抽签、调倒计时，发一条“传旨”到屏幕。"
-      chips={['只读', '同学', '班主任/授权']}
-      phone
-      fit="contain"
-    />,
+    <PairScene key="pair" />,
+    <PhoneZoomScene key="phone" />,
     <ImageScene
       key="decree"
       src="assets/phone-decree.png"
@@ -1017,29 +1366,21 @@ const PromoBody: React.FC = () => {
       phone
       fit="contain"
     />,
-    <ImageScene
-      key="perm"
-      src="assets/phone-main.png"
-      kicker="PERMISSION"
-      title={<>权限分明，<br />不是谁都能改。</>}
-      sub="普通同学只能看；改课、传旨、管理授权需要班主任/授权码。"
-      chips={['只读', '同学', '班主任']}
-      phone
-      fit="contain"
-    />,
+    <PermissionScene key="perm" />,
     <RoomScene key="room" />,
     <UpdateScene key="update" />,
     <PrivacyScene key="privacy" />,
     <OpenSource key="open" />,
     <Outro key="outro" />,
   ];
+  const durations = [120, 120, 120, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 180, 120, 120, 120, 240, 300];
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
       {(() => {
         let from = 0;
         return scenes.map((scene, i) => {
-          const duration = i === 2 ? 240 : i === 17 ? 300 : 120;
+          const duration = durations[i] ?? 120;
           const sequence = (
             <Sequence key={i} from={from} durationInFrames={duration}>
               {scene}
