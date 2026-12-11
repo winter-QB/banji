@@ -1531,6 +1531,7 @@ const BackgroundMusic: React.FC = () => {
   return (
     <Audio
       src={staticFile('music/bgm.m4a')}
+      trimBefore={39}
       durationInFrames={durationInFrames}
       volume={(f) =>
         interpolate(
