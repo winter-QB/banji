@@ -35,7 +35,16 @@ npm run dev
 
 浏览器打开 Remotion Studio（通常是 http://localhost:3000），左侧选择 `ClassPilotPromo`。
 
-## 3. 渲染
+'## 3. 音乐
+
+背景音乐已放在 `public/music/bgm.m4a`，`src/ClassPilotPromo18.tsx` 里通过 `<BackgroundMusic />` 接入。
+
+- 原曲约 63.744 秒
+- 开头 0.605 秒静音保留，避免 16 秒高潮移位
+- 成片截到 3540 帧
+- 前 30 帧淡入，最后 60 帧淡出
+
+## 4. 渲染'
 
 ```powershell
 npm run render:4k

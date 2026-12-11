@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AbsoluteFill,
+  Audio,
   Img,
   interpolate,
   Sequence,
@@ -1525,6 +1526,24 @@ const Outro: React.FC = () => {
   );
 };
 
+const BackgroundMusic: React.FC = () => {
+  const {durationInFrames} = useVideoConfig();
+  return (
+    <Audio
+      src={staticFile('music/bgm.m4a')}
+      durationInFrames={durationInFrames}
+      volume={(f) =>
+        interpolate(
+          f,
+          [0, 30, durationInFrames - 60, durationInFrames - 1],
+          [0, 1, 1, 0],
+          clamp,
+        )
+      }
+    />
+  );
+};
+
 const PromoBody: React.FC = () => {
   const frame = useCurrentFrame();
   const scenes = [
@@ -1602,6 +1621,7 @@ const PromoBody: React.FC = () => {
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
+      <BackgroundMusic />
       {(() => {
         let from = 0;
         return scenes.map((scene, i) => {
