@@ -113,16 +113,30 @@ const Heading: React.FC<{
 const Hook: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const line = spring({
+  const grow = spring({
     frame: frame - 4,
     fps,
-    config: {damping: 22, stiffness: 52, mass: 0.9},
+    config: {damping: 26, stiffness: 40, mass: 1},
   });
+  // Windows 加载条那种透明光块，贯穿整个横屏
+  const sweepX = interpolate(frame, [6, 112], [-0.34, 1], clamp);
+  const sweepOpacity = interpolate(frame, [0, 8, 96, 118], [0, 1, 1, 0], clamp);
+
   return (
     <Scene>
       <Gradient />
       <Grid />
-      <div style={{position: 'absolute', inset: 0, padding: '116px 140px'}}>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
         <Kicker>CLASSROOM · WINDOWS</Kicker>
         <div
           style={{
@@ -141,13 +155,41 @@ const Hook: React.FC = () => {
         </div>
         <div
           style={{
-            width: 560 * line,
-            height: 8,
-            borderRadius: 8,
-            marginTop: 42,
-            background: `linear-gradient(90deg,${COLORS.blue},${COLORS.cyan})`,
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 128,
+            height: 10,
+            background: 'rgba(255,255,255,.08)',
           }}
-        />
+        >
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: 0,
+              width: `calc(100% * ${grow})`,
+              height: '100%',
+              transform: 'translateX(-50%)',
+              borderRadius: 6,
+              background: `linear-gradient(90deg,${COLORS.blue},${COLORS.cyan})`,
+              boxShadow: '0 0 26px rgba(103,215,255,.45)',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: `${sweepX * 100}%`,
+                width: '34%',
+                background:
+                  'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.9), rgba(255,255,255,0))',
+                opacity: sweepOpacity,
+              }}
+            />
+          </div>
+        </div>
       </div>
     </Scene>
   );
