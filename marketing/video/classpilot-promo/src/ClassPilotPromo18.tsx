@@ -1528,11 +1528,13 @@ const Outro: React.FC = () => {
 
 const BackgroundMusic: React.FC = () => {
   const {durationInFrames} = useVideoConfig();
+  const audioFrames = Math.ceil(durationInFrames * 1.03);
   return (
     <Audio
       src={staticFile('music/bgm.m4a')}
       trimBefore={39}
-      durationInFrames={durationInFrames}
+      playbackRate={1.03}
+      durationInFrames={audioFrames}
       volume={(f) =>
         interpolate(
           f,
