@@ -1,0 +1,21 @@
+{
+  "name": "classpilot-promo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "remotion studio",
+    "render": "remotion render ClassPilotPromo out/classpilot-promo.mp4 --codec=h264",
+    "still": "remotion still ClassPilotPromo out/classpilot-cover.png --frame=300"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.5.4"
+  }
+}
