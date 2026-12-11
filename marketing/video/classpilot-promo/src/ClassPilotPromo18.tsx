@@ -874,7 +874,7 @@ const Outro: React.FC = () => {
   const a3 = spring({frame: frame - 34, fps, config: {damping: 16, stiffness: 130}});
   const a4 = spring({frame: frame - 48, fps, config: {damping: 16, stiffness: 125}});
   const a5 = spring({frame: frame - 62, fps, config: {damping: 16, stiffness: 120}});
-  const fadeOut = interpolate(frame, [260, 300], [0, 1], clamp);
+  const fadeOut = interpolate(frame, [280, 300], [0, 1], clamp);
 
   return (
     <Scene>
