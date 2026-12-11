@@ -216,11 +216,11 @@ const Question: React.FC = () => {
 };
 
 const pain = [
-  {t: '课表', s: '贴在墙上', x: 520, y: 310, d: 0},
-  {t: '抽签', s: '随手点学号', x: 1200, y: 310, d: 3},
-  {t: '计时', s: '手机闹钟', x: 240, y: 600, d: 6},
-  {t: '值日', s: '每节课之前“谁擦黑板？”', x: 1440, y: 600, d: 9},
-  {t: '传话', s: '老师叫同学跑两回', x: 820, y: 790, d: 12},
+  {t: '课表', s: '贴在墙上', x: 520, y: 310, d: 0, r: -3},
+  {t: '抽签', s: '随手点学号', x: 1200, y: 310, d: 5, r: 2},
+  {t: '计时', s: '手机闹钟', x: 240, y: 600, d: 10, r: -2},
+  {t: '值日', s: '每节课之前“谁擦黑板？”', x: 1440, y: 600, d: 15, r: 3},
+  {t: '传话', s: '老师叫同学跑两回', x: 820, y: 790, d: 20, r: -1},
 ];
 
 const Pain: React.FC = () => {
@@ -247,18 +247,18 @@ const Pain: React.FC = () => {
                 position: 'absolute',
                 left: p.x,
                 top: p.y,
-                width: 290,
-                padding: '24px 28px',
+                width: 320,
+                padding: '28px 32px',
                 borderRadius: 20,
                 background: 'rgba(13,35,66,.86)',
                 border: '1px solid rgba(103,215,255,.2)',
                 opacity: s,
-                transform: `translateY(${(1 - s) * 20}px)`,
+                transform: `translateY(${(1 - s) * 20}px) rotate(${p.r}deg)`,
               }}
             >
               <div style={{fontSize: 12, color: COLORS.cyan, letterSpacing: 3}}>0{i + 1}</div>
-              <div style={{fontSize: 32, fontWeight: 700, marginTop: 6}}>{p.t}</div>
-              <div style={{fontSize: 17, color: COLORS.muted, marginTop: 4}}>{p.s}</div>
+              <div style={{fontSize: 36, fontWeight: 700, marginTop: 6}}>{p.t}</div>
+              <div style={{fontSize: 18, color: COLORS.muted, marginTop: 4}}>{p.s}</div>
             </div>
           );
         })}
