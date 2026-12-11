@@ -215,6 +215,53 @@ const Question: React.FC = () => {
   );
 };
 
+const Bridge: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const a = spring({frame: frame - 0, fps, config: {damping: 17, stiffness: 160}});
+  const b = spring({frame: frame - 7, fps, config: {damping: 17, stiffness: 150}});
+  return (
+    <Scene>
+      <Gradient />
+      <Grid opacity={0.03} />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            color: COLORS.muted,
+            letterSpacing: 3,
+            opacity: a,
+            transform: `translateY(${(1 - a) * 16}px)`,
+          }}
+        >
+          有没有什么办法
+        </div>
+        <div
+          style={{
+            fontSize: 74,
+            fontWeight: 800,
+            letterSpacing: -1,
+            marginTop: 20,
+            opacity: b,
+            transform: `translateY(${(1 - b) * 18}px)`,
+          }}
+        >
+          可以把它们集成合一？
+        </div>
+      </div>
+    </Scene>
+  );
+};
 const pain = [
   {t: '课表', s: '贴在墙上', x: 520, y: 310, d: 0, r: -3},
   {t: '抽签', s: '随手点学号', x: 1200, y: 310, d: 5, r: 2},
@@ -1333,6 +1380,7 @@ const PromoBody: React.FC = () => {
     <Hook />,
     <Question />,
     <Pain />,
+    <Bridge />,
     <Reveal />,
     <ImageScene
       key="timetable"
@@ -1373,7 +1421,7 @@ const PromoBody: React.FC = () => {
     <OpenSource key="open" />,
     <Outro key="outro" />,
   ];
-  const durations = [120, 120, 120, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 240, 120, 120, 120, 240, 300];
+  const durations = [120, 120, 120, 60, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 240, 120, 120, 120, 240, 300];
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
