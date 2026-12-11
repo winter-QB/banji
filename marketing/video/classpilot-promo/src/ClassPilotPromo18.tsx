@@ -215,6 +215,157 @@ const Question: React.FC = () => {
   );
 };
 
+type ProblemKind = 'timetable' | 'pick' | 'timer' | 'message';
+
+const ProblemMotif: React.FC<{kind: ProblemKind}> = ({kind}) => {
+  if (kind === 'timetable') {
+    return (
+      <div
+        style={{
+          width: 560,
+          padding: 30,
+          borderRadius: 24,
+          background: '#F7F9FD',
+          color: '#1F2329',
+          boxShadow: '0 30px 70px rgba(0,0,0,.3)',
+        }}
+      >
+        <div style={{fontSize: 14, color: '#8A94A6'}}>今日课表 · 周五</div>
+        <div style={{display: 'flex', alignItems: 'center', gap: 18, marginTop: 18}}>
+          <div style={{fontSize: 46, fontWeight: 800}}>第 3 节</div>
+          <div style={{fontSize: 28, color: '#8A94A6', textDecoration: 'line-through'}}>物理</div>
+          <div style={{fontSize: 32, color: '#2F6BFF'}}>→</div>
+          <div style={{fontSize: 42, fontWeight: 800, color: '#2463D4'}}>自习</div>
+        </div>
+        <div style={{marginTop: 22, padding: '12px 14px', borderRadius: 12, background: '#E8F0FF', color: '#2463D4', fontSize: 15}}>
+          桌面课表已同步
+        </div>
+        <div style={{marginTop: 14, padding: '12px 14px', borderRadius: 12, background: '#FFF1F1', color: '#D92D20', fontSize: 15}}>
+          黑板上的“物理”还没擦
+        </div>
+      </div>
+    );
+  }
+  if (kind === 'pick') {
+    return (
+      <div style={{width: 560, padding: 30, borderRadius: 24, background: 'rgba(13,35,66,.9)', border: '1px solid rgba(103,215,255,.2)'}}>
+        <div style={{fontSize: 14, color: COLORS.cyan, letterSpacing: 3}}>随机抽签</div>
+        <div style={{display: 'flex', gap: 16, marginTop: 24}}>
+          {['07', '12', '23'].map((n, i) => (
+            <div
+              key={n}
+              style={{
+                width: 112,
+                height: 112,
+                borderRadius: 99,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 38,
+                fontWeight: 800,
+                background: i === 0 ? '#2F6BFF' : 'rgba(255,255,255,.07)',
+                border: i === 0 ? '2px solid #67D7FF' : '1px solid rgba(255,255,255,.12)',
+              }}
+            >
+              {n}
+            </div>
+          ))}
+        </div>
+        <div style={{marginTop: 24, fontSize: 18, color: '#FFB4AB'}}>又抽到 07？同学：怎么老是我</div>
+      </div>
+    );
+  }
+  if (kind === 'timer') {
+    return (
+      <div style={{width: 560, padding: 28, borderRadius: 24, background: 'rgba(13,35,66,.9)', border: '1px solid rgba(103,215,255,.2)', textAlign: 'center'}}>
+        <div
+          style={{
+            width: 300,
+            height: 300,
+            margin: '0 auto',
+            borderRadius: '50%',
+            background: 'conic-gradient(#2F6BFF 0deg 280deg, rgba(255,255,255,.08) 280deg)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <div style={{width: 244, height: 244, borderRadius: '50%', background: '#0A1A30', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 50, fontWeight: 800}}>
+            05:00
+          </div>
+        </div>
+        <div style={{marginTop: 20, color: '#FFB4AB', fontSize: 18}}>时间到了，老师在找手机</div>
+      </div>
+    );
+  }
+  return (
+    <div style={{width: 560, padding: 28, borderRadius: 24, background: 'rgba(13,35,66,.9)', border: '1px solid rgba(103,215,255,.2)'}}>
+      <div style={{fontSize: 14, color: COLORS.cyan, letterSpacing: 3}}>传话</div>
+      <div style={{marginTop: 20, padding: '18px 20px', borderRadius: '18px 18px 18px 4px', background: '#FFFFFF', color: '#1F2329', fontSize: 19, lineHeight: 1.5}}>
+        老师：把作业收一下，
+        <br />
+        下午第一节课前送到办公室。
+      </div>
+      <div style={{marginTop: 26, padding: '16px 18px', borderRadius: 14, background: 'rgba(255,255,255,.06)', color: COLORS.muted, fontSize: 17}}>
+        同学跑到办公室，老师已经去上课了。
+      </div>
+    </div>
+  );
+};
+
+const ProblemBeat: React.FC<{
+  kind: ProblemKind;
+  no: string;
+  title: React.ReactNode;
+  note: string;
+  flip?: boolean;
+}> = ({kind, no, title, note, flip}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const text = spring({frame: frame - 0, fps, config: {damping: 18, stiffness: 145}});
+  const card = spring({frame: frame - 8, fps, config: {damping: 18, stiffness: 110}});
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div
+        style={{
+          position: 'absolute',
+          top: '50%',
+          transform: 'translateY(-50%)',
+          width: 760,
+          left: flip ? 'auto' : 120,
+          right: flip ? 120 : 'auto',
+          opacity: text,
+          transformOrigin: flip ? 'right center' : 'left center',
+        }}
+      >
+        <Kicker>{no} · MORE QUESTIONS</Kicker>
+        <div style={{fontSize: 58, fontWeight: 800, lineHeight: 1.2, letterSpacing: -1, marginTop: 14}}>
+          {title}
+        </div>
+        <div style={{fontSize: 19, color: COLORS.muted, lineHeight: 1.65, marginTop: 18}}>
+          {note}
+        </div>
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          top: 200,
+          width: 600,
+          left: flip ? 140 : 'auto',
+          right: flip ? 'auto' : 140,
+          opacity: card,
+          transform: `translateY(${(1 - card) * 20}px)`,
+        }}
+      >
+        <ProblemMotif kind={kind} />
+      </div>
+    </Scene>
+  );
+};
+
+
 const Bridge: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
@@ -1380,6 +1531,32 @@ const PromoBody: React.FC = () => {
     <Hook />,
     <Question />,
     <Pain />,
+    <ProblemBeat
+      kind="timetable"
+      no="01"
+      title={<>课表改了，<br />怎么让全班都知道？</>}
+      note="黑板、群消息、口头通知，总有人没看到。"
+    />,
+    <ProblemBeat
+      kind="pick"
+      no="02"
+      title={<>抽签，<br />还在凭感觉点学号？</>}
+      note="点过的人又抽到，重抽一次才公平。"
+      flip
+    />,
+    <ProblemBeat
+      kind="timer"
+      no="03"
+      title={<>倒计时，<br />老师总得盯着手机？</>}
+      note="手机在讲台上响，全班都听见了。"
+    />,
+    <ProblemBeat
+      kind="message"
+      no="04"
+      title={<>老师不在教室，<br />话怎么带到？</>}
+      note="跑一趟办公室，回来上课铃已经响了。"
+      flip
+    />,
     <Bridge />,
     <Reveal />,
     <ImageScene
@@ -1421,7 +1598,7 @@ const PromoBody: React.FC = () => {
     <OpenSource key="open" />,
     <Outro key="outro" />,
   ];
-  const durations = [120, 120, 120, 60, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 240, 120, 120, 120, 240, 300];
+  const durations = [120, 120, 120, 120, 120, 120, 120, 120, 240, 120, 120, 120, 120, 120, 120, 120, 240, 120, 240, 120, 120, 120, 240, 300];
 
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
