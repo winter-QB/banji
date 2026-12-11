@@ -1,0 +1,949 @@
+import React from 'react';
+import {
+  AbsoluteFill,
+  Img,
+  interpolate,
+  Sequence,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import {COLORS, FONT} from './theme';
+
+const clamp = {
+  extrapolateLeft: 'clamp' as const,
+  extrapolateRight: 'clamp' as const,
+};
+
+const fade = (frame: number, start = 0, duration = 10) =>
+  interpolate(frame, [start, start + duration], [0, 1], clamp);
+const rise = (frame: number, start = 0, distance = 16) =>
+  interpolate(frame, [start, start + 12], [distance, 0], clamp);
+
+const Scene: React.FC<{children: React.ReactNode; bg?: string}> = ({
+  children,
+  bg = 'transparent',
+}) => (
+  <AbsoluteFill
+    style={{
+      backgroundColor: bg,
+      fontFamily: FONT,
+      color: COLORS.text,
+      overflow: 'hidden',
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+const Gradient: React.FC = () => (
+  <div
+    style={{
+      position: 'absolute',
+      inset: 0,
+      background:
+        'radial-gradient(circle at 82% 8%, rgba(47,107,255,.35), transparent 42%), radial-gradient(circle at 10% 95%, rgba(103,215,255,.13), transparent 38%), linear-gradient(135deg,#07182F 0%,#0F2E57 58%,#1D4C86 100%)',
+    }}
+  />
+);
+
+const Grid: React.FC<{opacity?: number}> = ({opacity = 0.05}) => (
+  <div
+    style={{
+      position: 'absolute',
+      inset: 0,
+      opacity,
+      backgroundImage:
+        'linear-gradient(rgba(245,240,230,.5) 1px, transparent 1px), linear-gradient(90deg, rgba(245,240,230,.5) 1px, transparent 1px)',
+      backgroundSize: '72px 72px',
+      maskImage: 'radial-gradient(circle at 50% 50%, black, transparent 80%)',
+    }}
+  />
+);
+
+const Kicker: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <div style={{fontSize: 15, letterSpacing: 5, color: COLORS.cyan, fontWeight: 700}}>
+    {children}
+  </div>
+);
+
+const Heading: React.FC<{
+  kicker: string;
+  title: React.ReactNode;
+  sub?: string;
+  frame: number;
+  align?: 'left' | 'center';
+}> = ({kicker, title, sub, frame, align = 'left'}) => (
+  <div
+    style={{
+      textAlign: align,
+      opacity: fade(frame, 2, 10),
+      transform: `translateY(${rise(frame, 2)}px)`,
+    }}
+  >
+    <Kicker>{kicker}</Kicker>
+    <div
+      style={{
+        fontSize: 72,
+        fontWeight: 800,
+        lineHeight: 1.16,
+        letterSpacing: -1.5,
+        marginTop: 16,
+      }}
+    >
+      {title}
+    </div>
+    {sub ? (
+      <div
+        style={{
+          fontSize: 23,
+          color: COLORS.muted,
+          lineHeight: 1.55,
+          marginTop: 20,
+        }}
+      >
+        {sub}
+      </div>
+    ) : null}
+  </div>
+);
+
+const Hook: React.FC = () => {
+  const frame = useCurrentFrame();
+  const line = interpolate(frame, [4, 28], [0, 1], clamp);
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', inset: 0, padding: '116px 140px'}}>
+        <Kicker>CLASSROOM · WINDOWS</Kicker>
+        <div
+          style={{
+            fontSize: 104,
+            fontWeight: 800,
+            lineHeight: 1.14,
+            letterSpacing: -2,
+            marginTop: 24,
+            opacity: fade(frame),
+            transform: `translateY(${rise(frame)}px)`,
+          }}
+        >
+          教室电脑，
+          <br />
+          <span style={{color: COLORS.cyan}}>不该只用来放 PPT。</span>
+        </div>
+        <div
+          style={{
+            width: 560 * line,
+            height: 8,
+            borderRadius: 8,
+            marginTop: 42,
+            background: `linear-gradient(90deg,${COLORS.blue},${COLORS.cyan})`,
+          }}
+        />
+        <div style={{fontSize: 22, color: COLORS.muted, marginTop: 26, opacity: fade(frame, 18)}}>
+          ClassPilot · 一个给教室电脑用的班级管理工具
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const pain = [
+  {t: '课表', s: '贴在墙上', x: 120, y: 180, d: 0},
+  {t: '抽签', s: '随手点学号', x: 1480, y: 200, d: 4},
+  {t: '计时', s: '手机闹钟', x: 150, y: 760, d: 8},
+  {t: '值日', s: '每天问一遍', x: 1460, y: 780, d: 12},
+];
+
+const Pain: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', inset: 0}}>
+        <div style={{position: 'absolute', left: 140, top: 110, right: 140}}>
+          <Heading
+            kicker="DAILY CLASSROOM"
+            title="它们散在不同地方。"
+            frame={frame}
+          />
+        </div>
+        {pain.map((p, i) => {
+          const s = spring({frame: frame - p.d, fps, config: {damping: 18, stiffness: 90}});
+          return (
+            <div
+              key={p.t}
+              style={{
+                position: 'absolute',
+                left: p.x,
+                top: p.y,
+                width: 290,
+                padding: '24px 28px',
+                borderRadius: 20,
+                background: 'rgba(13,35,66,.86)',
+                border: '1px solid rgba(103,215,255,.2)',
+                opacity: s,
+                transform: `translateY(${(1 - s) * 20}px)`,
+              }}
+            >
+              <div style={{fontSize: 12, color: COLORS.cyan, letterSpacing: 3}}>0{i + 1}</div>
+              <div style={{fontSize: 32, fontWeight: 700, marginTop: 6}}>{p.t}</div>
+              <div style={{fontSize: 17, color: COLORS.muted, marginTop: 4}}>{p.s}</div>
+            </div>
+          );
+        })}
+      </div>
+    </Scene>
+  );
+};
+
+const Reveal: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 16, stiffness: 75}});
+  return (
+    <Scene>
+      <Gradient />
+      <Grid opacity={0.04} />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 70,
+        }}
+      >
+        <Img
+          src={staticFile('assets/classpilot-icon.png')}
+          style={{width: 290, height: 290, transform: `scale(${0.82 + s * 0.18})`, borderRadius: 64}}
+        />
+        <div style={{opacity: fade(frame, 4)}}>
+          <Kicker>CLASSPILOT</Kicker>
+          <div style={{fontSize: 104, fontWeight: 800, letterSpacing: -3, marginTop: 12}}>
+            ClassPilot
+          </div>
+          <div style={{fontSize: 27, color: COLORS.muted, marginTop: 16, lineHeight: 1.5}}>
+            课表 · 铃声 · 抽签 · 计时 · 值日
+            <br />
+            一个界面，全部收好。
+          </div>
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+type ImageSceneProps = {
+  src: string;
+  kicker: string;
+  title: React.ReactNode;
+  sub?: string;
+  chips?: string[];
+  fit?: 'cover' | 'contain';
+  position?: string;
+  phone?: boolean;
+  filter?: string;
+};
+
+const ImageScene: React.FC<ImageSceneProps> = ({
+  src,
+  kicker,
+  title,
+  sub,
+  chips = [],
+  fit = 'cover',
+  position = 'center',
+  phone,
+  filter,
+}) => {
+  const frame = useCurrentFrame();
+  const zoom = interpolate(frame, [0, 60], [1.02, 1.08], clamp);
+  return (
+    <Scene>
+      <Gradient />
+      <div
+        style={{
+          position: 'absolute',
+          inset: phone ? '70px 100px 70px 820px' : 0,
+          overflow: 'hidden',
+          borderRadius: phone ? 38 : 0,
+          boxShadow: phone ? '0 40px 90px rgba(0,0,0,.45)' : 'none',
+          border: phone ? '10px solid rgba(8,22,43,.85)' : 'none',
+        }}
+      >
+        <Img
+          src={staticFile(src)}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: fit,
+            objectPosition: position,
+            transform: phone ? 'none' : `scale(${zoom})`,
+            filter,
+          }}
+        />
+        {phone ? null : (
+          <>
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background:
+                  'linear-gradient(90deg, rgba(7,24,47,.94) 0%, rgba(7,24,47,.62) 38%, rgba(7,24,47,.06) 70%)',
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background:
+                  'linear-gradient(0deg, rgba(7,24,47,.82) 0%, transparent 35%)',
+              }}
+            />
+          </>
+        )}
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          left: phone ? 100 : 120,
+          top: phone ? '50%' : 'auto',
+          bottom: phone ? 'auto' : 110,
+          transform: phone ? 'translateY(-50%)' : 'none',
+          width: phone ? 660 : 760,
+        }}
+      >
+        <Heading kicker={kicker} title={title} sub={sub} frame={frame} />
+        {chips.length > 0 ? (
+          <div style={{display: 'flex', gap: 10, marginTop: 26, flexWrap: 'wrap', opacity: fade(frame, 12)}}>
+            {chips.map((c) => (
+              <span
+                key={c}
+                style={{
+                  padding: '9px 15px',
+                  borderRadius: 99,
+                  background: 'rgba(255,255,255,.09)',
+                  border: '1px solid rgba(255,255,255,.12)',
+                  color: COLORS.text,
+                  fontSize: 15,
+                }}
+              >
+                {c}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        style={{
+          position: 'absolute',
+          right: 44,
+          bottom: 28,
+          fontSize: 12,
+          letterSpacing: 3,
+          color: 'rgba(245,240,230,.45)',
+        }}
+      >
+        CLASSPILOT · REAL UI
+      </div>
+    </Scene>
+  );
+};
+
+const NoticeScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 18, stiffness: 100}});
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', left: 140, top: '50%', transform: 'translateY(-50%)', width: 720}}>
+        <Heading
+          kicker="NOTICE"
+          title={<>上下课，<br />一眼就知道。</>}
+          sub="轻量气泡提醒，不抢焦点、不挡 PPT。"
+          frame={frame}
+        />
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 260,
+          top: 120,
+          width: 540,
+          height: 880,
+          borderRadius: 34,
+          background: '#0A1A30',
+          border: '8px solid rgba(8,22,43,.9)',
+          boxShadow: '0 30px 70px rgba(0,0,0,.4)',
+          overflow: 'hidden',
+        }}
+      >
+        <Img
+          src={staticFile('assets/app-pet.png')}
+          style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.55}}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            left: 26,
+            top: 44,
+            right: 26,
+            padding: '20px 22px',
+            borderRadius: 18,
+            background: '#FFFFFF',
+            color: '#1F2329',
+            boxShadow: '0 16px 36px rgba(0,0,0,.2)',
+            opacity: s,
+            transform: `translateY(${(1 - s) * 14}px)`,
+          }}
+        >
+          <div style={{fontSize: 14, color: '#2F6BFF', fontWeight: 700}}>上课</div>
+          <div style={{fontSize: 24, fontWeight: 700, marginTop: 6}}>数学 · 10:00–10:45</div>
+          <div style={{display: 'flex', justifyContent: 'space-between', marginTop: 12}}>
+            <span style={{fontSize: 13, color: '#8A94A6'}}>22:57</span>
+            <span style={{fontSize: 13, color: '#8A94A6'}}>ClassPilot</span>
+          </div>
+          <div style={{height: 3, marginTop: 12, borderRadius: 3, background: '#E8F0FF'}}>
+            <div style={{width: '62%', height: '100%', borderRadius: 3, background: '#2F6BFF'}} />
+          </div>
+        </div>
+        <div
+          style={{
+            position: 'absolute',
+            left: 26,
+            bottom: 30,
+            padding: '10px 14px',
+            borderRadius: 99,
+            background: 'rgba(255,255,255,.09)',
+            color: COLORS.muted,
+            fontSize: 13,
+          }}
+        >
+          可关闭 · 可调停留秒数
+        </div>
+      </div>
+    </Scene>
+  );
+};
+const PickScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 20, stiffness: 120}});
+  return (
+    <Scene>
+      <Gradient />
+
+      <div
+        style={{
+          position: 'absolute',
+          left: 150,
+          top: 120,
+          width: 750,
+        }}
+      >
+        <Heading
+          kicker="RANDOM PICKER"
+          title={<>随机抽签，<br />抽过不重复。</>}
+          sub="真随机、按小组抽、抽过的人自动避开。"
+          frame={frame}
+        />
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 260,
+          top: 210,
+          width: 540,
+          padding: '34px 36px',
+          borderRadius: 26,
+          background: '#F8FAFF',
+          border: '3px solid #2F6BFF',
+          boxShadow: '0 30px 70px rgba(0,0,0,.3)',
+          color: '#2463D4',
+          opacity: s,
+          transform: `scale(${0.92 + s * 0.08})`,
+        }}
+      >
+        <div style={{fontSize: 17, color: '#8A94A6'}}>抽中的是</div>
+        <div style={{fontSize: 24, fontWeight: 700, letterSpacing: 2, marginTop: 10}}>
+          20260125
+        </div>
+        <div style={{fontSize: 64, fontWeight: 800, marginTop: 14}}>×××</div>
+        <div style={{fontSize: 12, color: '#8A94A6', marginTop: 8}}>演示数据 · 姓名已打码</div>
+      </div>
+    </Scene>
+  );
+};
+
+const DutyScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 18, stiffness: 80}});
+  const rows = [
+    ['擦黑板', '王同学'],
+    ['讲台整理', '李同学'],
+    ['走廊卫生', '张同学'],
+  ];
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', left: 140, top: 150, width: 760}}>
+        <Heading
+          kicker="DUTY / WEEK"
+          title={<>今天谁值日，<br />屏幕自己说。</>}
+          sub="值日 / 值周直接显示；不再每天问“今天谁扫地”。"
+          frame={frame}
+        />
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 250,
+          top: 200,
+          width: 560,
+          padding: 32,
+          borderRadius: 28,
+          background: 'rgba(13,35,66,.9)',
+          border: '1px solid rgba(103,215,255,.22)',
+          opacity: s,
+          transform: `translateY(${(1 - s) * 20}px)`,
+        }}
+      >
+        <div style={{fontSize: 13, color: COLORS.cyan, letterSpacing: 3}}>第 9 周 · 单周</div>
+        <div style={{fontSize: 34, fontWeight: 800, marginTop: 8}}>今日值日 · 第三组</div>
+        <div style={{marginTop: 20, display: 'grid', gap: 12}}>
+          {rows.map(([task, name]) => (
+            <div
+              key={task}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                padding: '12px 16px',
+                borderRadius: 14,
+                background: 'rgba(255,255,255,.06)',
+                fontSize: 19,
+              }}
+            >
+              <span style={{color: COLORS.muted}}>{task}</span>
+              <span style={{fontWeight: 600}}>{name}</span>
+            </div>
+          ))}
+        </div>
+        <div style={{fontSize: 12, color: COLORS.dim, marginTop: 16}}>演示数据 · 姓名已打码</div>
+      </div>
+    </Scene>
+  );
+};
+const Temporary: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame: frame - 4, fps, config: {damping: 18, stiffness: 80}});
+  return (
+    <Scene>
+      <Gradient />
+      <div style={{position: 'absolute', inset: 0, opacity: 0.16, filter: 'blur(6px)'}}>
+        <Img
+          src={staticFile('assets/timetable.png')}
+          style={{width: '100%', height: '100%', objectFit: 'cover'}}
+        />
+      </div>
+      <div style={{position: 'absolute', left: 140, top: 130, width: 780}}>
+        <Heading
+          kicker="TODAY ONLY"
+          title="临时调课，只改今天。"
+          sub="改自习、提前放学、取消一节；第二天自动恢复原课表。"
+          frame={frame}
+        />
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 230,
+          top: 220,
+          width: 620,
+          padding: 34,
+          borderRadius: 28,
+          background: '#FFFFFF',
+          color: '#1F2329',
+          boxShadow: '0 30px 80px rgba(0,0,0,.3)',
+          opacity: s,
+          transform: `translateY(${(1 - s) * 24}px)`,
+        }}
+      >
+        <div style={{fontSize: 12, color: '#8A94A6'}}>今天 · 第 3 节</div>
+        <div style={{display: 'flex', alignItems: 'center', gap: 18, marginTop: 12}}>
+          <div style={{fontSize: 40, fontWeight: 700, color: '#8A94A6', textDecoration: 'line-through'}}>
+            物理
+          </div>
+          <div style={{fontSize: 34, color: '#2F6BFF'}}>→</div>
+          <div style={{fontSize: 44, fontWeight: 800, color: '#2463D4'}}>自习</div>
+        </div>
+        <div style={{fontSize: 15, color: '#5C6472', marginTop: 16}}>
+          10:25–11:10 · 仅当天生效
+        </div>
+        <div
+          style={{
+            marginTop: 20,
+            padding: '10px 14px',
+            borderRadius: 12,
+            background: '#E8F0FF',
+            color: '#2463D4',
+            fontSize: 14,
+            fontWeight: 600,
+          }}
+        >
+          保存后，桌面课表立即同步
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const RoomScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 80,
+        }}
+      >
+        <div style={{width: 680}}>
+          <Heading
+            kicker="MULTI-ROOM RELAY"
+            title={<>一个服务器，<br />多个班互不串。</>}
+            sub="每个班一个房间码，手机只连自己的班机。旧版单教室模式继续兼容。"
+            frame={frame}
+          />
+        </div>
+        <div
+          style={{
+            width: 720,
+            padding: 38,
+            borderRadius: 30,
+            background: 'rgba(13,35,66,.9)',
+            border: '1px solid rgba(103,215,255,.25)',
+            opacity: fade(frame, 5),
+            transform: `translateY(${rise(frame, 5, 18)}px)`,
+          }}
+        >
+          <div style={{fontSize: 13, color: COLORS.dim, letterSpacing: 3}}>CLASSROOM ROOM</div>
+          <div style={{fontSize: 58, fontWeight: 800, letterSpacing: 5, marginTop: 12}}>5MSRX6VC</div>
+          <div style={{fontSize: 17, color: COLORS.muted, marginTop: 12}}>
+            https://gy7.tail98ac9d.ts.net/banji/5MSRX6VC/
+          </div>
+          <div style={{display: 'flex', gap: 12, marginTop: 28}}>
+            {['独立房间', '独立密钥', '最多 200 间'].map((x) => (
+              <span
+                key={x}
+                style={{
+                  padding: '9px 14px',
+                  borderRadius: 99,
+                  background: 'rgba(103,215,255,.12)',
+                  color: COLORS.cyan,
+                  fontSize: 14,
+                }}
+              >
+                {x}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const UpdateScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', inset: 0, padding: '140px 150px'}}>
+        <Heading
+          kicker="AUTO UPDATE"
+          title="有新版本，但不强制。"
+          sub="每次启动检查 GitHub 正式版；立即更新 / 明天提醒 / 跳过此版本。"
+          frame={frame}
+        />
+        <div
+          style={{
+            marginTop: 50,
+            width: 840,
+            padding: 30,
+            borderRadius: 24,
+            background: 'rgba(13,35,66,.88)',
+            border: '1px solid rgba(103,215,255,.2)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            opacity: fade(frame, 10),
+          }}
+        >
+          <div>
+            <div style={{fontSize: 13, color: COLORS.dim}}>发现新版本</div>
+            <div style={{fontSize: 44, fontWeight: 800, marginTop: 6}}>v1.10.0</div>
+            <div style={{fontSize: 14, color: COLORS.muted, marginTop: 4}}>当前 v1.9.6</div>
+          </div>
+          <div style={{display: 'flex', gap: 10}}>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: COLORS.blue, fontWeight: 700}}>
+              立即更新
+            </span>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)'}}>
+              明天提醒
+            </span>
+            <span style={{padding: '12px 20px', borderRadius: 12, background: 'rgba(255,255,255,.08)'}}>
+              跳过
+            </span>
+          </div>
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const PrivacyScene: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const items = [
+    ['本地存储', '花名册与设置\n只存在本机'],
+    ['不上传', '不采集学生信息\n不做行为分析'],
+    ['无广告', '没有弹窗广告\n没有付费墙'],
+  ];
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div style={{position: 'absolute', inset: 0, padding: '120px 150px'}}>
+        <Heading
+          kicker="PRIVACY"
+          title="它是一个工具，不是监控软件。"
+          frame={frame}
+        />
+        <div style={{display: 'flex', gap: 24, marginTop: 54}}>
+          {items.map(([title, text], i) => {
+            const s = spring({frame: frame - 8 - i * 4, fps, config: {damping: 18, stiffness: 80}});
+            return (
+              <div
+                key={title}
+                style={{
+                  flex: 1,
+                  padding: '30px 30px 28px',
+                  borderRadius: 22,
+                  background: 'rgba(13,35,66,.82)',
+                  border: '1px solid rgba(103,215,255,.2)',
+                  opacity: s,
+                  transform: `translateY(${(1 - s) * 18}px)`,
+                }}
+              >
+                <div style={{fontSize: 14, color: COLORS.cyan, letterSpacing: 3}}>0{i + 1}</div>
+                <div style={{fontSize: 30, fontWeight: 700, marginTop: 8}}>{title}</div>
+                <div style={{fontSize: 18, color: COLORS.muted, lineHeight: 1.6, marginTop: 10, whiteSpace: 'pre-line'}}>
+                  {text}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const OpenSource: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+        }}
+      >
+        <Kicker>OPEN SOURCE</Kicker>
+        <div style={{fontSize: 78, fontWeight: 800, marginTop: 14, letterSpacing: -1}}>
+          文档、代码、更新，全部开放。
+        </div>
+        <div style={{fontSize: 24, color: COLORS.muted, marginTop: 20}}>
+          免费使用 · 不设付费墙 · 捐赠自愿
+        </div>
+        <div
+          style={{
+            marginTop: 44,
+            display: 'flex',
+            gap: 18,
+            fontSize: 18,
+            color: COLORS.text,
+            opacity: fade(frame, 10),
+          }}
+        >
+          <span style={{padding: '12px 20px', borderRadius: 99, background: 'rgba(255,255,255,.08)'}}>
+            github.com/winter-QB/banji
+          </span>
+          <span style={{padding: '12px 20px', borderRadius: 99, background: 'rgba(47,107,255,.85)'}}>
+            公众号回复 ClassPilot
+          </span>
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const Outro: React.FC = () => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const s = spring({frame, fps, config: {damping: 18, stiffness: 70}});
+  return (
+    <Scene>
+      <Gradient />
+      <Grid />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: s,
+        }}
+      >
+        <Img src={staticFile('assets/classpilot-icon.png')} style={{width: 190, height: 190, borderRadius: 44}} />
+        <div style={{fontSize: 90, fontWeight: 800, marginTop: 24, letterSpacing: -2}}>ClassPilot</div>
+        <div style={{fontSize: 28, color: COLORS.muted, marginTop: 10}}>让班级事务井井有条。</div>
+        <div style={{fontSize: 17, color: COLORS.dim, marginTop: 34, letterSpacing: 2}}>
+          WINDOWS 10 / 11 · 免费开源
+        </div>
+      </div>
+    </Scene>
+  );
+};
+
+const PromoBody: React.FC = () => {
+  const scenes = [
+    <Hook />,
+    <Pain />,
+    <Reveal />,
+    <ImageScene
+      key="timetable"
+      src="assets/timetable.png"
+      kicker="TIMETABLE"
+      title={<>课表，<br />常驻屏幕边上。</>}
+      sub="上课、下课、放学自动提醒；不弹全屏，不挡 PPT。"
+      chips={['今日课表', '上下课提醒', '铃声校准']}
+    />,
+    <NoticeScene key="notice" />,
+    <PickScene key="pick" />,
+    <ImageScene
+      key="timer"
+      src="assets/app-timer-timeout.png"
+      kicker="TIMER"
+      title={<>倒计时，<br />电脑自己会喊。</>}
+      sub="倒计时 / 正计时；超时全屏提醒，不需要老师一直看手机。"
+      chips={['倒计时', '正计时', '超时提醒']}
+    />,
+    <DutyScene key="duty" />,
+    <Temporary key="temp" />,
+    <ImageScene
+      key="pair"
+      src="assets/phone-pair.png"
+      kicker="PHONE PAIR"
+      title={<>扫码，<br />或输入 6 位码。</>}
+      sub="手机和教室电脑连上，不需要安装 App。"
+      chips={['同 Wi-Fi', '公网房间', '10 分钟有效']}
+      phone
+      fit="contain"
+    />,
+    <ImageScene
+      key="phone"
+      src="assets/phone-main.png"
+      kicker="PHONE REMOTE"
+      title={<>老师不用装 App，<br />手机就能管教室。</>}
+      sub="看课表、抽签、调倒计时，发一条“传旨”到屏幕。"
+      chips={['只读', '同学', '班主任/授权']}
+      phone
+      fit="contain"
+    />,
+    <ImageScene
+      key="decree"
+      src="assets/phone-decree.png"
+      kicker="DECREE"
+      title={<>一句话，<br />送到教室屏幕。</>}
+      sub="气泡或全屏霸屏；必须署名 + 收件人。"
+      chips={['传旨', '署名', '收件人']}
+      phone
+      fit="contain"
+    />,
+    <ImageScene
+      key="perm"
+      src="assets/phone-main.png"
+      kicker="PERMISSION"
+      title={<>权限分明，<br />不是谁都能改。</>}
+      sub="普通同学只能看；改课、传旨、管理授权需要班主任/授权码。"
+      chips={['只读', '同学', '班主任']}
+      phone
+      fit="contain"
+    />,
+    <RoomScene key="room" />,
+    <UpdateScene key="update" />,
+    <PrivacyScene key="privacy" />,
+    <OpenSource key="open" />,
+    <Outro key="outro" />,
+  ];
+
+  return (
+    <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
+      {scenes.map((scene, i) => (
+        <Sequence key={i} from={i * 60} durationInFrames={60}>
+          {scene}
+        </Sequence>
+      ))}
+    </AbsoluteFill>
+  );
+};
+
+export const ClassPilotPromo: React.FC = () => {
+  const {width} = useVideoConfig();
+  const scale = width / 1920;
+  return (
+    <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
+      <div
+        style={{
+          position: 'absolute',
+          width: 1920,
+          height: 1080,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+        }}
+      >
+        <PromoBody />
+      </div>
+    </AbsoluteFill>
+  );
+};

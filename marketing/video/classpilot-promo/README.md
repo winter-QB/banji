@@ -1,6 +1,6 @@
 # ClassPilot 宣传片工程（Remotion）
 
-这是一个可运行的 Remotion 4 起始工程，先做横屏 1920×1080 / 30fps / 36 秒。
+这是一个可运行的 Remotion 4 工程：36 秒 / 18 个场景 / 每场 2 秒 / 4K（3840×2160）主版，另出 1080p 预览版。
 全部画面由代码渲染，不依赖文生视频或逐帧图片。
 
 ## 0. 你需要先装什么
@@ -38,10 +38,15 @@ npm run dev
 ## 3. 渲染
 
 ```powershell
-npm run render
+npm run render:4k
+npm run render:1080
 ```
 
-输出：`out/classpilot-promo.mp4`（1920×1080 / 30fps）。
+输出：
+
+- `out/classpilot-promo-4k.mp4`（3840×2160 / 30fps）
+- `out/classpilot-promo-1080.mp4`（1920×1080 / 30fps）
+- `out/classpilot-promo-4k.mp4` 约 8–10MB，1080p 约 4–5MB
 
 封面截图：
 ```powershell
@@ -61,21 +66,32 @@ npm run still
 
 ## 5. 改分镜
 
-主文件：`src/ClassPilotPromo.tsx`
+主文件：`src/ClassPilotPromo18.tsx`
 
-七个场景，`Sequence` 时间点：
+18 个场景，每个 **60 帧（2 秒）**，`Sequence` 从 `i*60` 开始：
 
-| 场景 | from | 时长 |
-|---|---:|---:|
-| Hook | 0 | 75 |
-| Pain | 75 | 120 |
-| Reveal | 195 | 135 |
-| DesktopDemo | 330 | 240 |
-| PhoneDemo | 570 | 180 |
-| Trust | 750 | 180 |
-| Outro | 930 | 150 |
+| # | 场景 |
+|---:|---|
+| 1 | Hook：教室电脑，不该只用来放 PPT |
+| 2 | Pain：它们散在不同地方 |
+| 3 | Logo：ClassPilot 出现 |
+| 4 | 课表：真实截图 |
+| 5 | 上下课提醒 |
+| 6 | 随机抽签 |
+| 7 | 倒计时 / 正计时 |
+| 8 | 值日 / 值周 |
+| 9 | 临时调课 |
+| 10 | 手机配对 |
+| 11 | 手机主界面 |
+| 12 | 传旨 |
+| 13 | 权限 |
+| 14 | 多教室房间 |
+| 15 | 自动更新 |
+| 16 | 隐私 |
+| 17 | 开源 |
+| 18 | Outro |
 
-总长 1080 帧 = 36 秒。
+总长 1080 帧 = 36 秒。完整分镜见 `../方案.md`。
 
 ## 6. 用国内模型改代码
 

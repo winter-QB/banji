@@ -1,0 +1,18 @@
+import {chromium} from 'playwright-core';
+const port = process.env.PHONE_PORT;
+const code = process.env.PHONE_CODE;
+const browser = await chromium.launch({executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true});
+const page = await browser.newPage({viewport: {width: 430, height: 900}, deviceScaleFactor: 2});
+await page.goto(`http://127.0.0.1:${port}/`, {waitUntil: 'networkidle'});
+await page.screenshot({path: 'public/assets/phone-pair.png'});
+await page.fill('#codeInput', code);
+await page.click('button.primary');
+await page.waitForTimeout(2200);
+await page.screenshot({path: 'public/assets/phone-main.png'});
+await page.locator('#decreeCard').scrollIntoViewIfNeeded();
+await page.waitForTimeout(600);
+await page.screenshot({path: 'public/assets/phone-decree.png'});
+await page.locator('#permanentCard').scrollIntoViewIfNeeded();
+await page.waitForTimeout(400);
+await page.screenshot({path: 'public/assets/phone-permanent.png'});
+await browser.close();
