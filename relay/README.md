@@ -73,11 +73,11 @@ curl http://127.0.0.1:8090/health          # JSON：rooms/agents/banjiVersions
 curl http://127.0.0.1:8090/               # 手机页面
 ```
 
-## `/health` 能读到什么（v1.10.0 起）
+## `/health` 能读到什么
 
 ```json
 {
-  "ok": true, "service": "banji-relay", "version": "1.10.0",
+  "ok": true, "service": "banji-relay",
   "mode": "multiroom", "rooms": 1, "agents": 1, "legacy": 0,
   "relaySha": "<中继自身文件的 sha256>", "relayBytes": 15588,
   "startedAt": 1797174893738, "uptimeSeconds": 3600,
@@ -86,10 +86,11 @@ curl http://127.0.0.1:8090/               # 手机页面
 }
 ```
 
+- **没有 `version` 字段是故意的**：版本号由 ClassPilot 应用与发布流程统一管理，中继不自造版本号，避免和应用版本混淆；中继是哪一份，看 `relaySha`。
 - `relaySha` / `relayBytes` 是中继**启动时**读取自身文件算出来的，部署方按它校验「线上跑的到底是哪份」；
-- `banjiVersion` 是旧版单教室模式班机在 `hello` 里上报的版本；`banjiVersions` 按房间存；
+- `banjiVersion` 是旧版单教室模式班机在 `hello` 里上报的应用版本；`banjiVersions` 按房间存；
 - 班机没上报版本（≤1.9.6 的旧客户端）时对应值为 `null`；
-- 公网可见，所以**只放版本/哈希/启动时间**，不放 token、路径、密钥；
+- 公网可见，所以**只放哈希/连接状态/启动时间**，不放 token、路径、密钥；
 - 还需要老的纯文本格式（`ok rooms=.. agents=..`）就加 `?format=text`。
 
 ## 安全与注意
