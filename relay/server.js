@@ -12,9 +12,10 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 
-// 中继自身的版本与指纹：/health 用它证明"线上跑的到底是哪份文件"。
+// 中继自身的文件指纹：/health 用它证明"线上跑的到底是哪份文件"。
 // 部署方按 SHA256 校验后再覆盖，就不用猜了。
-const RELAY_VERSION = '1.10.0';
+// 注意：这里**不设版本号** —— 版本由 ClassPilot 应用与发布流程统一管理，
+// 中继不该再自造一个和应用版本混淆的号码。
 const RELAY_STARTED_AT = Date.now();
 const RELAY_SELF = (() => {
   try {
@@ -258,7 +259,6 @@ const server = http.createServer((req, res) => {
       const body = JSON.stringify({
         ok: true,
         service: 'banji-relay',
-        version: RELAY_VERSION,
         mode: 'multiroom',
         rooms: rooms.size,
         agents,
