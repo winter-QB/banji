@@ -10,6 +10,20 @@
 
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+
+// 中继自身的版本与指纹：/health 用它证明"线上跑的到底是哪份文件"。
+// 部署方按 SHA256 校验后再覆盖，就不用猜了。
+const RELAY_VERSION = '1.10.0';
+const RELAY_STARTED_AT = Date.now();
+const RELAY_SELF = (() => {
+  try {
+    const bytes = fs.readFileSync(__filename);
+    return { sha: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+  } catch (e) {
+    return { sha: null, bytes: null };
+  }
+})();
 
 function arg(name, fallback) {
   const args = process.argv.slice(2);
@@ -28,9 +42,11 @@ if (!LEGACY_TOKEN) {
   console.warn(new Date().toISOString(), '[banji-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
 }
 
-// room -> { secret, agent: WsConn|null, lastSeen }
+// room -> { secret, agent: WsConn|null, lastSeen, banjiVersion }
 const rooms = new Map();
 let legacyAgent = null;
+// 班机在 hello 里上报的版本；旧版单教室模式单独存一份。
+let legacyVersion = null;
 let nextId = 1;
 const pending = new Map();
 
@@ -223,10 +239,43 @@ const server = http.createServer((req, res) => {
     const pathName = decodeURIComponent(url.pathname);
     if (pathName === '/health') {
       let active = 0;
-      for (const room of rooms.values()) if (room.agent && !room.agent.closed) active++;
-      const agents = active + (legacyAgent && !legacyAgent.closed ? 1 : 0);
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(`ok rooms=${rooms.size} agents=${agents} legacy=${legacyAgent && !legacyAgent.closed ? 1 : 0} mode=multiroom`);
+      const banjiVersions = {};
+      for (const [roomId, room] of rooms.entries()) {
+        if (room.agent && !room.agent.closed) active++;
+        if (typeof room.banjiVersion === 'string' && room.banjiVersion) banjiVersions[roomId] = room.banjiVersion;
+      }
+      const legacyActive = legacyAgent && !legacyAgent.closed ? 1 : 0;
+      const agents = active + legacyActive;
+
+      // `?format=text` 保留老的纯文本格式，给只认得 `ok rooms=.. agents=..` 的脚本用。
+      if (url.searchParams.get('format') === 'text') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`ok rooms=${rooms.size} agents=${agents} legacy=${legacyActive} mode=multiroom`);
+        return;
+      }
+
+      // 公网可见：只放版本/哈希/启动时间，绝不放 token、路径、密钥。
+      const body = JSON.stringify({
+        ok: true,
+        service: 'banji-relay',
+        version: RELAY_VERSION,
+        mode: 'multiroom',
+        rooms: rooms.size,
+        agents,
+        legacy: legacyActive,
+        relaySha: RELAY_SELF.sha,
+        relayBytes: RELAY_SELF.bytes,
+        startedAt: RELAY_STARTED_AT,
+        uptimeSeconds: Math.floor((Date.now() - RELAY_STARTED_AT) / 1000),
+        banjiVersion: legacyVersion,
+        banjiVersions
+      });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(body);
       return;
     }
 
@@ -333,7 +382,15 @@ server.on('upgrade', (req, socket) => {
         const cb = pending.get(msg.id);
         if (cb) cb(msg);
       } else if (msg.type === 'hello') {
-        console.log('[banji-relay] agent hello:', msg.name || 'banji');
+        // 班机在 hello 里上报自身版本；中继只记录，不做校验（版本由发布流程保证）。
+        const version = typeof msg.version === 'string' ? msg.version.trim().slice(0, 64) : '';
+        if (isLegacyAgent) {
+          legacyVersion = version || null;
+        } else {
+          const room = rooms.get(roomId);
+          if (room) room.banjiVersion = version || null;
+        }
+        console.log('[banji-relay] agent hello:', msg.name || 'banji', version ? `v${version}` : '(未上报 version)');
       }
     };
     conn.onClose = () => {
