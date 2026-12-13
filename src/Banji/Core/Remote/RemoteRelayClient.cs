@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Banji.Core.Backup;
 using Banji.Core.Infrastructure;
 
 namespace Banji.Core.Remote;
@@ -88,7 +89,9 @@ public sealed class RemoteRelayClient : IDisposable
                 Status = "已连接中转";
                 Changed?.Invoke(this, EventArgs.Empty);
                 Log.Info($"远程中转已连接：{_url}");
-                await SendAsync(new { type = "hello", name = "ClassPilot" }, token);
+                // version 供中继在 /banji/health 里暴露「这台班机现在跑的是哪一版」，
+                // 让"开发发了新版、宣传还按旧版做"有可查询的事实来源。
+                await SendAsync(new { type = "hello", name = "ClassPilot", version = BackupService.AppVersion }, token);
                 await ReceiveLoopAsync(socket, token);
             }
             catch (OperationCanceledException) { break; }

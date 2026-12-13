@@ -69,15 +69,34 @@ node relay/server.js --port=8090 --token=banji-relay-test
 --cmd remote-start
 --cmd relay-test
 # 3) 验证
-curl http://127.0.0.1:8090/health          # ok agent=connected
+curl http://127.0.0.1:8090/health          # JSON：rooms/agents/banjiVersions
 curl http://127.0.0.1:8090/               # 手机页面
 ```
+
+## `/health` 能读到什么（v1.10.0 起）
+
+```json
+{
+  "ok": true, "service": "banji-relay", "version": "1.10.0",
+  "mode": "multiroom", "rooms": 1, "agents": 1, "legacy": 0,
+  "relaySha": "<中继自身文件的 sha256>", "relayBytes": 15588,
+  "startedAt": 1797174893738, "uptimeSeconds": 3600,
+  "banjiVersion": null,
+  "banjiVersions": { "5MSRX6VC": "1.9.6" }
+}
+```
+
+- `relaySha` / `relayBytes` 是中继**启动时**读取自身文件算出来的，部署方按它校验「线上跑的到底是哪份」；
+- `banjiVersion` 是旧版单教室模式班机在 `hello` 里上报的版本；`banjiVersions` 按房间存；
+- 班机没上报版本（≤1.9.6 的旧客户端）时对应值为 `null`；
+- 公网可见，所以**只放版本/哈希/启动时间**，不放 token、路径、密钥；
+- 还需要老的纯文本格式（`ok rooms=.. agents=..`）就加 `?format=text`。
 
 ## 安全与注意
 - 中继必须绑 `127.0.0.1`，由 tailscaled 反代；**不要**直接监听公网 `0.0.0.0`。
 - 中转密钥只用于「班机 ↔ 中继」认证；手机操作仍要班机配对码/永久密码。
 - 访问日志不要记录 token；`server.js` 目前只打印连接/断开，不打印 token 与请求体。
-- Funnel 是公网入口，保留 `/health` 只返回连接状态；建议后续加 IP/频率限制。
+- Funnel 是公网入口，`/health` 只返回连接状态与版本/哈希，不含路径、token、密钥；建议后续加 IP/频率限制。
 - gy7 内存较紧（约 0.3GB 空闲）；中继常驻约 30–60MB，若频繁换页请先清理不用的远控软件。
 - 8443 源站证书 2026-12-17 到期，注意确认续期；Funnel 证书独立，不受影响。
 
