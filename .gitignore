@@ -29,3 +29,10 @@ build/*.zip
 # 打包测试临时目录（v1.3 误提交事故）
 build/publish-*/
 build/*-test/
+
+# 视频工程依赖与缓存（曾误提交进历史，2026-12-14 补）
+marketing/video/**/node_modules/
+marketing/video/**/out/
+marketing/video/**/.remotion/
+marketing/video/**/.cache/
+*.bundle
