@@ -62,125 +62,50 @@
 
 ---
 
-## 界面预览
+## 界面预览（ClassPilot v1.9.6 实拍）
+
+> 以下截图均来自当前版本 **v1.9.6**，界面与安装后的程序一致。  
+> 演示数据均为虚构姓名/学号，不对应真实学生；手机遥控页面不显示学生个人信息。
 
 安装程序（自带鸿蒙字体、无需管理员权限）：
 
-![ClassPilot安装程序欢迎页](assets/screenshots/installer-welcome.png)
+![ClassPilot 安装程序欢迎页](assets/screenshots/classpilot-installer.png)
 
-### 桌面宠物与课堂信息（v1.2 新外观）
-
-| | |
-|:---:|:---:|
-| ![方形宠物与无背景课表](assets/screenshots/app-pet.png) | ![白色多行气泡](assets/screenshots/app-bubble.png) |
-| 方形雾蓝宠物 + 无背景课表 + 考试倒计时 | 纯白底多行气泡（抽签 / 摸一摸 / 计时） |
-| ![菜单与陪伴养成](assets/screenshots/app-menu.png) | ![功能按钮](assets/screenshots/app-functions.png) |
-| 菜单（v1.5：隐藏宠物→蓝色把手、课表直接拖动、折叠课表、聊天入口） | 功能区 5 个按钮（v1.5 白底卡片：抽签 / 倒计时 / 正计时 / 清醒一下 / 分组） |
-
-### 端侧 AI（v1.2 新增）
+### 桌面与课堂信息
 
 | | |
 |:---:|:---:|
-| ![端侧 AI 聊天](assets/screenshots/app-chat.png) | ![AI 模型管理](assets/screenshots/app-ai-model.png) |
-| 应用内聊天：本地模型流式回答，聊天记录不落盘、不上传 | 模型管理：三档 Qwen2.5 GGUF 一键下载 / 选择本地模型 |
+| ![ClassPilot 桌面课表与宠物](assets/screenshots/classpilot-desktop.png) | ![ClassPilot 功能区](assets/screenshots/classpilot-pet-functions.png) |
+| 桌面课表与宠物：下一节课高亮，午休/放学前倒计时 | 功能区：抽签、倒计时、正计时、清醒一下、分组、遥控 |
+| ![ClassPilot 右键菜单](assets/screenshots/classpilot-menu.png) | ![ClassPilot 抽签结果气泡](assets/screenshots/classpilot-pick-bubble.png) |
+| 右键菜单：设置、仪表盘、值日、花名册、课表、临时调课、手机遥控 | 抽签结果气泡：学号 + 姓名，字号随姓名长度变化 |
 
-### 窗口
-
-| | |
-|:---:|:---:|
-| ![设置-宠物缩放与位置](assets/screenshots/app-settings.png) | ![仪表盘](assets/screenshots/app-dashboard.png) |
-| 设置：「宠物形象大小」与「课表大小」分开调 + 课表左右/上下位置 | 仪表盘：课程 / 抽签 / 积分排行 / 养成 / D-Day |
+### 课表与时间
 
 | | |
 |:---:|:---:|
-| ![花名册管理（积分）](assets/screenshots/app-rosters.png) | ![随机分组](assets/screenshots/app-grouping.png) |
-| 花名册管理：积分列 / ＋1 －1 分 / 清零 | 随机分组：2～8 组 / 按成绩均衡 / 复制导出 |
+| ![ClassPilot 课表管理](assets/screenshots/classpilot-timetable.png) | ![ClassPilot 单双周课表](assets/screenshots/classpilot-timetable-parity.png) |
+| 课表管理：周视图、导入课表、课堂时段、临时换课 | 单双周课表：通用 / 单周 / 双周，支持复制、清空、恢复通用 |
+| ![ClassPilot 课堂时段设置](assets/screenshots/classpilot-periods.png) | ![ClassPilot 铃声校准](assets/screenshots/classpilot-ring-calibration.png) |
+| 课堂时段设置：逐节起止时间精确到秒，支持午休/课间 | 铃声校准：听到学校铃声时点一下，自动计算 ±60 秒内误差 |
+
+### 花名册与设置
 
 | | |
 |:---:|:---:|
-| ![铃声校准](assets/screenshots/app-calibration.png) | ![课表管理](assets/screenshots/app-timetable.png) |
-| 铃声校准：听铃一键校准（±60 秒） | 课表管理：周视图 / 导入 / 临时换课 |
+| ![ClassPilot 花名册管理](assets/screenshots/classpilot-rosters.png) | ![ClassPilot 导入花名册](assets/screenshots/classpilot-import-roster.png) |
+| 花名册管理：多名单、排序、积分、抽签显示设置 | 导入花名册：识别 Excel/CSV 表头，支持学号/姓名/成绩列映射 |
+| ![ClassPilot 设置-课堂](assets/screenshots/classpilot-settings-class.png) | |
+| 设置 → 课堂：标准课时长、铃声误差、上下课提示、提示预览 | |
 
-### 气泡提醒（v1.3 改版）
+### 手机遥控
 
-| | | |
-|:---:|:---:|:---:|
-| ![上课气泡提醒](assets/screenshots/app-notice-start.png) | ![下课气泡提醒](assets/screenshots/app-notice-end.png) | ![计时器超时](assets/screenshots/app-timer-timeout.png) |
-| 上课：宠物气泡提醒（白底卡片，约 7 秒自动收回） | 下课：气泡提醒「下节 15:50 美术」，不挡 PPT | 计时器超时：唯一保留的全屏提醒（高斯模糊） |
+<p align="center">
+  <img src="assets/screenshots/classpilot-phone-main.png" width="340" alt="ClassPilot 手机遥控（当前版本）">
+</p>
 
-### 空闲收起 / 折叠（v1.3 新增）
-
-| | |
-|:---:|:---:|
-| ![宠物收进屏幕侧边](assets/screenshots/app-pet-collapsed.png) | ![课表自动折叠](assets/screenshots/app-timetable-folded.png) |
-| 宠物 10 分钟无动态收进屏幕侧边成**蓝色把手**，点一下恢复 | 课表 10 分钟无操作折叠为「下节课时间 + 科目」，点击展开 |
-
-### 白底卡片与拖动（v1.5 改版）
-
-| | |
-|:---:|:---:|
-| ![展开白底课表](assets/screenshots/app-pet-whitecard.png) | ![折叠白底卡](assets/screenshots/app-pet-folded-card.png) |
-| 完整课表统一为**白底圆角卡片** | 折叠态同样是白底圆角卡（只显示下一节） |
-| ![拖动课表](assets/screenshots/app-panel-drag.png) | ![功能区白底](assets/screenshots/app-functions-white.png) |
-| 课表可直接用鼠标拖动（位置自动保存） | 功能区改为白底卡片（深色壁纸下可见） |
-
-### 蓝把手与上课专注（v1.5 新增）
-
-| | |
-|:---:|:---:|
-| ![蓝色把手吸附屏幕右缘](assets/screenshots/app-edge-snap.png) | ![上课专注便签](assets/screenshots/app-pet-focus.png) |
-| 隐藏宠物后**蓝色把手**精准吸附屏幕边缘，点一下恢复 | 上课专注：宠物/把手隐藏，课表变成贴边便签（v1.6 实拍） |
-
-![上课专注设置](assets/screenshots/app-settings-pet-focus.png)
-
-*设置 → 宠物 → 上课专注：两个默认开启的开关（上课自动隐藏宠物 / 上课自动简化课表）*
-
-### 独立课表窗口与专注便签（v1.6 新增）
-
-| | |
-|:---:|:---:|
-| ![宠物窗与课表窗](assets/screenshots/app-two-windows.png) | ![独立课表窗口](assets/screenshots/app-timetable-window.png) |
-| 宠物窗「ClassPilot」+ 课表窗「BanjiTimetable」两个独立窗口 | 课表/白卡/折叠/值日/放学后全部迁入独立课表窗 |
-| ![拖动课表不影响宠物](assets/screenshots/app-drag-independent.png) | ![专注便签（深色壁纸）](assets/screenshots/app-pet-focus-dark.png) |
-| 拖动课表时宠物坐标不变，两者互不影响 | 专注便签 9 种摆法：4 个水平便签 + 4 个竖直便签 + 自由拖动 |
-| ![浅色壁纸便签](assets/screenshots/app-focus-note-light.png) | ![深色壁纸便签](assets/screenshots/app-focus-note-dark.png) |
-| 浅色壁纸：白色方角便签 + 蓝色细条 | 深色壁纸：白纸 + 蓝色细条，深色字清晰，不挡课件 |
-
-### 测试与设置
-
-| | |
-|:---:|:---:|
-| ![宠物设置顶部](assets/screenshots/app-settings-pet-top.png) | ![便签贴边位置](assets/screenshots/app-settings-focus-placement.png) |
-| 宠物设置：课表独立窗口说明 + 上课专注 | 便签贴边位置：水平 / 竖直 / 自由拖动共 9 种 |
-| ![便签参数滑块](assets/screenshots/app-settings-focus-sliders.png) | ![深色壁纸专注便签](assets/screenshots/app-pet-focus-dark.png) |
-| 便签长度 35%（可调） | 深色壁纸下的专注便签（宠物窗自动隐藏） |
-
-### 值周 / 值日（v1.4 新增）
-
-| | |
-|:---:|:---:|
-| ![首次配置向导](assets/screenshots/app-duty-wizard.png) | ![值日与轮值窗口](assets/screenshots/app-duty-week.png) |
-| 首次配置向导：开学第一周必填（同时作为单双周锚点），岗位预设包可选 | 「值日与轮值」窗口：本周安排 / 换组 / 暂停 / 复制文本 / 下周预告 |
-| ![宠物面板值日](assets/screenshots/app-pet-duty.png) | ![折叠态值日](assets/screenshots/app-pet-duty-folded.png) |
-| 宠物面板：第 X 周 · 单/双周 + 黑板类岗位置顶 + 本周值周行 | 折叠态：黑板行置顶 + 下节时间 + 本周值周 |
-| ![放学后轮值](assets/screenshots/app-pet-afterschool.png) | ![黑板置顶特写](assets/screenshots/app-pet-blackboard.png) |
-| 放学后 60 分钟内用今日值日 / 本周值周替换课表 | 黑板类岗位（擦黑板 / 讲台等）常驻最顶端 |
-
-### 单双周课表（v1.4 新增）
-
-| | |
-|:---:|:---:|
-| ![单双周课表编辑器](assets/screenshots/app-week-parity-editor.png) | ![单双周设置](assets/screenshots/app-settings-week-parity.png) |
-| 课表编辑器：通用 / 单周 / 双周三页签，可复制通用到单双周、清空专用、恢复为通用 | 设置 → 课堂：启用单双周、锚点周、该周单/双、宠物显示周次、手动覆盖 |
-
-### 值日设置与仪表盘（v1.4 新增）
-
-| | |
-|:---:|:---:|
-| ![值日设置](assets/screenshots/app-settings-duty.png) | ![仪表盘本周轮值](assets/screenshots/app-dashboard-duty.png) |
-| 设置 →「值日与轮值」：显示开关 / 放学后展示时长 / 黑板关键词 / 打卡 / 提醒 | 仪表盘「本周轮值」卡片：本周组 / 今日任务 / 下周预告 |
-
-> 以上截图来自 v1.6 最终验收（测试机桌面背景中夹杂的其它软件窗口属于截图环境，不影响程序本身）。
+手机扫码或输入 6 位配对码即可使用：不用安装 App，可查看当前课程、抽签、正计时/倒计时、今日课表与值日信息。  
+公网连接受资源限制，非同一局域网连接仅限非寒暑假周一至周五 7:00–22:00；页面不展示学生个人数据。
 
 ---
 
