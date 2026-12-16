@@ -44,16 +44,8 @@ public partial class BigPickWindow : Window
             MessageBox.Show(this, "还没有可抽签的学生，请先导入花名册。", "大屏抽签", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        try
-        {
-            _result = AppServices.Current.Picker.Pick(_roster.Id);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("大屏抽签失败", ex);
-            MessageBox.Show(this, ex.Message, "大屏抽签", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
+        // 滚动期间不抽签、不广播，避免平时的小气泡抢在大屏结果前冒出来。
+        _result = null;
         PointButton.Visibility = Visibility.Collapsed;
         PointButton.IsEnabled = true;
         HintText.Text = "正在抽取…";
@@ -81,6 +73,18 @@ public partial class BigPickWindow : Window
         }
 
         _timer.Stop();
+        try
+        {
+            // 动画结束才真正抽签，并且不广播小气泡；结果由大屏自己展示。
+            _result = AppServices.Current.Picker.Pick(_roster?.Id, announce: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("大屏抽签失败", ex);
+            HintText.Text = ex.Message;
+            StartButton.IsEnabled = true;
+            return;
+        }
         if (_result is null) return;
         NameText.Text = _result.Student.DisplayName;
         IdText.Text = _result.Student.HasId ? _result.Student.DisplayId : "";

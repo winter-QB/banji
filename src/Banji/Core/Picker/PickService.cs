@@ -95,7 +95,7 @@ public sealed class PickService : IPickService
     /// <summary>当前抽签窗口时长：优先使用“当前这节课”的真实时长（精确到秒），否则用设置的课时长。</summary>
     public TimeSpan CurrentWindow => CurrentWindowCore();
 
-    public PickResult Pick(string? rosterId = null)
+    public PickResult Pick(string? rosterId = null, bool announce = true)
     {
         PickResult result;
         lock (_gate)
@@ -104,13 +104,16 @@ public sealed class PickService : IPickService
             if (_persistHistory) SaveHistory();
         }
 
-        try
+        if (announce)
         {
-            Picked?.Invoke(this, result);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("抽签结果事件处理失败", ex);
+            try
+            {
+                Picked?.Invoke(this, result);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("抽签结果事件处理失败", ex);
+            }
         }
         return result;
     }

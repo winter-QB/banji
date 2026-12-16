@@ -52,8 +52,8 @@ public interface IPickService
     /// <summary>抽签结果广播；UI 订阅显示气泡。</summary>
     event EventHandler<PickResult>? Picked;
 
-    /// <summary>抽一次签。rosterId 为空时使用当前激活花名册。</summary>
-    PickResult Pick(string? rosterId = null);
+    /// <summary>抽一次签。rosterId 为空时使用当前激活花名册；announce=false 时只记录结果、不弹气泡（供大屏抽签接管）。</summary>
+    PickResult Pick(string? rosterId = null, bool announce = true);
 
     /// <summary>清空本节课会话计数（不删历史）。</summary>
     void ResetSession();
