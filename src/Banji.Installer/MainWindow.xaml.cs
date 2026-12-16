@@ -108,6 +108,28 @@ public partial class MainWindow : Window
             var result = await Task.Run(() => _engine.Install(targetDir, p => progress.Report(p)));
             _installDir = result.InstallDir;
             TxtDonePath.Text = result.InstallDir;
+
+            if (ChkDownloadModel.IsChecked == true)
+            {
+                TxtProgressTitle.Text = "正在下载本地 Qwen 模型…";
+                TxtStatus.Text = "准备下载模型…";
+                try
+                {
+                    var model = ModelDownloader.Recommended();
+                    TxtStatus.Text = $"下载 {model.Name}（{model.ExpectedSize / 1024 / 1024} MB）…";
+                    await Task.Run(() => ModelDownloader.DownloadAsync(
+                        model,
+                        new Progress<int>(p => progress.Report(new InstallProgress(p, $"下载 {model.Name} {p}%")))));
+                    TxtStatus.Text = "本地 Qwen 模型下载完成。";
+                }
+                catch (Exception modelEx)
+                {
+                    MessageBox.Show(this,
+                        "ClassPilot 已安装，但本地 Qwen 模型下载失败：\n" + modelEx.Message +
+                        "\n\n不影响使用，之后可在应用设置中重新下载。",
+                        "模型下载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
             TxtProgressTitle.Text = "安装完成";
             SetPage(3);
         }

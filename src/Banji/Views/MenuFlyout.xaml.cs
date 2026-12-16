@@ -488,6 +488,11 @@ public partial class MenuFlyout : Window
 
     private void OnDutyClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowDutyWindow());
 
+    private void OnSeatChartClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowSeatChartWindow());
+    private void OnBigPickClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowBigPickWindow());
+    private void OnGroupScoreClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowGroupScoreWindow());
+    private void OnEndOfDayClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowEndOfDayWindow());
+
     private void OnRosterClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowRosterManager());
 
     private void OnTimetableClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowTimetableEditor());

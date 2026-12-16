@@ -157,6 +157,18 @@
                 <Button x:Name="MenuDuty" Style="{StaticResource Menu.Item}" Click="OnDutyClick">
                     <TextBlock Text="值日与轮值" />
                 </Button>
+                <Button x:Name="MenuSeatChart" Style="{StaticResource Menu.Item}" Click="OnSeatChartClick">
+                    <TextBlock Text="座位表" />
+                </Button>
+                <Button x:Name="MenuBigPick" Style="{StaticResource Menu.Item}" Click="OnBigPickClick">
+                    <TextBlock Text="大屏抽签" />
+                </Button>
+                <Button x:Name="MenuGroupScore" Style="{StaticResource Menu.Item}" Click="OnGroupScoreClick">
+                    <TextBlock Text="小组积分榜" />
+                </Button>
+                <Button x:Name="MenuEndOfDay" Style="{StaticResource Menu.Item}" Click="OnEndOfDayClick">
+                    <TextBlock Text="今日收尾…" />
+                </Button>
                 <Button x:Name="MenuRoster" Style="{StaticResource Menu.Item}" Click="OnRosterClick">
                     <TextBlock Text="花名册管理" />
                 </Button>

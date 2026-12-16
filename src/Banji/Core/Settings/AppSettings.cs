@@ -1,4 +1,6 @@
 using Banji.Core.Models;
+using Banji.Core.Seating;
+using Banji.Core.Grouping;
 
 namespace Banji.Core.Settings;
 
@@ -149,6 +151,10 @@ public sealed class AppSettings
     public NoticeStyleSettings Notice { get; set; } = new();
     /// <summary>端侧生成式 AI（本地 GGUF 模型）设置。</summary>
     public AiSettings Ai { get; set; } = new();
+    /// <summary>v1.10.0：座位表（布局、轮换提醒、护法位、导出方向）。</summary>
+    public SeatChartSettings SeatChart { get; set; } = new();
+    /// <summary>v1.10.0：小组积分榜。</summary>
+    public GroupScoreSettings GroupScore { get; set; } = new();
 
     /// <summary>把非法值收敛到合法范围，并补齐嵌套对象。</summary>
     public void Normalize()
@@ -158,6 +164,8 @@ public sealed class AppSettings
         Bubble ??= new BubbleStyleSettings();
         Notice ??= new NoticeStyleSettings();
         Ai ??= new AiSettings();
+        SeatChart ??= new SeatChartSettings();
+        GroupScore ??= new GroupScoreSettings();
         CountdownEvents ??= new List<CountdownEventItem>();
         CountdownEvents.RemoveAll(c => c is null || string.IsNullOrWhiteSpace(c.Name));
         foreach (var ev in CountdownEvents)
@@ -193,6 +201,8 @@ public sealed class AppSettings
         Notice.Normalize();
         Pet.Normalize();
         Ai.Normalize();
+        SeatChart.Normalize();
+        GroupScore.Normalize();
     }
 
     public AppSettings Clone()
@@ -203,6 +213,8 @@ public sealed class AppSettings
         copy.Bubble = Bubble.Clone();
         copy.Notice = Notice.Clone();
         copy.Ai = Ai.Clone();
+        copy.SeatChart = SeatChart.Clone();
+        copy.GroupScore = GroupScore.Clone();
         copy.CountdownEvents = CountdownEvents.Select(c => c.Clone()).ToList();
         return copy;
     }

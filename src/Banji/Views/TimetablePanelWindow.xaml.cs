@@ -12,6 +12,7 @@ using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 using Banji.Core.Models;
 using Banji.Core.Quips;
+using Banji.Core.Seating;
 
 namespace Banji.Views;
 
@@ -954,10 +955,45 @@ public partial class TimetablePanelWindow : Window
     private void RefreshAll(bool force)
     {
         _snapshot = GetLiveSnapshot();
+        RefreshSeatReminder();
         RefreshDutyAndParity(force);
         RefreshInfo(_snapshot, ResolveOverrunElapsed());
         RefreshTimetable(_snapshot, force);
         RefreshFoldedCard(force);
+    }
+
+    private void RefreshSeatReminder()
+    {
+        try
+        {
+            var cfg = Settings.SeatChart;
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var anchor = cfg.ReminderAnchorDate ?? Settings.SemesterFirstWeekMonday;
+            var show = SeatChartLogic.ShouldShowReminder(cfg, today, anchor);
+            if (!show)
+            {
+                SeatReminderHost.Visibility = Visibility.Collapsed;
+                FoldedSeatReminderHost.Visibility = Visibility.Collapsed;
+                return;
+            }
+            SeatReminderText.Text = "换座位 · 点这里";
+            FoldedSeatReminderText.Text = "换座位 · 点这里";
+            SeatReminderHost.Visibility = Visibility.Visible;
+            FoldedSeatReminderHost.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("刷新换座位提醒失败：" + ex.Message);
+        }
+    }
+
+    private void OnSeatReminderClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_suppressClick) return;
+        e.Handled = true;
+        TouchActivity();
+        try { AppServices.Current.ShowSeatChartWindow(); }
+        catch (Exception ex) { Log.Error("打开座位表失败", ex); }
     }
 
     private void RefreshDutyAndParity(bool force)

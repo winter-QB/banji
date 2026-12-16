@@ -281,6 +281,54 @@ public partial class App : Application
             case "duty":
                 svc.ShowDutyWindow();
                 break;
+            case "seat":
+                svc.ShowSeatChartWindow();
+                break;
+            case "seat-export":
+            {
+                var roster = svc.Rosters.Active ?? svc.Rosters.Rosters.FirstOrDefault();
+                if (roster is not null)
+                {
+                    var cfg = svc.Settings.Current.SeatChart.Clone();
+                    cfg.RosterId = roster.Id;
+                    if (cfg.Seats.Count == 0) cfg.Seats = new List<Banji.Core.Seating.SeatAssignment>();
+                    if (cfg.Seats.Count == 0)
+                        Banji.Core.Seating.SeatChartLogic.FillFromRoster(cfg, roster.SortedStudents().Select(s => (s.Key, s.DisplayName)).ToList());
+                    var path = Path.Combine(Path.GetTempPath(), "classpilot-seat-qa.xlsx");
+                    Banji.Core.Seating.SeatChartExporter.Export(cfg, path);
+                    Log.Info("QA：座位表已导出 " + path);
+                }
+                break;
+            }
+            case "seat-demo":
+            {
+                var roster = svc.Rosters.Active ?? svc.Rosters.Rosters.FirstOrDefault();
+                if (roster is not null)
+                {
+                    var cfg = svc.Settings.Current.SeatChart.Clone();
+                    cfg.RosterId = roster.Id;
+                    if (cfg.Seats.Count == 0)
+                        Banji.Core.Seating.SeatChartLogic.FillFromRoster(cfg, roster.SortedStudents().Select(s => (s.Key, s.DisplayName)).ToList());
+                    cfg.ReminderEnabled = true;
+                    cfg.ReminderMode = Banji.Core.Seating.SeatReminderMode.EveryWeek;
+                    cfg.ReminderDay = DateTime.Today.DayOfWeek;
+                    cfg.ReminderAnchorDate = Banji.Core.Seating.SeatChartLogic.WeekMonday(DateOnly.FromDateTime(DateTime.Today));
+                    cfg.LastRotationDate = null;
+                    svc.Settings.Update(s => s.SeatChart = cfg);
+                    svc.Settings.Save();
+                    Log.Info("QA：座位表提醒已开启");
+                }
+                break;
+            }
+            case "bigpick":
+                svc.ShowBigPickWindow();
+                break;
+            case "groupscore":
+                svc.ShowGroupScoreWindow();
+                break;
+            case "endday":
+                svc.ShowEndOfDayWindow();
+                break;
             case "parity":
                 Log.Info($"单双周：enabled={svc.Settings.Current.EnableWeekParity} anchor={svc.WeekParity.AnchorMonday?.ToString("yyyy-MM-dd") ?? "-"} 本周=第{svc.WeekParity.GetWeekNumber(DateOnly.FromDateTime(DateTime.Now))}周/{svc.WeekParity.CurrentParity} override={svc.Settings.Current.WeekParityOverride}");
                 break;

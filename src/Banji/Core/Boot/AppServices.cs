@@ -461,6 +461,30 @@ public sealed class AppServices
 
     public DutyWindow ShowDutyWindow() => ShowWindow(() => new DutyWindow());
 
+    /// <summary>v1.10.0：座位表窗口。</summary>
+    public SeatChartWindow ShowSeatChartWindow()
+    {
+        var w = ShowWindow(() => new SeatChartWindow());
+        w.ShowInTaskbar = true;
+        return w;
+    }
+
+    public BigPickWindow ShowBigPickWindow()
+    {
+        var w = ShowWindow(() => new BigPickWindow());
+        w.ShowInTaskbar = true;
+        return w;
+    }
+
+    public GroupScoreWindow ShowGroupScoreWindow()
+    {
+        var w = ShowWindow(() => new GroupScoreWindow());
+        w.ShowInTaskbar = true;
+        return w;
+    }
+
+    public EndOfDayWindow ShowEndOfDayWindow() => ShowWindow(() => new EndOfDayWindow());
+
     /// <summary>v1.8.0：手机遥控管理窗口。</summary>
     public RemoteControlWindow ShowRemoteControlWindow() => ShowWindow(() => new RemoteControlWindow());
 

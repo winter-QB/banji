@@ -34,6 +34,12 @@
                 </Border.Effect>
                 <Grid>
                     <StackPanel x:Name="PanelStack" MinWidth="120">
+                        <Border x:Name="SeatReminderHost" Background="#FFF1F1" BorderBrush="#FFD0CE" BorderThickness="1"
+                                CornerRadius="7" Padding="7,4" Margin="0,0,0,5" Cursor="Hand" Visibility="Collapsed"
+                                MouseLeftButtonUp="OnSeatReminderClick" ToolTip="点击打开座位表">
+                            <TextBlock x:Name="SeatReminderText" Text="换座位 · 点这里" FontFamily="{StaticResource Font.Bold}"
+                                       FontWeight="Bold" FontSize="10.5" Foreground="#D92D20" TextTrimming="CharacterEllipsis" />
+                        </Border>
                         <pet:HaloTextLine x:Name="WeekHeaderLine" Height="15" Margin="0,0,0,4" Visibility="Collapsed" />
                         <pet:HaloTextStack x:Name="TopTaskBody" RowHeight="19" LineSpacing="0" Margin="0,0,0,4"
                                            Visibility="Collapsed" />
@@ -51,6 +57,12 @@
 
                     <StackPanel x:Name="FoldedCard" MinWidth="120" Visibility="Collapsed" Background="Transparent"
                                 Cursor="Hand" MouseLeftButtonUp="OnFoldedCardClick" ToolTip="点击展开课表">
+                        <Border x:Name="FoldedSeatReminderHost" Background="#FFF1F1" BorderBrush="#FFD0CE" BorderThickness="1"
+                                CornerRadius="6" Padding="6,3" Margin="0,0,0,4" Cursor="Hand" Visibility="Collapsed"
+                                MouseLeftButtonUp="OnSeatReminderClick" ToolTip="点击打开座位表">
+                            <TextBlock x:Name="FoldedSeatReminderText" Text="换座位 · 点这里" FontFamily="{StaticResource Font.Bold}"
+                                       FontWeight="Bold" FontSize="10" Foreground="#D92D20" TextTrimming="CharacterEllipsis" />
+                        </Border>
                         <TextBlock x:Name="FoldedTopTask" Text="" Margin="0,0,0,3" Visibility="Collapsed"
                                    FontFamily="{StaticResource Font.Medium}" FontSize="11"
                                    Foreground="#2F6BD8" TextTrimming="CharacterEllipsis" />

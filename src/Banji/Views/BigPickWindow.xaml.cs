@@ -1,0 +1,123 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Banji.Core.Boot;
+using Banji.Core.Infrastructure;
+using Banji.Core.Models;
+
+namespace Banji.Views;
+
+/// <summary>v1.10.0：全屏大字抽签，仍复用公平抽签服务；可给本次结果 +1 分。</summary>
+public partial class BigPickWindow : Window
+{
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(55) };
+    private Roster? _roster;
+    private PickResult? _result;
+    private int _ticksLeft;
+
+    public BigPickWindow()
+    {
+        InitializeComponent();
+        _timer.Tick += OnTick;
+        Loaded += OnLoaded;
+        Closed += (_, _) => _timer.Stop();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _roster = AppServices.Current.Rosters.Get(AppServices.Current.Settings.Current.ActiveRosterId)
+                  ?? AppServices.Current.Rosters.Active
+                  ?? AppServices.Current.Rosters.Rosters.FirstOrDefault();
+        RosterLabel.Text = _roster is null
+            ? "还没有可用的花名册"
+            : $"{_roster.Name} · 大屏抽签";
+        StartButton.IsEnabled = _roster is not null;
+    }
+
+    private void OnStartClick(object sender, RoutedEventArgs e) => StartRoll();
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private void StartRoll()
+    {
+        if (_roster is null || _roster.Students.Count == 0)
+        {
+            MessageBox.Show(this, "还没有可抽签的学生，请先导入花名册。", "大屏抽签", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try
+        {
+            _result = AppServices.Current.Picker.Pick(_roster.Id);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("大屏抽签失败", ex);
+            MessageBox.Show(this, ex.Message, "大屏抽签", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        PointButton.Visibility = Visibility.Collapsed;
+        PointButton.IsEnabled = true;
+        HintText.Text = "正在抽取…";
+        StartButton.IsEnabled = false;
+        _ticksLeft = 34;
+        _timer.Start();
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        _roster = _roster ?? AppServices.Current.Rosters.Active;
+        var list = _roster?.SortedStudents();
+        if (list is null || list.Count == 0)
+        {
+            _timer.Stop();
+            return;
+        }
+        if (_ticksLeft > 0)
+        {
+            var s = list[Random.Shared.Next(list.Count)];
+            NameText.Text = s.DisplayName;
+            IdText.Text = s.DisplayId == "—" ? "" : s.DisplayId;
+            _ticksLeft--;
+            return;
+        }
+
+        _timer.Stop();
+        if (_result is null) return;
+        NameText.Text = _result.Student.DisplayName;
+        IdText.Text = _result.Student.HasId ? _result.Student.DisplayId : "";
+        HintText.Text = "抽中的是";
+        StartButton.IsEnabled = true;
+        SetButtonText(StartButton, "再抽一次");
+        PointButton.Visibility = _result.Student.IsValid ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnPointClick(object sender, RoutedEventArgs e)
+    {
+        if (_result is null || PointButton.IsEnabled == false) return;
+        try
+        {
+            var roster = AppServices.Current.Rosters.Get(_result.Roster.Id) ?? _roster;
+            var s = roster?.Students.FirstOrDefault(x => x.Key == _result.Student.Key);
+            if (roster is null || s is null) return;
+            s.Points += 1;
+            AppServices.Current.Rosters.Update(roster);
+            PointButton.IsEnabled = false;
+            SetButtonText(PointButton, "已 +1 分");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("大屏抽签加分失败", ex);
+        }
+    }
+
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+        else if (e.Key == Key.Space && StartButton.IsEnabled) { StartRoll(); e.Handled = true; }
+    }
+
+    private static void SetButtonText(System.Windows.Controls.Button button, string text)
+    {
+        if (button.Content is System.Windows.Controls.TextBlock tb) tb.Text = text;
+        else button.Content = text;
+    }
+}
