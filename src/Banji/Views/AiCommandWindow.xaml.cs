@@ -1,0 +1,80 @@
+using System.Windows;
+using Banji.Core.Ai;
+using Banji.Core.Boot;
+using Banji.Core.Infrastructure;
+
+namespace Banji.Views;
+
+/// <summary>v1.10.0：AI 指令窗口，先展示计划，再由用户确认执行。</summary>
+public partial class AiCommandWindow : Window
+{
+    private readonly AiCommandService _commands = new();
+    private AiCommandPlan? _plan;
+    private bool _busy;
+
+    public AiCommandWindow()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            var ai = AppServices.Current.Settings.Current.Ai;
+            var provider = string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey)
+                ? $"当前提供方：DeepSeek API（{ai.ApiModel}）"
+                : $"当前提供方：本地 Qwen（{(AppServices.Current.Ai.LoadedModelName ?? "未加载")}）";
+            ProviderText.Text = provider;
+        };
+    }
+
+    private void OnExampleRotateClick(object sender, RoutedEventArgs e)
+        => InputBox.Text = "把座位表整体向右移一列，然后前三排和后四排都向后轮换";
+
+    private void OnExampleTimerClick(object sender, RoutedEventArgs e)
+        => InputBox.Text = "开始一个10分钟倒计时";
+
+    private async void OnAnalyzeClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        AnalyzeButton.IsEnabled = false;
+        ExecuteButton.IsEnabled = false;
+        PlanText.Text = "正在让模型理解…";
+        ResultText.Text = "等待确认。";
+        try
+        {
+            _plan = await _commands.PlanAsync(InputBox.Text);
+            PlanText.Text = _plan.Reply.Length > 0 ? _plan.Reply + "\n" + _plan.Summary : _plan.Summary;
+            ExecuteButton.IsEnabled = _plan.Known;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("AI 指令解析失败", ex);
+            PlanText.Text = "解析失败：" + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            AnalyzeButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnExecuteClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _plan is null || !_plan.Known) return;
+        _busy = true;
+        ExecuteButton.IsEnabled = false;
+        try
+        {
+            ResultText.Text = await _commands.ExecuteAsync(_plan);
+            FooterText.Text = "已执行。操作是确定性的；如结果不对，可手动修改或撤销。";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("AI 指令执行失败", ex);
+            ResultText.Text = "执行失败：" + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

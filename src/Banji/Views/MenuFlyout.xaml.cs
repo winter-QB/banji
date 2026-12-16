@@ -485,6 +485,7 @@ public partial class MenuFlyout : Window
     private void OnDashboardClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowDashboard());
 
     private void OnChatClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowChatWindow());
+    private void OnAiCommandClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowAiCommandWindow());
 
     private void OnDutyClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowDutyWindow());
 

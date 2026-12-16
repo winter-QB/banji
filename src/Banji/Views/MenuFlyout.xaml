@@ -154,6 +154,9 @@
                 <Button x:Name="MenuChat" Style="{StaticResource Menu.Item}" Click="OnChatClick">
                     <TextBlock Text="和 ClassPilot聊天" />
                 </Button>
+                <Button x:Name="MenuAiCommand" Style="{StaticResource Menu.Item}" Click="OnAiCommandClick">
+                    <TextBlock Text="AI 指令…" />
+                </Button>
                 <Button x:Name="MenuDuty" Style="{StaticResource Menu.Item}" Click="OnDutyClick">
                     <TextBlock Text="值日与轮值" />
                 </Button>

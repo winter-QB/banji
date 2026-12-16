@@ -320,6 +320,57 @@ public partial class App : Application
                 }
                 break;
             }
+            case "aicmd":
+                svc.ShowAiCommandWindow();
+                break;
+            case "ai-plan":
+            {
+                var prompt = string.Join(" ", args.Skip(1));
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var plan = await new Banji.Core.Ai.AiCommandService(svc).PlanAsync(prompt);
+                        Log.Info($"AI-PLAN|{plan.Action}|{plan.Summary}|{plan.Reply}|RAW={plan.Raw}");
+                    }
+                    catch (Exception ex) { Log.Error("AI-PLAN 失败", ex); }
+                });
+                break;
+            }
+            case "ai-bench":
+            {
+                _ = Task.Run(async () =>
+                {
+                    var cmd = new Banji.Core.Ai.AiCommandService(svc);
+                    var cases = new[]
+                    {
+                        ("rotate", "把座位表整体向右移一列，然后前三排和后四排都向后轮换"),
+                        ("bigpick", "打开大屏抽签"),
+                        ("timer", "开始一个10分钟倒计时"),
+                        ("reminder", "把换座位提醒改成单周周一"),
+                        ("course", "把周四第3节改成自习"),
+                        ("unknown", "我今天有点累")
+                    };
+                    Log.Info($"AI-BENCH|MODEL={svc.Ai.LoadedModelName ?? "NONE"}|START");
+                    foreach (var (id, prompt) in cases)
+                    {
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        try
+                        {
+                            var plan = await cmd.PlanAsync(prompt);
+                            sw.Stop();
+                            Log.Info($"AI-BENCH|{id}|{sw.ElapsedMilliseconds}ms|{plan.Action}|{plan.Summary}|{plan.Reply}|RAW={plan.Raw}");
+                        }
+                        catch (Exception ex)
+                        {
+                            sw.Stop();
+                            Log.Error($"AI-BENCH|{id}|FAILED|{ex.Message}", ex);
+                        }
+                    }
+                    Log.Info("AI-BENCH|DONE");
+                });
+                break;
+            }
             case "bigpick":
                 svc.ShowBigPickWindow();
                 break;

@@ -88,6 +88,10 @@ public interface IAiService
     Task<string?> GenerateChatReplyAsync(IReadOnlyList<AiChatMessage> history,
         Action<string>? onDelta, CancellationToken cancellationToken = default);
 
+    /// <summary>v1.10.0：用自定义 system/user 提示词直接生成（供 AI 指令/结构化动作规划使用）。</summary>
+    Task<string?> GenerateRawAsync(string systemPrompt, string userPrompt, int maxTokens = 256,
+        double? temperature = null, CancellationToken cancellationToken = default);
+
     /// <summary>生成一句宠物台词（短句）。未就绪返回 null，调用方回退本地台词生成器。</summary>
     Task<string?> TryGenerateQuipAsync(string? contextHint = null, CancellationToken cancellationToken = default);
 

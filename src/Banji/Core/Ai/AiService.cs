@@ -747,6 +747,68 @@ public sealed class AiService : IAiService, IDisposable
     }
 
     // =========================================================================
+    // v1.10.0：原始提示词生成（AI 指令/动作规划）
+    // =========================================================================
+
+    public async Task<string?> GenerateRawAsync(string systemPrompt, string userPrompt, int maxTokens = 256,
+        double? temperature = null, CancellationToken cancellationToken = default)
+    {
+        if (!IsModelLoaded) return null;
+        if (!TryGetModelSnapshot(out var weights, out var modelParams) || weights is null || modelParams is null)
+            return null;
+
+        var ai = SafeSettings();
+        var limit = Math.Clamp(maxTokens, 32, 512);
+        var temp = Math.Clamp(temperature ?? 0.2, 0.0, 1.5);
+        var prompt = $"{AiPromptBuilder.ImStart}system\n{systemPrompt.Trim()}\n{AiPromptBuilder.ImEnd}\n" +
+                     $"{AiPromptBuilder.ImStart}user\n{userPrompt.Trim()}\n{AiPromptBuilder.ImEnd}\n" +
+                     AiPromptBuilder.AssistantOpen;
+        var sb = new StringBuilder();
+        var sw = Stopwatch.StartNew();
+        var started = false;
+        try
+        {
+            await _generateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            started = true;
+            using var context = weights.CreateContext(modelParams);
+            var executor = new InteractiveExecutor(context);
+            var inferenceParams = new InferenceParams
+            {
+                MaxTokens = limit,
+                AntiPrompts = new List<string> { AiPromptBuilder.ImEnd, AiPromptBuilder.ImStart },
+                SamplingPipeline = new DefaultSamplingPipeline
+                {
+                    Temperature = (float)temp,
+                    TopP = 0.9f,
+                    TopK = 40,
+                    RepeatPenalty = 1.1f
+                }
+            };
+            await foreach (var delta in executor.InferAsync(prompt, inferenceParams, cancellationToken).ConfigureAwait(false))
+            {
+                if (!string.IsNullOrEmpty(delta)) sb.Append(delta);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("AI 原始生成失败", ex);
+            return null;
+        }
+        finally
+        {
+            if (started) { try { _generateLock.Release(); } catch { } }
+        }
+        sw.Stop();
+        var text = AiTextSanitizer.CleanReply(sb.ToString());
+        Log.Info($"AI 原始生成（{sw.Elapsed.TotalSeconds:0.0}s）：{TruncateForLog(text)}");
+        return text;
+    }
+
+    // =========================================================================
     // 宠物台词 / 开场白
     // =========================================================================
 

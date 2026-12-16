@@ -384,12 +384,21 @@ public sealed class AiSettings
     public int ContextSize { get; set; } = 2048;
     public double Temperature { get; set; } = 0.8;
     public int MaxTokens { get; set; } = 256;
+    /// <summary>v1.10.0：AI 指令使用的模型提供方：local（本地 Qwen）或 deepseek（OpenAI 兼容 API）。</summary>
+    public string Provider { get; set; } = "local";
+    public string ApiBaseUrl { get; set; } = "https://api.deepseek.com/v1";
+    public string ApiKey { get; set; } = "";
+    public string ApiModel { get; set; } = "deepseek-chat";
 
     public void Normalize()
     {
         ModelPath ??= "";
         ModelName ??= "";
         LastModelId ??= "";
+        Provider = string.IsNullOrWhiteSpace(Provider) ? "local" : Provider.Trim().ToLowerInvariant();
+        ApiBaseUrl = string.IsNullOrWhiteSpace(ApiBaseUrl) ? "https://api.deepseek.com/v1" : ApiBaseUrl.Trim();
+        ApiKey ??= "";
+        ApiModel = string.IsNullOrWhiteSpace(ApiModel) ? "deepseek-chat" : ApiModel.Trim();
         Threads = Math.Clamp(Threads, 0, 64);
         ContextSize = Math.Clamp(ContextSize, 512, 8192);
         Temperature = Math.Clamp(Temperature, 0.0, 1.5);

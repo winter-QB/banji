@@ -459,6 +459,13 @@ public sealed class AppServices
         return w;
     }
 
+    public AiCommandWindow ShowAiCommandWindow()
+    {
+        var w = ShowWindow(() => new AiCommandWindow());
+        w.ShowInTaskbar = true;
+        return w;
+    }
+
     public DutyWindow ShowDutyWindow() => ShowWindow(() => new DutyWindow());
 
     /// <summary>v1.10.0：座位表窗口。</summary>

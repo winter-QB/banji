@@ -1,0 +1,65 @@
+<Window x:Class="Banji.Views.AiCommandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AI 指令 - ClassPilot"
+        Width="820" Height="680" MinWidth="700" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="#F5F7FB"
+        FontFamily="{StaticResource Font.Regular}"
+        TextOptions.TextFormattingMode="Ideal">
+    <Grid Margin="24,18,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="AI 指令" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
+                       FontSize="26" Foreground="#1F2329" />
+            <TextBlock Text="自然语言 → 受限动作计划 → 你确认后才修改数据。AI 不会直接读写文件或执行任意命令。"
+                       FontSize="12" Foreground="#8A93A3" Margin="0,5,0,0" />
+            <TextBlock x:Name="ProviderText" FontSize="11" Foreground="#8A93A3" Margin="0,5,0,0" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="14,10" Margin="0,14,0,10">
+            <StackPanel>
+                <TextBox x:Name="InputBox" FontSize="15" Padding="10,9" MinHeight="72"
+                         TextWrapping="Wrap" AcceptsReturn="True"
+                         ToolTip="例如：把座位表整体向右移一列，然后前三排和后四排都向后轮换" />
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="AnalyzeButton" Content="让 AI 理解" Style="{StaticResource Button.Form}"
+                            Padding="20,8" FontWeight="SemiBold" Click="OnAnalyzeClick" />
+                    <Button x:Name="ExecuteButton" Content="确认执行" Padding="18,8" Margin="10,0,0,0"
+                            IsEnabled="False" Click="OnExecuteClick" />
+                    <Button Content="示例：轮换座位" Padding="12,8" Margin="18,0,0,0" Click="OnExampleRotateClick" />
+                    <Button Content="示例：10 分钟倒计时" Padding="12,8" Margin="8,0,0,0" Click="OnExampleTimerClick" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="2" Background="#12305A" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="模型理解结果" FontSize="12" Foreground="#AFC4E8" />
+                <TextBlock x:Name="PlanText" FontSize="15" FontWeight="SemiBold" Foreground="White"
+                           TextWrapping="Wrap" Margin="0,5,0,0" Text="还没有指令。" />
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="3" Background="White" CornerRadius="12" Padding="14,12">
+            <StackPanel>
+                <TextBlock Text="执行结果" FontSize="12" Foreground="#8A93A3" />
+                <TextBlock x:Name="ResultText" FontSize="15" Foreground="#1F2329" TextWrapping="Wrap"
+                           Margin="0,6,0,0" Text="等待执行。" />
+                <TextBlock x:Name="HintText" FontSize="12" Foreground="#8A93A3" TextWrapping="Wrap"
+                           Margin="0,12,0,0"
+                           Text="支持：打开窗口、轮换座位、设置换座位提醒、倒计时/正计时、改某天某节课、取消计时。" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="4" x:Name="FooterText" FontSize="11" Foreground="#8A93A3" Margin="0,10,0,0"
+                   Text="本地模型不产生 API 费用；如使用 DeepSeek API，请先在设置中填写自己的 Key。"
+                   TextWrapping="Wrap" />
+    </Grid>
+</Window>
