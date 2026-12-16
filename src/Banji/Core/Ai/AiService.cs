@@ -572,6 +572,8 @@ public sealed class AiService : IAiService, IDisposable
 
             await fileStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             sw.Stop();
+            // 必须先释放写入流，否则 FinalizeDownloadAsync 移动/复制 .part 时会报“文件正被占用”。
+            await fileStream.DisposeAsync().ConfigureAwait(false);
 
             var finalSize = GetFileLengthSafe(partPath);
             if (total > 0 && finalSize < total)
