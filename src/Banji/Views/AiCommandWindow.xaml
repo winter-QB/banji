@@ -21,6 +21,8 @@
             <TextBlock Text="自然语言 → 受限动作计划 → 你确认后才修改数据。AI 不会直接读写文件或执行任意命令。"
                        FontSize="12" Foreground="#8A93A3" Margin="0,5,0,0" />
             <TextBlock x:Name="ProviderText" FontSize="11" Foreground="#8A93A3" Margin="0,5,0,0" />
+            <Button Content="服务设置 / API Key…" Padding="12,5" Margin="0,7,0,0" HorizontalAlignment="Left"
+                    Click="OnProviderSettingsClick" />
         </StackPanel>
 
         <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="14,10" Margin="0,14,0,10">

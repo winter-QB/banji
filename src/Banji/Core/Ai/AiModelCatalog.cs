@@ -13,7 +13,7 @@ public static class AiModelCatalog
     public const long MinGgufSizeBytes = 10L * 1024 * 1024;
 
     /// <summary>默认推荐模型 Id（首次打开的引导项）。</summary>
-    public const string DefaultModelId = "qwen2.5-0.5b";
+    public const string DefaultModelId = "qwen2.5-1.5b";
 
     public const string GgufExtension = ".gguf";
 

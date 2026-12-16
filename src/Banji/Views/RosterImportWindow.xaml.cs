@@ -249,6 +249,65 @@ public partial class RosterImportWindow : Window
             : 0;
     }
 
+    private async void OnAiMappingClick(object sender, RoutedEventArgs e)
+    {
+        if (_sheet is null)
+        {
+            MessageBox.Show(this, "请先选择一个花名册文件。", "AI 建议映射", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try
+        {
+            AiMappingButton.IsEnabled = false;
+            AiMappingStatus.Text = "正在让 AI 看表头与样例…";
+            var headerRow = GetSelectedHeaderRow();
+            var labels = RosterImportAnalyzer.BuildColumnLabels(_sheet, headerRow);
+            var rows = RosterImportAnalyzer.BuildPreviewRows(_sheet, headerRow, 4);
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("列（从0开始）：" + string.Join(" | ", labels.Select((x, i) => $"{i}:{x}")));
+            foreach (var row in rows)
+                sb.AppendLine("样例：" + string.Join(" | ", row));
+            const string system = "你是花名册导入助手。根据表头和样例判断哪列是学号、姓名、成绩。只输出 JSON：{\"id\":整数或null,\"name\":整数或null,\"score\":整数或null,\"reply\":\"一句中文\"}。列号从0开始。";
+            var raw = await new Banji.Core.Ai.AiCommandService().CompleteAsync(system, sb.ToString(), 128, 0.1);
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                AiMappingStatus.Text = "没有拿到模型回答。请先加载本地 Qwen，或在 AI 指令的服务设置里填写 API Key。";
+                return;
+            }
+            var start = raw.IndexOf('{'); var end = raw.LastIndexOf('}');
+            if (start < 0 || end <= start) { AiMappingStatus.Text = "模型没有返回合法 JSON，已保留当前映射。"; return; }
+            using var doc = System.Text.Json.JsonDocument.Parse(raw[start..(end + 1)]);
+            var root = doc.RootElement;
+            int? ReadIndex(string prop)
+            {
+                if (!root.TryGetProperty(prop, out var el)) return null;
+                if (el.ValueKind == System.Text.Json.JsonValueKind.Number && el.TryGetInt32(out var n)) return n;
+                if (el.ValueKind == System.Text.Json.JsonValueKind.String && int.TryParse(el.GetString(), out var s)) return s;
+                return null;
+            }
+            var id = ReadIndex("id"); var name = ReadIndex("name"); var score = ReadIndex("score");
+            _suppressEvents = true;
+            if (id is { } i1 && i1 >= 0 && i1 < labels.Count) IdColumnCombo.SelectedIndex = i1 + 1;
+            if (name is { } i2 && i2 >= 0 && i2 < labels.Count) NameColumnCombo.SelectedIndex = i2 + 1;
+            if (score is { } i3 && i3 >= 0 && i3 < labels.Count) ScoreColumnCombo.SelectedIndex = i3 + 1;
+            _suppressEvents = false;
+            RefreshSampleGrid();
+            UpdateHint();
+            var reply = root.TryGetProperty("reply", out var rp) ? rp.GetString() : null;
+            AiMappingStatus.Text = string.IsNullOrWhiteSpace(reply) ? "已应用 AI 建议的列映射。" : "已应用 AI 建议：" + reply;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("AI 花名册映射失败", ex);
+            AiMappingStatus.Text = "AI 映射失败：" + ex.Message;
+        }
+        finally
+        {
+            _suppressEvents = false;
+            AiMappingButton.IsEnabled = true;
+        }
+    }
+
     private static int? ReadColumnIndex(ComboBox combo)
         => combo.SelectedIndex > 0 ? combo.SelectedIndex - 1 : null;
 

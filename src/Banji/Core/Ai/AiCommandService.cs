@@ -41,25 +41,35 @@ public sealed class AiCommandService
 - open_bigpick：打开大屏抽签，args {}
 - open_groupscore：打开小组积分榜，args {}
 - open_endday：打开今日收尾，args {}
+- open_roster：打开花名册管理，args {}
+- open_roster_import：打开花名册导入窗口，args {}
 - rotate_seats：轮换座位。args: column=left|right|none, row=none|overall|front3back4, direction=forward|backward
 - set_seat_reminder：设置换座位提醒。args: enabled=true|false, mode=off|every_week|odd_weeks|even_weeks|fixed, weekday=monday..sunday, interval=整数
 - start_timer：开始计时。args: kind=countdown|stopwatch, minutes=整数
 - cancel_timer：取消计时，args {}
 - set_course：改某天某节课。args: day=monday..sunday, period=整数(从1开始), course=课程名
+- change_points：给学生加/减积分。args: student=姓名或学号, delta=整数（正数加，负数减）
+- duty_checkin：今日值日打卡，args {}
+- switch_roster：切换当前花名册。args: name=花名册名
+- show_notice：在桌面显示气泡通知。args: message=通知内容
 如果无法理解，action 用 unknown，reply 用一句中文询问。
 """;
+
+    public async Task<string?> CompleteAsync(string system, string user, int maxTokens = 256, double temperature = 0.1,
+        CancellationToken ct = default)
+    {
+        var ai = _svc.Settings.Current.Ai;
+        if (string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey))
+            return await CallOpenAiCompatibleAsync(ai, system, user, maxTokens, temperature, ct);
+        return await _svc.Ai.GenerateRawAsync(system, user, maxTokens, temperature, ct);
+    }
 
     public async Task<AiCommandPlan> PlanAsync(string userText, CancellationToken ct = default)
     {
         var text = (userText ?? "").Trim();
         if (text.Length == 0)
             return new AiCommandPlan { Reply = "请先说你要做什么。" };
-        var ai = _svc.Settings.Current.Ai;
-        string? raw;
-        if (string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey))
-            raw = await CallOpenAiCompatibleAsync(ai, ActionSystemPrompt, text, 384, 0.1, ct);
-        else
-            raw = await _svc.Ai.GenerateRawAsync(ActionSystemPrompt, text, 256, 0.1, ct);
+        string? raw = await CompleteAsync(ActionSystemPrompt, text, 256, 0.1, ct);
         if (string.IsNullOrWhiteSpace(raw))
             return new AiCommandPlan { Reply = "没有拿到模型的回答。请先确认本地模型已加载，或填写 API Key。" };
 
@@ -118,8 +128,14 @@ public sealed class AiCommandService
             "set_course" => text.Contains("节") || text.Contains("改") || text.Contains("课"),
             "open_seat" => text.Contains("座位"),
             "open_bigpick" => text.Contains("大屏") || text.Contains("抽签"),
-            "open_groupscore" => text.Contains("积分") || text.Contains("小组"),
+            "open_groupscore" => text.Contains("积分") && text.Contains("小组") || text.Contains("积分榜"),
             "open_endday" => text.Contains("收尾") || text.Contains("放学") || text.Contains("今日"),
+            "open_roster" => text.Contains("花名册") && !text.Contains("导入"),
+            "open_roster_import" => text.Contains("导入") && text.Contains("花名册"),
+            "change_points" => text.Contains("分") && (text.Contains("加") || text.Contains("扣") || text.Contains("减")),
+            "duty_checkin" => text.Contains("值日") && (text.Contains("打卡") || text.Contains("完成")),
+            "switch_roster" => text.Contains("切换") && text.Contains("花名册"),
+            "show_notice" => text.Contains("通知") || text.Contains("提醒"),
             "unknown" => true,
             _ => false
         };
@@ -133,6 +149,9 @@ public sealed class AiCommandService
         if (action == "unknown")
         {
             if (text.Contains("大屏") && text.Contains("抽签")) action = "open_bigpick";
+            else if (text.Contains("导入") && text.Contains("花名册")) action = "open_roster_import";
+            else if (text.Contains("花名册") && text.Contains("打开")) action = "open_roster";
+            else if (text.Contains("值日") && (text.Contains("打卡") || text.Contains("完成"))) action = "duty_checkin";
             else if (text.Contains("座位") && text.Contains("打开")) action = "open_seat";
             else if (text.Contains("积分") && text.Contains("打开")) action = "open_groupscore";
             else if (text.Contains("收尾") || text.Contains("放学")) action = "open_endday";
@@ -141,19 +160,49 @@ public sealed class AiCommandService
             else if (text.Contains("座位") && (text.Contains("轮换") || text.Contains("换"))) action = "rotate_seats";
             else
             {
-                var cm = System.Text.RegularExpressions.Regex.Match(text, @"(?:周|星期)([一二三四五六日天]).*?第\s*(\d+)\s*节.*?改成\s*([^\s，。]+)");
-                if (cm.Success)
+                var pm = System.Text.RegularExpressions.Regex.Match(text, @"给(.+?)(加|扣|减)(\d+)分");
+                if (pm.Success)
                 {
-                    action = "set_course";
-                    var dayChar = cm.Groups[1].Value;
-                    args["day"] = dayChar switch
-                    {
-                        "一" => "monday", "二" => "tuesday", "三" => "wednesday", "四" => "thursday",
-                        "五" => "friday", "六" => "saturday", _ => "sunday"
-                    };
-                    args["period"] = cm.Groups[2].Value;
-                    args["course"] = cm.Groups[3].Value;
+                    action = "change_points";
+                    args["student"] = pm.Groups[1].Value.Trim();
+                    var n = int.Parse(pm.Groups[3].Value);
+                    args["delta"] = pm.Groups[2].Value == "加" ? n.ToString() : (-n).ToString();
                 }
+                else
+                {
+                    var nm = System.Text.RegularExpressions.Regex.Match(text, @"(?:通知|提醒)[:：]\s*(.+)");
+                    if (nm.Success)
+                    {
+                        action = "show_notice";
+                        args["message"] = nm.Groups[1].Value.Trim();
+                    }
+                    else
+                    {
+                        var cm = System.Text.RegularExpressions.Regex.Match(text, @"(?:周|星期)([一二三四五六日天]).*?第\s*(\d+)\s*节.*?改成\s*([^\s，。]+)");
+                        if (cm.Success)
+                        {
+                            action = "set_course";
+                            args["day"] = cm.Groups[1].Value switch
+                            {
+                                "一" => "monday", "二" => "tuesday", "三" => "wednesday", "四" => "thursday",
+                                "五" => "friday", "六" => "saturday", _ => "sunday"
+                            };
+                            args["period"] = cm.Groups[2].Value;
+                            args["course"] = cm.Groups[3].Value;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (action == "change_points")
+        {
+            var pm = System.Text.RegularExpressions.Regex.Match(text, @"给(.+?)(加|扣|减)(\d+)分");
+            if (pm.Success)
+            {
+                args["student"] = pm.Groups[1].Value.Trim();
+                var n = int.Parse(pm.Groups[3].Value);
+                args["delta"] = pm.Groups[2].Value == "加" ? n.ToString() : (-n).ToString();
             }
         }
 
@@ -231,6 +280,12 @@ public sealed class AiCommandService
         "open_bigpick" => "打开大屏抽签",
         "open_groupscore" => "打开小组积分榜",
         "open_endday" => "打开今日收尾",
+        "open_roster" => "打开花名册管理",
+        "open_roster_import" => "打开花名册导入",
+        "change_points" => $"给 {Arg(plan, "student", "?")} {(int.TryParse(Arg(plan, "delta", "1"), out var d) && d < 0 ? "扣" : "加")} {Math.Abs(int.TryParse(Arg(plan, "delta", "1"), out var d2) ? d2 : 1)} 分",
+        "duty_checkin" => "今日值日打卡",
+        "switch_roster" => $"切换花名册到 {Arg(plan, "name", "?")}",
+        "show_notice" => $"显示气泡通知：{Arg(plan, "message", "")}",
         "rotate_seats" => $"轮换座位（column={Arg(plan, "column", "none")}, row={Arg(plan, "row", "none")}, direction={Arg(plan, "direction", "backward")}）",
         "set_seat_reminder" => $"设置换座位提醒（enabled={Arg(plan, "enabled", "false")}, mode={Arg(plan, "mode", "off")}, weekday={Arg(plan, "weekday", "monday")}, interval={Arg(plan, "interval", "2")}）",
         "start_timer" => Arg(plan, "kind", "countdown") == "stopwatch" ? "开始正计时" : $"开始 {Arg(plan, "minutes", "5")} 分钟倒计时",
@@ -288,6 +343,43 @@ public sealed class AiCommandService
             case "open_endday":
                 _svc.ShowEndOfDayWindow();
                 return "已打开今日收尾。";
+            case "open_roster":
+                _svc.ShowRosterManager();
+                return "已打开花名册管理。";
+            case "open_roster_import":
+                _svc.ShowRosterImport();
+                return "已打开花名册导入窗口。";
+            case "duty_checkin":
+                _svc.Duty.CheckIn(DateOnly.FromDateTime(DateTime.Today));
+                return "今日值日已打卡。";
+            case "switch_roster":
+            {
+                var name = Arg(plan, "name", "").Trim();
+                var roster = _svc.Rosters.Rosters.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
+                             ?? _svc.Rosters.Rosters.FirstOrDefault(r => r.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+                if (roster is null) return $"没有找到花名册“{name}”。";
+                _svc.Rosters.SetActive(roster.Id);
+                return $"已切换到花名册“{roster.Name}”。";
+            }
+            case "show_notice":
+            {
+                var msg = Arg(plan, "message", "").Trim();
+                if (msg.Length == 0) return "通知内容为空。";
+                _svc.Notices.ShowToast(new NoticeToast { Title = "ClassPilot", Message = msg, HoldMilliseconds = Math.Max(2000, _svc.Settings.Current.NoticeBubbleHoldSeconds * 1000) });
+                return "已显示气泡通知。";
+            }
+            case "change_points":
+            {
+                var roster = _svc.Rosters.Active ?? _svc.Rosters.Rosters.FirstOrDefault();
+                if (roster is null) return "还没有花名册。";
+                var who = Arg(plan, "student", "").Trim();
+                if (!int.TryParse(Arg(plan, "delta", "1"), out var delta) || delta == 0) return "积分变化量不正确。";
+                var target = roster.Students.FirstOrDefault(s => string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase) || string.Equals(s.Id, who, StringComparison.OrdinalIgnoreCase));
+                if (target is null) return $"没有在“{roster.Name}”里找到“{who}”。";
+                target.Points += delta;
+                _svc.Rosters.Update(roster);
+                return $"已给 {target.DisplayName} {(delta > 0 ? "加" : "扣")} {Math.Abs(delta)} 分，当前 {target.Points} 分。";
+            }
             case "rotate_seats":
             {
                 var cfg = _svc.Settings.Current.SeatChart.Clone();

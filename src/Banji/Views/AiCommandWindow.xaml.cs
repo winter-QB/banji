@@ -15,14 +15,21 @@ public partial class AiCommandWindow : Window
     public AiCommandWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) =>
-        {
-            var ai = AppServices.Current.Settings.Current.Ai;
-            var provider = string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey)
-                ? $"当前提供方：DeepSeek API（{ai.ApiModel}）"
-                : $"当前提供方：本地 Qwen（{(AppServices.Current.Ai.LoadedModelName ?? "未加载")}）";
-            ProviderText.Text = provider;
-        };
+        Loaded += (_, _) => RefreshProviderText();
+    }
+
+    private void OnProviderSettingsClick(object sender, RoutedEventArgs e)
+    {
+        new AiProviderWindow { Owner = this }.ShowDialog();
+        RefreshProviderText();
+    }
+
+    private void RefreshProviderText()
+    {
+        var ai = AppServices.Current.Settings.Current.Ai;
+        ProviderText.Text = string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey)
+            ? $"当前提供方：DeepSeek API（{ai.ApiModel}）"
+            : $"当前提供方：本地 Qwen（{(AppServices.Current.Ai.LoadedModelName ?? "未加载")}）";
     }
 
     private void OnExampleRotateClick(object sender, RoutedEventArgs e)

@@ -349,6 +349,10 @@ public partial class App : Application
                         ("timer", "开始一个10分钟倒计时"),
                         ("reminder", "把换座位提醒改成单周周一"),
                         ("course", "把周四第3节改成自习"),
+                        ("points", "给张雨桐加2分"),
+                        ("duty", "今日值日打卡"),
+                        ("notice", "通知：请交数学作业"),
+                        ("roster", "打开花名册"),
                         ("unknown", "我今天有点累")
                     };
                     Log.Info($"AI-BENCH|MODEL={svc.Ai.LoadedModelName ?? "NONE"}|START");
