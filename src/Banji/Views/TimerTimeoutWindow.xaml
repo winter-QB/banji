@@ -22,7 +22,7 @@
         <!-- 上方再盖一层高斯模糊，保证模糊半径足够大 -->
         <Border x:Name="BlurVeil" Background="#000000" Opacity="0.001" />
 
-        <StackPanel x:Name="ContentRoot" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock x:Name="TitleText"
                        Text="计时器超时"
                        FontFamily="{StaticResource Font.Black}"

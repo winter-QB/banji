@@ -100,13 +100,8 @@
                 <Grid x:Name="NoteTextLayer" Background="Transparent">
                     <Grid x:Name="NoteTextHost">
                         <StackPanel x:Name="NoteTextPanel" VerticalAlignment="Center" Margin="12,8,12,8">
-                            <StackPanel x:Name="NoteLine1Row" Orientation="Horizontal">
-                                <TextBlock x:Name="NotePrefix" Text="距" Visibility="Collapsed"
-                                           FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
-                                           FontSize="13.5" Foreground="#1F2329" />
-                                <TextBlock x:Name="NoteLine1" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
-                                           FontSize="13.5" Foreground="#1F2329" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                            <TextBlock x:Name="NoteLine1" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
+                                       FontSize="13.5" Foreground="#1F2329" TextTrimming="CharacterEllipsis" />
                             <TextBlock x:Name="NoteLine2" FontFamily="{StaticResource Font.Light}" FontSize="10.5"
                                        Foreground="#1F2329" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                         </StackPanel>

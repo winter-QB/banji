@@ -6,7 +6,6 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Banji.Controls.Animation;
 using Banji.Core.Infrastructure;
 
 namespace Banji.Views;
@@ -22,7 +21,6 @@ public partial class RemoteDecreeWindow : Window
     public RemoteDecreeWindow(string message, int seconds)
     {
         InitializeComponent();
-        Opacity = 0;
         MessageText.Text = message;
         _remaining = Math.Clamp(seconds, 1, 300);
         HintText.Text = $"{_remaining} 秒后自动关闭";
@@ -61,7 +59,6 @@ public partial class RemoteDecreeWindow : Window
         Width = Math.Max(1, SystemParameters.PrimaryScreenWidth);
         Height = Math.Max(1, SystemParameters.PrimaryScreenHeight);
         CaptureBlurredBackdrop();
-        FullscreenReveal.Play(this, ContentRoot, BackdropImage, DimLayer);
         PlayDecreeAlert();
         try
         {

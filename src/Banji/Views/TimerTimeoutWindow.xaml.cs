@@ -6,7 +6,6 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Banji.Controls.Animation;
 using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 
@@ -29,7 +28,6 @@ public partial class TimerTimeoutWindow : Window
     public TimerTimeoutWindow()
     {
         InitializeComponent();
-        Opacity = 0;
         ApplyStyleFromSettings();
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -70,7 +68,6 @@ public partial class TimerTimeoutWindow : Window
     {
         PositionOnPrimaryScreen();
         CaptureBlurredBackdrop();
-        FullscreenReveal.Play(this, ContentRoot, BackdropImage, DimLayer);
 
         var hwnd = new WindowInteropHelper(this).Handle;
         try

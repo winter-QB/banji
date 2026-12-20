@@ -14,8 +14,8 @@
         UseLayoutRounding="True">
     <Grid>
         <Image x:Name="BackdropImage" Stretch="UniformToFill" />
-        <Border x:Name="DimLayer" Background="#000000" Opacity="0.62" />
-        <StackPanel x:Name="ContentRoot" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="1100">
+        <Border Background="#000000" Opacity="0.62" />
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="1100">
             <TextBlock Text="传 旨" FontFamily="{StaticResource Font.Bold}" FontSize="34"
                        Foreground="#FFE08A" HorizontalAlignment="Center" Margin="0,0,0,18" />
             <Border Background="#F5FFFFFF" CornerRadius="18" Padding="46,34">
