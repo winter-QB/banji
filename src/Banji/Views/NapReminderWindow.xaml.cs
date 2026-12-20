@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Banji.Controls.Animation;
 using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 
@@ -28,6 +29,7 @@ public partial class NapReminderWindow : Window
     public NapReminderWindow()
     {
         InitializeComponent();
+        Opacity = 0;
         Loaded += OnLoaded;
         Closed += OnClosed;
         KeyDown += OnKeyDown;
@@ -37,6 +39,7 @@ public partial class NapReminderWindow : Window
     {
         PositionOnPrimaryScreen();
         CaptureBlurredBackdrop();
+        FullscreenReveal.Play(this, ContentRoot, BackdropImage, DimLayer);
 
         var hwnd = new WindowInteropHelper(this).Handle;
         try

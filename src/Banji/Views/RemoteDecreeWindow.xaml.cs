@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Banji.Controls.Animation;
 using Banji.Core.Infrastructure;
 
 namespace Banji.Views;
@@ -14,11 +15,14 @@ namespace Banji.Views;
 public partial class RemoteDecreeWindow : Window
 {
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _volumeRestoreTimer;
+    private SystemVolume.VolumeSnapshot? _volumeSnapshot;
     private int _remaining;
 
     public RemoteDecreeWindow(string message, int seconds)
     {
         InitializeComponent();
+        Opacity = 0;
         MessageText.Text = message;
         _remaining = Math.Clamp(seconds, 1, 300);
         HintText.Text = $"{_remaining} 秒后自动关闭";
@@ -29,8 +33,16 @@ public partial class RemoteDecreeWindow : Window
             if (_remaining <= 0) { Close(); return; }
             HintText.Text = $"{_remaining} 秒后自动关闭";
         };
+        _volumeRestoreTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(4300) };
+        _volumeRestoreTimer.Tick += (_, _) => RestoreDecreeVolume();
         Loaded += OnLoaded;
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            _volumeRestoreTimer.Stop();
+            try { PlaySound(null, IntPtr.Zero, SND_PURGE); } catch { }
+            RestoreDecreeVolume();
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key is Key.Escape or Key.Enter or Key.Space)
@@ -49,6 +61,8 @@ public partial class RemoteDecreeWindow : Window
         Width = Math.Max(1, SystemParameters.PrimaryScreenWidth);
         Height = Math.Max(1, SystemParameters.PrimaryScreenHeight);
         CaptureBlurredBackdrop();
+        FullscreenReveal.Play(this, ContentRoot, BackdropImage, DimLayer);
+        PlayDecreeAlert();
         try
         {
             var hwnd = new WindowInteropHelper(this).Handle;
@@ -64,6 +78,36 @@ public partial class RemoteDecreeWindow : Window
             Log.Warn($"传旨窗口置顶失败：{ex.Message}");
         }
         _timer.Start();
+    }
+
+    private void PlayDecreeAlert()
+    {
+        var wav = Path.Combine(AppContext.BaseDirectory, "Assets", "Audio", "decree-alert.wav");
+        if (!File.Exists(wav))
+        {
+            Log.Warn($"传旨提示音缺失：{wav}");
+            return;
+        }
+        // 必须在管理员权限下；失败只记录日志，不影响传旨窗口显示。
+        _volumeSnapshot = SystemVolume.RaiseToMaximum();
+        try
+        {
+            PlaySound(wav, IntPtr.Zero, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            Log.Info($"传旨提示音已播放（约 4 秒，系统音量已设为 100%；原音量 {_volumeSnapshot?.Level:P0}，静音={_volumeSnapshot?.Mute}）");
+            _volumeRestoreTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"传旨提示音播放失败：{ex.Message}");
+        }
+    }
+
+    private void RestoreDecreeVolume()
+    {
+        _volumeRestoreTimer.Stop();
+        var snapshot = _volumeSnapshot;
+        _volumeSnapshot = null;
+        if (snapshot is not null) SystemVolume.Restore(snapshot);
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
@@ -130,4 +174,10 @@ public partial class RemoteDecreeWindow : Window
         IntPtr srcDc, int srcX, int srcY, uint rop);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hDc);
+    private const uint SND_FILENAME = 0x00020000;
+    private const uint SND_ASYNC = 0x0001;
+    private const uint SND_NODEFAULT = 0x0002;
+    private const uint SND_PURGE = 0x0040;
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool PlaySound(string? sound, IntPtr hmod, uint flags);
 }

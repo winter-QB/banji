@@ -19,7 +19,7 @@
         <Border x:Name="DimLayer" Background="#000000" Opacity="0.52" />
         <Border x:Name="BlurVeil" Background="#000000" Opacity="0.001" />
 
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel x:Name="ContentRoot" HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock Text="12:50"
                        FontFamily="{StaticResource Font.Black}"
                        FontSize="120"

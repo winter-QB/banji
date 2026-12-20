@@ -1,10 +1,11 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Banji.Controls.Animation;
 using Banji.Controls.Pet;
 using Banji.Core.Abstractions;
 using Banji.Core.Boot;
@@ -53,6 +54,9 @@ public partial class PetWindow : Window
     private double _petRightInWindow;
     private double _petBottomInWindow;
     private bool _applyingLayout;
+    private WindowRectAnimator? _rectAnimator;
+    private bool _petMotionRunning;
+    private bool _deferContentHide;
     private bool _petCollapsedToEdge;
     private double _collapsedCenterY;
     private bool _lastHidePet;
@@ -272,6 +276,7 @@ public partial class PetWindow : Window
         try
         {
             if (_petCollapsedToEdge) return;
+            var oldRect = CurrentWindowRect();
             var body = GetPetBodyRect();
             if (body.Height > 1) _collapsedCenterY = body.Top + body.Height * 0.5;
             _petCollapsedToEdge = true;
@@ -280,6 +285,7 @@ public partial class PetWindow : Window
             try { if (_bubble.IsShowing) _bubble.Hide(); } catch { /* ignore */ }
             ApplyLayout();
             AnimateEdgeArcIn();
+            AnimateWindowRect(oldRect, 430, 18, easeOutBack: false);
             Log.Info("宠物已收进屏幕侧边（弧线态）");
         }
         catch (Exception ex)
@@ -298,11 +304,13 @@ public partial class PetWindow : Window
                 _idle.TouchPet(DateTime.Now);
                 return;
             }
+            var oldRect = CurrentWindowRect();
             _petCollapsedToEdge = false;
             _idle.MarkPetExpanded(DateTime.Now);
             if (Settings.HidePet) SettingsService.Update(s => s.HidePet = false);
             ApplyLayout();
             AnimatePetIn();
+            AnimateWindowRect(oldRect, 480, 20, easeOutBack: true);
             Log.Info("宠物已从屏幕侧边展开");
         }
         catch (Exception ex)
@@ -480,8 +488,16 @@ public partial class PetWindow : Window
     {
         try
         {
-            EdgeArcHost.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(220))
-            { From = 0, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            EdgeArcHost.Opacity = 0;
+            EdgeArcHost.RenderTransformOrigin = new Point(0.5, 0.5);
+            var scale = new ScaleTransform(0.72, 0.72);
+            EdgeArcHost.RenderTransform = scale;
+            EdgeArcHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.72, 1, TimeSpan.FromMilliseconds(430))
+            { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.05 } });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.72, 1, TimeSpan.FromMilliseconds(430))
+            { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.05 } });
         }
         catch { /* ignore */ }
     }
@@ -490,8 +506,13 @@ public partial class PetWindow : Window
     {
         try
         {
-            PetHost.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200))
-            { From = 0, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            PetHost.Opacity = 0;
+            PetHost.RenderTransform = new TranslateTransform(0, 16);
+            PetHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(280))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            ((TranslateTransform)PetHost.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(16, 0, TimeSpan.FromMilliseconds(480))
+                { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.1 } });
         }
         catch { /* ignore */ }
     }
@@ -542,9 +563,27 @@ public partial class PetWindow : Window
             var hidePet = focus && settings.AutoHidePetDuringClass;
             if (focus == _focusWindowActive && hidePet == _focusHidesPet) return;
 
+            var oldRect = CurrentWindowRect();
             _focusWindowActive = focus;
             _focusHidesPet = hidePet;
-            ApplyLayout();
+            if (hidePet)
+            {
+                // 先让窗口带着宠物内容沿弧线收向屏幕右下角，结束后再彻底缩成 1×1 隐藏。
+                _deferContentHide = true;
+                ApplyLayout();
+                AnimateWindowRect(oldRect, 560, 28, easeOutBack: false, completed: () =>
+                {
+                    _deferContentHide = false;
+                    ApplyLayout();
+                });
+            }
+            else
+            {
+                _deferContentHide = false;
+                ApplyLayout();
+                AnimateWindowRect(oldRect, 540, 24, easeOutBack: true);
+                AnimatePetIn();
+            }
             if (hidePet && _functionsExpanded) CollapseFunctions();
             Log.Info(focus
                 ? $"进入上课专注窗口（隐藏宠物={hidePet}）"
@@ -581,8 +620,8 @@ public partial class PetWindow : Window
             var petBoxW = petClusterDesignW * petScale;
             var petBoxH = 134 * petScale;
 
-            PetHost.Visibility = petHidden ? Visibility.Collapsed : Visibility.Visible;
-            EdgeArcHost.Visibility = handleOnly ? Visibility.Visible : Visibility.Collapsed;
+            PetHost.Visibility = petHidden && !_deferContentHide ? Visibility.Collapsed : Visibility.Visible;
+            EdgeArcHost.Visibility = (handleOnly || (_deferContentHide && _focusHidesPet)) ? Visibility.Visible : Visibility.Collapsed;
             FunctionHost.Visibility = (!petHidden && _functionsExpanded) ? Visibility.Visible : Visibility.Collapsed;
 
             double windowW;
@@ -664,6 +703,37 @@ public partial class PetWindow : Window
         }
         _bubble.RepositionAndRefresh();
         _noticeBubble.RepositionToPet();
+    }
+
+    private Rect CurrentWindowRect()
+        => new(Left, Top, ActualWidth > 1 ? ActualWidth : Width, ActualHeight > 1 ? ActualHeight : Height);
+
+    private void AnimateWindowRect(Rect from, double durationMs, double arc, bool easeOutBack, Action? completed = null)
+    {
+        try
+        {
+            var to = CurrentWindowRect();
+            if (Math.Abs(to.Left - from.Left) < 0.6 && Math.Abs(to.Top - from.Top) < 0.6 &&
+                Math.Abs(to.Width - from.Width) < 0.6 && Math.Abs(to.Height - from.Height) < 0.6)
+            {
+                completed?.Invoke();
+                return;
+            }
+            _petMotionRunning = true;
+            _rectAnimator ??= new WindowRectAnimator(this);
+            _rectAnimator.Start(from, to, durationMs, arc, easeOutBack, () =>
+            {
+                _petMotionRunning = false;
+                completed?.Invoke();
+            });
+        }
+        catch (Exception ex)
+        {
+            _petMotionRunning = false;
+            _deferContentHide = false;
+            Log.Warn("宠物窗口动画失败：" + ex.Message);
+            completed?.Invoke();
+        }
     }
 
     private void MigrateLegacyUiScale()
@@ -1198,6 +1268,5 @@ public partial class PetWindow : Window
         catch { return fallback; }
     }
 }
-
 
 

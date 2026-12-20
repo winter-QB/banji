@@ -271,6 +271,13 @@ public partial class App : Application
                 svc.NapReminder?.TriggerNow();
                 Log.Info("QA：已触发午间 12:50 全屏强提醒");
                 break;
+            case "decree-demo":
+                new Banji.Views.RemoteDecreeWindow("请各位同学把数学作业交到讲台。\n\n—— 班主任\n致：全班", 12).Show();
+                Log.Info("QA：已触发全屏传旨演示");
+                break;
+            case "volume-max":
+                Log.Info($"QA：系统音量设为 100% 结果 = {Banji.Core.Infrastructure.SystemVolume.SetToMaximum()}");
+                break;
             case "tray":
                 Log.Info($"QA：托盘图标 = {(svc.TrayIcon is null ? "未创建" : "已创建")}，宠物窗口 = {(svc.PetWindow is null ? "无" : $"{svc.PetWindow.Left:0},{svc.PetWindow.Top:0}")}");
                 break;

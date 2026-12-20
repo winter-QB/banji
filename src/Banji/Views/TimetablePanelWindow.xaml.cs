@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using Banji.Controls.Animation;
 using Banji.Controls.Pet;
 using Banji.Core.Abstractions;
 using Banji.Core.Boot;
@@ -85,10 +86,16 @@ public partial class TimetablePanelWindow : Window
     private string _noteSignature = "";
     private Rect? _autoPlacePetRect;
     private bool _forceHaloForQa;
+    private WindowRectAnimator? _rectAnimator;
+    private bool _motionRunning;
+    private string _notePrefix = "";
+    private string _noteBody = "";
+    private bool _notePrefixAnimating;
 
     public TimetablePanelWindow()
     {
         InitializeComponent();
+        _rectAnimator = new WindowRectAnimator(this);
 
         _fontThin = (FontFamily)FindResource("Font.Thin");
         _fontLight = (FontFamily)FindResource("Font.Light");
@@ -130,10 +137,16 @@ public partial class TimetablePanelWindow : Window
     public void SetFolded(bool folded)
     {
         if (_folded == folded) return;
+        var oldRect = CurrentWindowRect();
         _folded = folded;
         TouchActivity();
         ApplyPanelMode();
         RefreshFoldedCard(force: true);
+        if (!_focusActive)
+        {
+            AnimateWindowRect(oldRect, 420, 16);
+            FadeInCardContent();
+        }
         Log.Info(folded ? "课表已折叠（独立窗口）" : "课表已展开（独立窗口）");
     }
 
@@ -356,10 +369,26 @@ public partial class TimetablePanelWindow : Window
         var settings = Settings;
         var focus = settings.AutoSimplifyTimetableDuringClass && ClassFocusMode.IsInClassFocus(_snapshot);
         if (focus == _focusActive) return;
+        var oldRect = CurrentWindowRect();
         _focusActive = focus;
+        if (focus)
+        {
+            // 普通课表是“距下课”，专注便签是“下课”：进入专注时先保留“距”，
+            // 等便签到角落就位后再让它收起，剩下的文字滑到左侧。
+            _notePrefix = "距";
+            NotePrefix.Visibility = Visibility.Visible;
+            NotePrefix.Opacity = 1;
+            NoteLine1.RenderTransform = null;
+            _noteSignature = "";
+        }
         ApplyPanelHalo();
         ApplyPanelMode();
         RefreshAll(force: true);
+        AnimateWindowRect(oldRect, 520, 24);
+        if (focus)
+        {
+            AnimateAccentStrip(fromPetHandle: true);
+        }
         Log.Info(focus ? "课表进入专注便签态" : "课表退出专注便签态，恢复原位置/白底");
     }
 
@@ -716,7 +745,7 @@ public partial class TimetablePanelWindow : Window
     /// <summary>普通卡片内容尺寸变化时重算窗口大小（避免裁切/留白）。</summary>
     private void UpdateCardSizeIfNeeded()
     {
-        if (!_initialized || _focusActive || !IsVisible) return;
+        if (!_initialized || _focusActive || !IsVisible || _motionRunning) return;
         try
         {
             if (!Settings.ShowTimetablePanel) return;
@@ -936,16 +965,168 @@ public partial class TimetablePanelWindow : Window
             }
 
             var signature = line1 + "|" + line2;
-            if (signature == _noteSignature && NoteLine1.Text == line1) return;
+            if (signature == _noteSignature && NoteLine1.Text == StripNotePrefix(line1)) return;
             _noteSignature = signature;
-            NoteLine1.Text = line1;
-            NoteLine2.Text = line2;
+            SetNoteLine1Text(line1);
+            if (NoteLine2.Text != line2)
+            {
+                NoteLine2.Text = line2;
+                AnimateTextFade(NoteLine2, 220);
+            }
             NoteLine2.Visibility = string.IsNullOrEmpty(line2) ? Visibility.Collapsed : Visibility.Visible;
         }
         catch (Exception ex)
         {
             Log.Warn($"刷新专注便签文字失败：{ex.Message}");
         }
+    }
+
+    // =========================================================================
+    // v1.10.1：丝滑 morph 动画（窗口弧线 + 内容淡入 + 便签“距”字收起）
+    // =========================================================================
+
+    private Rect CurrentWindowRect()
+        => new(Left, Top, ActualWidth > 1 ? ActualWidth : Width, ActualHeight > 1 ? ActualHeight : Height);
+
+    private void AnimateWindowRect(Rect from, double durationMs, double arc)
+    {
+        try
+        {
+            var to = CurrentWindowRect();
+            if (Math.Abs(to.Left - from.Left) < 0.6 && Math.Abs(to.Top - from.Top) < 0.6 &&
+                Math.Abs(to.Width - from.Width) < 0.6 && Math.Abs(to.Height - from.Height) < 0.6) return;
+            _motionRunning = true;
+            _rectAnimator ??= new WindowRectAnimator(this);
+            _rectAnimator.Start(from, to, durationMs, arc, false, () => _motionRunning = false);
+        }
+        catch (Exception ex)
+        {
+            _motionRunning = false;
+            Log.Warn("课表窗口动画失败：" + ex.Message);
+        }
+    }
+
+    private void FadeInCardContent()
+    {
+        try
+        {
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))
+            {
+                EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut }
+            };
+            CardMarginHost.BeginAnimation(OpacityProperty, fade);
+            var tr = new TranslateTransform(0, 10);
+            CardMarginHost.RenderTransform = tr;
+            tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(360))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+        }
+        catch { /* animation is best-effort */ }
+    }
+
+    private void AnimateAccentStrip(bool fromPetHandle)
+    {
+        try
+        {
+            NoteAccentStrip.RenderTransformOrigin = new Point(0.5, 0.5);
+            var scale = new ScaleTransform(1, 1);
+            NoteAccentStrip.RenderTransform = scale;
+            var start = fromPetHandle ? 0.08 : 1.0;
+            var duration = TimeSpan.FromMilliseconds(fromPetHandle ? 560 : 260);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            if (fromPetHandle)
+            {
+                scale.ScaleX = start;
+                scale.ScaleY = start;
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(start, 1, duration) { EasingFunction = ease });
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, 1, duration) { EasingFunction = ease });
+            }
+        }
+        catch { /* best-effort */ }
+    }
+
+    private static string StripNotePrefix(string text) => text.StartsWith("距", StringComparison.Ordinal) ? text[1..] : text;
+
+    private void SetNoteLine1Text(string text)
+    {
+        var prefix = text.StartsWith("距", StringComparison.Ordinal) ? "距" : "";
+        var body = prefix.Length > 0 ? text[1..] : text;
+        var oldPrefix = _notePrefix;
+        _notePrefix = prefix;
+        _noteBody = body;
+        if (oldPrefix == prefix)
+        {
+            if (NoteLine1.Text != body)
+            {
+                // 倒计时每秒更新只换数字，不能重新淡入，否则“下课 mm:ss”会每秒闪一下。
+                NoteLine1.Text = body;
+            }
+            return;
+        }
+        AnimateNotePrefix(show: prefix.Length > 0);
+    }
+
+    private void AnimateNotePrefix(bool show)
+    {
+        if (_notePrefixAnimating) { _notePrefixAnimating = false; NotePrefix.BeginAnimation(OpacityProperty, null); }
+        var tr = NoteLine1.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        NoteLine1.RenderTransform = tr;
+        if (show)
+        {
+            NotePrefix.Visibility = Visibility.Visible;
+            NotePrefix.Opacity = 0;
+            NoteLine1.Text = _noteBody;
+            NoteLine1.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            NotePrefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var w = Math.Max(0, NotePrefix.DesiredSize.Width);
+            NotePrefix.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            tr.X = -w;
+            var move = new DoubleAnimation(-w, 0, TimeSpan.FromMilliseconds(420))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            move.Completed += (_, _) => { _notePrefixAnimating = false; tr.X = 0; };
+            _notePrefixAnimating = true;
+            tr.BeginAnimation(TranslateTransform.XProperty, move);
+        }
+        else
+        {
+            NoteLine1.Text = _noteBody;
+            NotePrefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var w = Math.Max(0, NotePrefix.ActualWidth > 0 ? NotePrefix.ActualWidth : NotePrefix.DesiredSize.Width);
+            var move = new DoubleAnimation(0, -w, TimeSpan.FromMilliseconds(420))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            NotePrefix.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            move.Completed += (_, _) =>
+            {
+                _notePrefixAnimating = false;
+                NotePrefix.Visibility = Visibility.Collapsed;
+                tr.X = 0;
+            };
+            _notePrefixAnimating = true;
+            tr.BeginAnimation(TranslateTransform.XProperty, move);
+        }
+    }
+
+    private static void AnimateTextFade(UIElement element, int durationMs)
+    {
+        try
+        {
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(durationMs))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+        }
+        catch { }
     }
 
     // =========================================================================
@@ -1528,10 +1709,6 @@ public partial class TimetablePanelWindow : Window
         catch { return fallback; }
     }
 }
-
-
-
-
 
 
 
