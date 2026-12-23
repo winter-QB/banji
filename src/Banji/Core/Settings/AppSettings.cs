@@ -7,7 +7,13 @@ namespace Banji.Core.Settings;
 /// <summary>应用全部可自定义项。所有默认值来自开发文档，均可在设置里改。</summary>
 public sealed class AppSettings
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 3;
+    /// <summary>首次安装配置向导是否已完成/不再提醒。</summary>
+    public bool SetupWizardCompleted { get; set; } = false;
+    /// <summary>用户明确选择以后不再提醒首次配置向导。</summary>
+    public bool SetupWizardNeverRemind { get; set; } = false;
+    /// <summary>下次启动继续配置时的分步索引（0 基）。</summary>
+    public int SetupWizardResumeStep { get; set; } = 0;
 
     // ---------------- 抽签 ----------------
     public string ActiveRosterId { get; set; } = "";
@@ -195,6 +201,7 @@ public sealed class AppSettings
         StingVolume = Math.Clamp(StingVolume, 0.0, 1.0);
         PetRightMargin = Math.Clamp(PetRightMargin, 0, 4000);
         PetBottomMargin = Math.Clamp(PetBottomMargin, 0, 4000);
+        SetupWizardResumeStep = Math.Clamp(SetupWizardResumeStep, 0, 100);
 
         Buttons.Normalize();
         Bubble.Normalize();

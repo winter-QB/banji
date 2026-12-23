@@ -14,7 +14,7 @@ namespace Banji.Views;
 public partial class RemoteDecreeWindow : Window
 {
     private readonly DispatcherTimer _timer;
-    private readonly DispatcherTimer _volumeRestoreTimer;
+    private readonly DispatcherTimer _ttsStartTimer;
     private SystemVolume.VolumeSnapshot? _volumeSnapshot;
     private int _remaining;
 
@@ -31,14 +31,15 @@ public partial class RemoteDecreeWindow : Window
             if (_remaining <= 0) { Close(); return; }
             HintText.Text = $"{_remaining} 秒后自动关闭";
         };
-        _volumeRestoreTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(4300) };
-        _volumeRestoreTimer.Tick += (_, _) => RestoreDecreeVolume();
+        _ttsStartTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(4200) };
+        _ttsStartTimer.Tick += (_, _) => StartDecreeSpeech();
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
             _timer.Stop();
-            _volumeRestoreTimer.Stop();
+            _ttsStartTimer.Stop();
             try { PlaySound(null, IntPtr.Zero, SND_PURGE); } catch { }
+            SystemSpeech.Stop();
             RestoreDecreeVolume();
         };
         KeyDown += (_, e) =>
@@ -91,17 +92,30 @@ public partial class RemoteDecreeWindow : Window
         {
             PlaySound(wav, IntPtr.Zero, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
             Log.Info($"传旨提示音已播放（约 4 秒，系统音量已设为 100%；原音量 {_volumeSnapshot?.Level:P0}，静音={_volumeSnapshot?.Mute}）");
-            _volumeRestoreTimer.Start();
         }
         catch (Exception ex)
         {
             Log.Warn($"传旨提示音播放失败：{ex.Message}");
         }
+        finally
+        {
+            _ttsStartTimer.Start();
+        }
+    }
+
+    private void StartDecreeSpeech()
+    {
+        _ttsStartTimer.Stop();
+        Log.Info("传旨提示音结束，开始语音朗读");
+        SystemSpeech.SpeakAsync(MessageText.Text, () =>
+        {
+            try { Dispatcher.BeginInvoke(new Action(RestoreDecreeVolume)); } catch { }
+        });
     }
 
     private void RestoreDecreeVolume()
     {
-        _volumeRestoreTimer.Stop();
+        _ttsStartTimer.Stop();
         var snapshot = _volumeSnapshot;
         _volumeSnapshot = null;
         if (snapshot is not null) SystemVolume.Restore(snapshot);

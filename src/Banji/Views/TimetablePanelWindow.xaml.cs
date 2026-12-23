@@ -85,6 +85,22 @@ public partial class TimetablePanelWindow : Window
     private string _noteSignature = "";
     private Rect? _autoPlacePetRect;
     private bool _forceHaloForQa;
+    // v1.11.0：点击时间彩蛋（2 秒加速归零 + 静止 7 秒 + 2 秒恢复真实时间）
+    private const double EggAccelSeconds = 2.0;
+    private const double EggHoldSeconds = 7.0;
+    private const double EggRestoreSeconds = 2.0;
+    private bool _eggActive;
+    private DateTime _eggStart;
+    private DispatcherTimer? _eggTimer;
+    private bool _eggHasPrimary;
+    private string _eggPrimaryLabel = "";
+    private int _eggPrimaryBase;
+    private bool _eggHasSchool;
+    private int _eggSchoolBase;
+    private string _eggSchoolSuffix = "";
+    private bool _eggHasDday;
+    private string _eggDdayName = "";
+    private int _eggDdayBase;
 
     public TimetablePanelWindow()
     {
@@ -141,6 +157,7 @@ public partial class TimetablePanelWindow : Window
 
     /// <summary>当前是否处于上课专注便签态。</summary>
     public bool IsFocusNoteActive => _focusActive;
+    public void TriggerCountdownEggForQa() => StartCountdownEgg();
 
     /// <summary>PetWindow 关闭时调用。</summary>
     public void CloseCleanup()
@@ -328,6 +345,7 @@ public partial class TimetablePanelWindow : Window
             _snapshot = _previewTime is not null ? GetLiveSnapshot() : (snapshot ?? ScheduleSnapshot.Empty(DateTime.Now));
             EvaluateFocusState();
             RefreshAll(force: false);
+            if (_eggActive) RefreshEggInfo();
             UpdateCardSizeIfNeeded();
             ApplyNoteText();
             EvaluateIdleFold();
@@ -535,7 +553,7 @@ public partial class TimetablePanelWindow : Window
                 {
                     var point = e.GetPosition(InfoBody);
                     if (point.X >= 0 && point.Y >= 0 && point.X <= InfoBody.ActualWidth && point.Y <= InfoBody.ActualHeight)
-                        ToggleInfoDim();
+                        StartCountdownEgg();
                 }
             }
             catch { /* 仅交互增强，失败不影响拖动 */ }
@@ -1103,6 +1121,196 @@ public partial class TimetablePanelWindow : Window
         return null;
     }
 
+    // =========================================================================
+    // v1.11.0：点击倒计时彩蛋
+    // =========================================================================
+
+    private void StartCountdownEgg()
+    {
+        if (_eggActive) return;
+        try
+        {
+            var snapshot = _snapshot;
+            var overrun = ResolveOverrunElapsed();
+            var primary = PetUiFormatter.Primary(snapshot, overrun);
+            var school = PetUiFormatter.School(snapshot);
+            var dday = Settings.ShowCountdownOnPet
+                ? PetUiFormatter.NextCountdown(Settings.CountdownEvents, DateOnly.FromDateTime(_previewTime ?? DateTime.Now))
+                : null;
+            _eggHasPrimary = primary.Label.StartsWith("距", StringComparison.Ordinal) && TryParseEggSeconds(primary.Value, out _eggPrimaryBase);
+            if (_eggHasPrimary) _eggPrimaryLabel = primary.Label;
+            _eggHasSchool = school.Label.StartsWith("距", StringComparison.Ordinal) && TryParseEggSeconds(school.Value, out _eggSchoolBase);
+            if (_eggHasSchool) _eggSchoolSuffix = school.Suffix;
+            _eggHasDday = dday is { } ddayValue && !ddayValue.IsToday && ddayValue.DaysLeft > 0;
+            if (_eggHasDday && dday is { } ddayInfo)
+            {
+                _eggDdayName = ddayInfo.Name;
+                _eggDdayBase = ddayInfo.DaysLeft;
+            }
+            if (!_eggHasPrimary && !_eggHasSchool && !_eggHasDday) return;
+            RestoreInfoOpacity();
+            _eggActive = true;
+            _eggStart = DateTime.Now;
+            _eggTimer ??= new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
+            _eggTimer.Tick -= OnEggTick;
+            _eggTimer.Tick += OnEggTick;
+            _eggTimer.Start();
+            RefreshEggInfo();
+            Log.Info("时间彩蛋已触发：2 秒加速归零 + 静止 7 秒 + 2 秒恢复真实时间");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("触发时间彩蛋失败：" + ex.Message);
+        }
+    }
+
+    private void OnEggTick(object? sender, EventArgs e) => RefreshEggInfo();
+
+    private static bool TryParseEggSeconds(string? text, out int seconds)
+    {
+        seconds = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var parts = text.Trim().Split(':');
+        if (parts.Length is < 2 or > 3) return false;
+        var total = 0;
+        foreach (var p in parts)
+        {
+            if (!int.TryParse(p, out var n) || n < 0) return false;
+            total = total * 60 + n;
+        }
+        seconds = total;
+        return true;
+    }
+
+    private static string FormatEggTime(int seconds, bool withHours)
+    {
+        seconds = Math.Max(0, seconds);
+        var ts = TimeSpan.FromSeconds(seconds);
+        return withHours ? $"{(int)ts.TotalHours}:{ts.Minutes:00}:{ts.Seconds:00}" : $"{ts.Minutes:00}:{ts.Seconds:00}";
+    }
+
+    private static double EggSmooth(double p)
+    {
+        p = Math.Clamp(p, 0, 1);
+        return 1 - Math.Pow(1 - p, 2.2);
+    }
+
+    private void RefreshEggInfo()
+    {
+        if (!_eggActive) return;
+        var elapsed = (DateTime.Now - _eggStart).TotalSeconds;
+        var snapshot = _snapshot;
+        var overrun = ResolveOverrunElapsed();
+        var primary = PetUiFormatter.Primary(snapshot, overrun);
+        var school = PetUiFormatter.School(snapshot);
+        var course = PetUiFormatter.Course(snapshot);
+        var total = EggAccelSeconds + EggHoldSeconds + EggRestoreSeconds;
+
+        if (elapsed >= total)
+        {
+            _eggActive = false;
+            _eggTimer?.Stop();
+            RefreshInfo(_snapshot, ResolveOverrunElapsed());
+            UpdateCardSizeIfNeeded();
+            return;
+        }
+
+        int primarySec = 0, schoolSec = 0, ddayDays = 0;
+        if (elapsed < EggAccelSeconds)
+        {
+            var p = elapsed / EggAccelSeconds;
+            var factor = Math.Pow(1 - Math.Clamp(p, 0, 1), 2.2);
+            primarySec = (int)Math.Round(_eggPrimaryBase * factor);
+            schoolSec = (int)Math.Round(_eggSchoolBase * factor);
+            ddayDays = (int)Math.Round(_eggDdayBase * factor);
+        }
+        else if (elapsed < EggAccelSeconds + EggHoldSeconds)
+        {
+            primarySec = schoolSec = ddayDays = 0;
+        }
+        else
+        {
+            var p = (elapsed - EggAccelSeconds - EggHoldSeconds) / EggRestoreSeconds;
+            var factor = EggSmooth(p);
+            TryParseEggSeconds(primary.Value, out var realP);
+            TryParseEggSeconds(school.Value, out var realS);
+            var realD = Settings.ShowCountdownOnPet
+                ? PetUiFormatter.NextCountdown(Settings.CountdownEvents, DateOnly.FromDateTime(_previewTime ?? DateTime.Now))?.DaysLeft ?? _eggDdayBase
+                : _eggDdayBase;
+            primarySec = (int)Math.Round(realP * factor);
+            schoolSec = (int)Math.Round(realS * factor);
+            ddayDays = (int)Math.Round(Math.Max(realD, 0) * factor);
+        }
+
+        var lines = new List<IReadOnlyList<HaloSegment>>();
+        var row1 = new List<HaloSegment>();
+        if (_eggHasPrimary)
+        {
+            row1.Add(new HaloSegment(_eggPrimaryLabel + " ", _fontLight, 10.5, PanelMuted));
+            row1.Add(new HaloSegment(FormatEggTime(primarySec, _eggPrimaryBase >= 3600), _fontMedium, 16.5, PanelStrong));
+        }
+        else if (!string.IsNullOrEmpty(primary.Label))
+        {
+            row1.Add(new HaloSegment(primary.Label + " ", _fontLight, 10.5, PanelMuted));
+            row1.Add(new HaloSegment(primary.Value, _fontMedium, 16.5, PanelStrong));
+        }
+        else row1.Add(new HaloSegment(string.IsNullOrEmpty(primary.Value) ? "—" : primary.Value, _fontMedium, 14.5, PanelStrong));
+        lines.Add(row1);
+
+        var row2 = new List<HaloSegment>();
+        if (_eggHasSchool)
+        {
+            row2.Add(new HaloSegment(school.Label + " ", _fontLight, 9.5, PanelMuted));
+            row2.Add(new HaloSegment(FormatEggTime(schoolSec, true), _fontMedium, 11.5, PanelNormal));
+            if (!string.IsNullOrEmpty(_eggSchoolSuffix)) row2.Add(new HaloSegment(_eggSchoolSuffix, _fontLight, 9.5, PanelMuted));
+        }
+        else if (!string.IsNullOrEmpty(school.Label))
+        {
+            row2.Add(new HaloSegment(school.Label + " ", _fontLight, 9.5, PanelMuted));
+            row2.Add(new HaloSegment(school.Value, _fontMedium, 11.5, PanelNormal));
+            if (!string.IsNullOrEmpty(school.Suffix)) row2.Add(new HaloSegment(school.Suffix, _fontLight, 9.5, PanelMuted));
+        }
+        else if (!string.IsNullOrEmpty(school.Value)) row2.Add(new HaloSegment(school.Value, _fontLight, 10.5, PanelMuted));
+        lines.Add(row2);
+
+        var row3 = new List<HaloSegment>();
+        if (!string.IsNullOrEmpty(course.Value1) || !string.IsNullOrEmpty(course.Value2))
+        {
+            if (!string.IsNullOrEmpty(course.Prefix1) && !string.IsNullOrEmpty(course.Value1))
+            {
+                row3.Add(new HaloSegment(course.Prefix1 + " ", _fontLight, 9.5, PanelMuted));
+                row3.Add(new HaloSegment(course.Value1, _fontMedium, 11.5, PanelStrong));
+            }
+            else if (!string.IsNullOrEmpty(course.Value1)) row3.Add(new HaloSegment(course.Value1, _fontLight, 10.5, PanelMuted));
+            if (!string.IsNullOrEmpty(course.Prefix2) && !string.IsNullOrEmpty(course.Value2))
+            {
+                row3.Add(new HaloSegment(" " + course.Prefix2.TrimStart() + " ", _fontLight, 9.5, PanelMuted));
+                row3.Add(new HaloSegment(course.Value2, _fontMedium, 11.5, PanelBrand));
+            }
+        }
+        else row3.Add(new HaloSegment("—", _fontLight, 10.5, PanelMuted));
+        lines.Add(row3);
+
+        if (_eggHasDday)
+        {
+            lines.Add(new[]
+            {
+                new HaloSegment($"距{_eggDdayName} ", _fontLight, 10.5, PanelNormal),
+                new HaloSegment($"{ddayDays} 天", _fontBold, 13, FrozenBrush("#FF6B6B"), FontWeights.Bold)
+            });
+        }
+        else if (Settings.ShowCountdownOnPet)
+        {
+            var d = PetUiFormatter.NextCountdown(Settings.CountdownEvents, DateOnly.FromDateTime(_previewTime ?? DateTime.Now));
+            if (d is { } dd)
+            {
+                if (dd.IsToday) lines.Add(new[] { new HaloSegment(dd.Text, _fontBold, 13, FrozenBrush(dd.Color), FontWeights.Bold) });
+                else lines.Add(new[] { new HaloSegment($"距{dd.Name} ", _fontLight, 10.5, PanelNormal), new HaloSegment($"{dd.DaysLeft} 天", _fontBold, 13, FrozenBrush(dd.Color), FontWeights.Bold) });
+            }
+        }
+        InfoBody.SetLines(lines);
+    }
+
     private void RefreshInfo(ScheduleSnapshot snapshot, TimeSpan? overrun)
     {
         var primary = PetUiFormatter.Primary(snapshot, overrun);
@@ -1528,11 +1736,6 @@ public partial class TimetablePanelWindow : Window
         catch { return fallback; }
     }
 }
-
-
-
-
-
 
 
 

@@ -199,14 +199,18 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="232" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
         <!-- 左侧分区导航 -->
-        <Border Background="White" BorderBrush="{StaticResource Brush.Divider}" BorderThickness="0,0,1,0">
+        <Border x:Name="NavPanel" Grid.Row="0" Background="White" BorderBrush="{StaticResource Brush.Divider}" BorderThickness="0,0,1,0">
             <DockPanel Margin="12,22,12,16">
                 <StackPanel DockPanel.Dock="Top" Margin="8,0,8,0">
                     <TextBlock Text="设置" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
@@ -245,9 +249,35 @@
         </Border>
 
         <!-- 右侧内容 -->
-        <ScrollViewer x:Name="ContentScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="ContentScroll" Grid.Row="0" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Padding="0">
             <StackPanel x:Name="ContentHost" Margin="36,26,36,34" />
         </ScrollViewer>
+
+        <!-- v1.11.0：首次配置向导底部进度与步进按钮（普通设置模式下隐藏） -->
+        <Border x:Name="WizardBar" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+                Background="White" BorderBrush="#E4EAF3" BorderThickness="0,1,0,0" Padding="26,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="WizardStepText" Text="第 1 / 13 项 · 已完成 8%"
+                               FontFamily="{StaticResource Font.Medium}" FontSize="13" Foreground="#1F2329" />
+                    <ProgressBar x:Name="WizardProgress" Height="8" Minimum="0" Maximum="100"
+                                 Margin="0,7,0,0" Foreground="#317FFF" Background="#E8EEF9" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
+                    <Button x:Name="WizardExitButton" Content="退出向导" Padding="14,7" Margin="0,0,8,0"
+                            Background="#F1F4FA" Foreground="#3A4250" BorderThickness="0" Click="OnWizardExitClick" />
+                    <Button x:Name="WizardPrevButton" Content="上一步" Padding="14,7" Margin="0,0,8,0"
+                            Background="#F1F4FA" Foreground="#3A4250" BorderThickness="0" Click="OnWizardPrevClick" />
+                    <Button x:Name="WizardNextButton" Content="下一步" Padding="20,7"
+                            Style="{StaticResource Button.Form}" FontWeight="SemiBold"
+                            Click="OnWizardNextClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

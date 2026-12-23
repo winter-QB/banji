@@ -19,6 +19,33 @@ namespace Banji.Views;
 /// </summary>
 public partial class SettingsWindow : Window
 {
+    private static readonly string[] WizardSections =
+    {
+        "general", "class", "pick", "duty", "buttons", "bubble", "pet",
+        "notify", "ai", "countdown", "timer", "preview", "backup"
+    };
+    private static readonly string[] WizardSectionNames =
+    {
+        "通用", "课堂与时间", "抽签", "值日与轮值", "按钮样式", "气泡样式", "宠物",
+        "提醒与隐藏", "端侧 AI / 模型", "考试与重要日期倒计时", "计时与音效", "提示预览", "备份与恢复"
+    };
+    private bool _wizardMode;
+    private int _wizardIndex;
+    private bool _allowWizardClose;
+    private int _wizardStartStep;
+
+    public bool WizardMode
+    {
+        get => _wizardMode;
+        set => _wizardMode = value;
+    }
+
+    public int WizardStartStep
+    {
+        get => _wizardStartStep;
+        set => _wizardStartStep = value;
+    }
+
     private readonly Dictionary<string, FrameworkElement> _built = new();
     private string _currentSection = "general";
     private string? _initialSection;
@@ -88,6 +115,11 @@ public partial class SettingsWindow : Window
         }
 
         _built.Clear();
+        if (_wizardMode)
+        {
+            EnterWizardMode();
+            return;
+        }
         SelectSection(_initialSection ?? _currentSection);
     }
 
@@ -222,6 +254,123 @@ public partial class SettingsWindow : Window
     {
         _built.Remove(key);
         if (_currentSection == key) ShowSection(key);
+    }
+
+    // =========================================================================
+    // v1.11.0：首次配置向导
+    // =========================================================================
+
+    private void EnterWizardMode()
+    {
+        _wizardIndex = Math.Clamp(_wizardStartStep, 0, WizardSections.Length - 1);
+        Title = "首次配置向导 - ClassPilot";
+        Topmost = true;
+        DisplaySettingsPage();
+        NavPanel.Visibility = Visibility.Collapsed;
+        RootGrid.ColumnDefinitions[0].Width = new GridLength(0);
+        WizardBar.Visibility = Visibility.Visible;
+        SelectSection(WizardSections[_wizardIndex]);
+        UpdateWizardChrome();
+    }
+
+    private void DisplaySettingsPage()
+    {
+        ContentHost.Margin = new Thickness(44, 26, 44, 34);
+    }
+
+    private void UpdateWizardChrome()
+    {
+        _wizardIndex = Math.Clamp(_wizardIndex, 0, WizardSections.Length - 1);
+        var total = WizardSections.Length;
+        var percent = (int)Math.Round((_wizardIndex + 1) * 100.0 / total);
+        WizardStepText.Text = $"正在配置：{WizardSectionNames[_wizardIndex]} · 第 {_wizardIndex + 1} / {total} 项 · 已完成 {percent}%";
+        WizardProgress.Value = percent;
+        WizardPrevButton.IsEnabled = _wizardIndex > 0;
+        WizardNextButton.Content = _wizardIndex >= total - 1 ? "完成并开始使用" : "下一步";
+    }
+
+    private void OnWizardPrevClick(object sender, RoutedEventArgs e)
+    {
+        if (_wizardIndex <= 0) return;
+        _wizardIndex--;
+        SelectSection(WizardSections[_wizardIndex]);
+        UpdateWizardChrome();
+    }
+
+    private void OnWizardNextClick(object sender, RoutedEventArgs e)
+    {
+        if (_wizardIndex >= WizardSections.Length - 1)
+        {
+            CompleteWizard();
+            return;
+        }
+        _wizardIndex++;
+        SelectSection(WizardSections[_wizardIndex]);
+        UpdateWizardChrome();
+    }
+
+    private void CompleteWizard()
+    {
+        AppServices.Current.Settings.Update(s =>
+        {
+            s.SetupWizardCompleted = true;
+            s.SetupWizardNeverRemind = true;
+            s.SetupWizardResumeStep = 0;
+        });
+        AppServices.Current.Settings.Save();
+        _allowWizardClose = true;
+        Close();
+    }
+
+    private void OnWizardExitClick(object sender, RoutedEventArgs e) => ShowWizardExit();
+
+    private void ShowWizardExit()
+    {
+        var choice = new WizardChoiceWindow("要退出配置向导吗？",
+            "你可以选择以后不再提醒，也可以下次启动接着配置；目前已经改过的设置会保留。",
+            "退出且不再提醒", "下次启动从这里开始继续配置", "下次启动从头开始配置");
+        if (choice.ShowDialog() != true) return;
+        if (choice.SelectedIndex == 0)
+        {
+            AppServices.Current.Settings.Update(s =>
+            {
+                s.SetupWizardCompleted = true;
+                s.SetupWizardNeverRemind = true;
+                s.SetupWizardResumeStep = 0;
+            });
+        }
+        else if (choice.SelectedIndex == 1)
+        {
+            AppServices.Current.Settings.Update(s =>
+            {
+                s.SetupWizardCompleted = false;
+                s.SetupWizardNeverRemind = false;
+                s.SetupWizardResumeStep = _wizardIndex;
+            });
+        }
+        else
+        {
+            AppServices.Current.Settings.Update(s =>
+            {
+                s.SetupWizardCompleted = false;
+                s.SetupWizardNeverRemind = false;
+                s.SetupWizardResumeStep = 0;
+            });
+        }
+        AppServices.Current.Settings.Save();
+        _allowWizardClose = true;
+        Close();
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (_wizardMode && !_allowWizardClose)
+        {
+            e.Cancel = true;
+            ShowWizardExit();
+            return;
+        }
+        base.OnClosing(e);
     }
 
     // =========================================================================

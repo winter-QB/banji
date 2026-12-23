@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -175,6 +175,7 @@ public partial class PetWindow : Window
 
     /// <summary>课表当前是否折叠（委托给独立课表窗口）。</summary>
     public bool IsTimetableFolded => _timetablePanel?.IsFolded == true;
+    public void TriggerCountdownEggForQa() => _timetablePanel?.TriggerCountdownEggForQa();
 
     /// <summary>当前是否处于上课专注窗口（供 QA；宠物是否隐藏还看 AutoHidePetDuringClass）。</summary>
     public bool IsClassFocusActive => _focusWindowActive;
@@ -1198,6 +1199,5 @@ public partial class PetWindow : Window
         catch { return fallback; }
     }
 }
-
 
 

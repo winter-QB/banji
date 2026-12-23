@@ -66,6 +66,7 @@ public partial class App : Application
             AppServices.Current.Start();
             _ipc = new IpcServer(HandleCommand);
             _ipc.Start();
+            Dispatcher.BeginInvoke(new Action(ShowSetupWizardIfNeeded), DispatcherPriority.ApplicationIdle);
         }
         catch (Exception ex)
         {
@@ -74,6 +75,59 @@ public partial class App : Application
                 MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.Exit(1);
         }
+    }
+
+    /// <summary>IPC 命令（第二实例 / QA 自动化调用）。</summary>
+    private static void ShowSetupWizardIfNeeded()
+    {
+        try
+        {
+            if (!AppServices.IsInitialized) return;
+            if (string.Equals(Environment.GetEnvironmentVariable("BANJI_SETUP_NO_AUTO"), "1", StringComparison.Ordinal)) return;
+            var s = AppServices.Current.Settings.Current;
+            if (s.SetupWizardCompleted || s.SetupWizardNeverRemind) return;
+            var welcome = new Banji.Views.WizardChoiceWindow("欢迎使用 ClassPilot",
+                "看起来这是这台设备第一次启动 ClassPilot。\n\n接下来可以用配置向导把课表与时间段、抽签、值日、宠物、提醒、AI 模型、倒计时等全部设置过一遍；也可以先跳过，以后在设置里再改。",
+                "开始配置（共 13 项）", "跳过，以后再配置");
+            if (welcome.ShowDialog() != true) return;
+            if (welcome.SelectedIndex == 0)
+            {
+                OpenSetupWizard(s.SetupWizardResumeStep);
+                return;
+            }
+            var skip = new Banji.Views.WizardChoiceWindow("跳过首次配置",
+                "以后还要在启动时提醒你配置 ClassPilot 吗？", "以后不再提醒", "下次启动提醒我");
+            if (skip.ShowDialog() != true) return;
+            if (skip.SelectedIndex == 0)
+            {
+                AppServices.Current.Settings.Update(x =>
+                {
+                    x.SetupWizardCompleted = true;
+                    x.SetupWizardNeverRemind = true;
+                    x.SetupWizardResumeStep = 0;
+                });
+            }
+            else
+            {
+                AppServices.Current.Settings.Update(x =>
+                {
+                    x.SetupWizardCompleted = false;
+                    x.SetupWizardNeverRemind = false;
+                    x.SetupWizardResumeStep = 0;
+                });
+            }
+            AppServices.Current.Settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("显示首次配置向导失败", ex);
+        }
+    }
+
+    private static void OpenSetupWizard(int step)
+    {
+        var wizard = new Banji.Views.SettingsWindow { WizardMode = true, WizardStartStep = step };
+        wizard.ShowDialog();
     }
 
     /// <summary>IPC 命令（第二实例 / QA 自动化调用）。</summary>
@@ -124,6 +178,15 @@ public partial class App : Application
                 if (args.Length > 1 && !args[1].StartsWith("--")) w.InitialSection = args[1];
                 break;
             }
+            case "wizard":
+                OpenSetupWizard(Math.Max(0, svc.Settings.Current.SetupWizardResumeStep));
+                break;
+            case "egg":
+                svc.PetWindow?.TriggerCountdownEggForQa();
+                break;
+            case "welcome":
+                ShowSetupWizardIfNeeded();
+                break;
             case "dashboard":
                 svc.ShowDashboard();
                 break;

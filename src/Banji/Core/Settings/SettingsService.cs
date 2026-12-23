@@ -30,36 +30,49 @@ public sealed class SettingsService : ISettingsService, IDisposable
     {
         try
         {
-            if (s.Version >= 2) return;
-
-            if (s.Bubble is not null)
+            if (s.Version < 2)
             {
-                if (s.Bubble.OpacityPercent == 50) s.Bubble.OpacityPercent = 0;
-                if (s.Bubble.UseBlur) s.Bubble.UseBlur = false;
+                if (s.Bubble is not null)
+                {
+                    if (s.Bubble.OpacityPercent == 50) s.Bubble.OpacityPercent = 0;
+                    if (s.Bubble.UseBlur) s.Bubble.UseBlur = false;
+                }
+
+                if (s.Pet is not null)
+                {
+                    if (string.Equals(s.Pet.BodyColor, "#D97757", StringComparison.OrdinalIgnoreCase))
+                        s.Pet.BodyColor = "#8FB6F2";
+                    if (string.Equals(s.Pet.BodyShadeColor, "#D97757", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(s.Pet.BodyShadeColor, "#C05F42", StringComparison.OrdinalIgnoreCase))
+                        s.Pet.BodyShadeColor = "#6E96DA";
+                    if (string.Equals(s.Pet.BellyColor, "#E58A6D", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(s.Pet.BellyColor, "#F2C6B4", StringComparison.OrdinalIgnoreCase))
+                        s.Pet.BellyColor = "#B7CFF7";
+                }
+
+                if (s.Notice is not null
+                    && string.Equals(s.Notice.ClassEndTextColor, "#1F2329", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Notice.ClassEndTextColor = "#FFFFFF";
+                }
+
+                s.Version = 2;
+                s.Normalize();
+                SafeJsonStore.Save(AppPaths.SettingsFile, s);
+                Log.Info("设置已从 v1.0 迁移到 v1.1（气泡白底/宠物雾蓝/下课白字）");
             }
 
-            if (s.Pet is not null)
+            if (s.Version < 3)
             {
-                if (string.Equals(s.Pet.BodyColor, "#D97757", StringComparison.OrdinalIgnoreCase))
-                    s.Pet.BodyColor = "#8FB6F2";
-                if (string.Equals(s.Pet.BodyShadeColor, "#D97757", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(s.Pet.BodyShadeColor, "#C05F42", StringComparison.OrdinalIgnoreCase))
-                    s.Pet.BodyShadeColor = "#6E96DA";
-                if (string.Equals(s.Pet.BellyColor, "#E58A6D", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(s.Pet.BellyColor, "#F2C6B4", StringComparison.OrdinalIgnoreCase))
-                    s.Pet.BellyColor = "#B7CFF7";
+                // v1.10.2 及更早的老用户已经配置过，不强行弹出首次向导。
+                s.SetupWizardCompleted = true;
+                s.SetupWizardNeverRemind = true;
+                s.SetupWizardResumeStep = 0;
+                s.Version = 3;
+                s.Normalize();
+                SafeJsonStore.Save(AppPaths.SettingsFile, s);
+                Log.Info("设置已迁移到 v3：老用户跳过首次配置向导");
             }
-
-            if (s.Notice is not null
-                && string.Equals(s.Notice.ClassEndTextColor, "#1F2329", StringComparison.OrdinalIgnoreCase))
-            {
-                s.Notice.ClassEndTextColor = "#FFFFFF";
-            }
-
-            s.Version = 2;
-            s.Normalize();
-            SafeJsonStore.Save(AppPaths.SettingsFile, s);
-            Log.Info("设置已从 v1.0 迁移到 v1.1（气泡白底/宠物雾蓝/下课白字）");
         }
         catch (Exception ex)
         {
