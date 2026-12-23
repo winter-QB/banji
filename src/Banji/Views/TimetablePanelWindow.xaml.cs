@@ -65,6 +65,9 @@ public partial class TimetablePanelWindow : Window
     private DateTime _lastActivity = DateTime.Now;
     private DateTime? _infoDimmedUntil;
     private DispatcherTimer? _infoDimTimer;
+    private DateTime? _focusDimmedUntil;
+    private DispatcherTimer? _focusDimTimer;
+    private bool _pendingClassEndRestore;
 
     // 面板渲染签名缓存
     private string _timetableSignature = "";
@@ -344,6 +347,7 @@ public partial class TimetablePanelWindow : Window
         {
             _snapshot = _previewTime is not null ? GetLiveSnapshot() : (snapshot ?? ScheduleSnapshot.Empty(DateTime.Now));
             EvaluateFocusState();
+            if (!_focusActive) RestoreTimetableAtClassEnd();
             RefreshAll(force: false);
             if (_eggActive) RefreshEggInfo();
             UpdateCardSizeIfNeeded();
@@ -360,7 +364,12 @@ public partial class TimetablePanelWindow : Window
     {
         try
         {
-            if (e.Kind == ClassTransitionKind.ClassEnded) _overrunStartedAt = DateTime.Now;
+            if (e.Kind == ClassTransitionKind.ClassEnded)
+            {
+                _overrunStartedAt = DateTime.Now;
+                _pendingClassEndRestore = true;
+                RestoreTimetableAtClassEnd();
+            }
         }
         catch (Exception ex)
         {
@@ -375,9 +384,11 @@ public partial class TimetablePanelWindow : Window
         var focus = settings.AutoSimplifyTimetableDuringClass && ClassFocusMode.IsInClassFocus(_snapshot);
         if (focus == _focusActive) return;
         _focusActive = focus;
+        RestoreFocusNoteOpacity();
         ApplyPanelHalo();
         ApplyPanelMode();
         RefreshAll(force: true);
+        if (!_focusActive) RestoreTimetableAtClassEnd();
         Log.Info(focus ? "课表进入专注便签态" : "课表退出专注便签态，恢复原位置/白底");
     }
 
@@ -546,10 +557,15 @@ public partial class TimetablePanelWindow : Window
         if (!_dragging)
         {
             _dragCandidate = false;
-            // v1.7.1：单击信息区（距下课/距放学等倒计时标签）→ 透明度 80%，5 分钟后自动恢复
             try
             {
-                if (!_focusActive && InfoBody is { IsVisible: true } && InfoBody.ActualHeight > 0 && InfoBody.ActualWidth > 0)
+                if (_focusActive && NoteHost is { IsVisible: true })
+                {
+                    var point = e.GetPosition(NoteHost);
+                    if (point.X >= 0 && point.Y >= 0 && point.X <= NoteHost.ActualWidth && point.Y <= NoteHost.ActualHeight)
+                        ToggleFocusNoteDim();
+                }
+                else if (!_focusActive && InfoBody is { IsVisible: true } && InfoBody.ActualHeight > 0 && InfoBody.ActualWidth > 0)
                 {
                     var point = e.GetPosition(InfoBody);
                     if (point.X >= 0 && point.Y >= 0 && point.X <= InfoBody.ActualWidth && point.Y <= InfoBody.ActualHeight)
@@ -576,48 +592,78 @@ public partial class TimetablePanelWindow : Window
         }), DispatcherPriority.Input);
     }
 
-    /// <summary>v1.7.1：点击倒计时信息区切换 80% 透明度；已淡化时再点立即恢复。</summary>
-    private void ToggleInfoDim()
+    /// <summary>v1.11.0：点击上课专注便签，把整个便签淡化到 10%，5 分钟后自动恢复；再点一次立即恢复。</summary>
+    private void ToggleFocusNoteDim()
     {
         try
         {
-            if (_infoDimmedUntil is { } until && DateTime.Now < until)
+            if (_focusDimmedUntil is { } until && DateTime.Now < until)
             {
-                RestoreInfoOpacity();
+                RestoreFocusNoteOpacity();
                 return;
             }
-            InfoBody.Opacity = 0.8;
-            _infoDimmedUntil = DateTime.Now.AddMinutes(5);
-            if (_infoDimTimer is null)
+            NoteHost.Opacity = 0.10;
+            _focusDimmedUntil = DateTime.Now.AddMinutes(5);
+            if (_focusDimTimer is null)
             {
-                _infoDimTimer = new DispatcherTimer(DispatcherPriority.Background)
+                _focusDimTimer = new DispatcherTimer(DispatcherPriority.Background)
                 {
                     Interval = TimeSpan.FromSeconds(1)
                 };
-                _infoDimTimer.Tick += (_, _) =>
+                _focusDimTimer.Tick += (_, _) =>
                 {
-                    if (_infoDimmedUntil is { } target && DateTime.Now >= target) RestoreInfoOpacity();
+                    if (_focusDimmedUntil is { } target && DateTime.Now >= target) RestoreFocusNoteOpacity();
                 };
             }
-            _infoDimTimer.Start();
-            Log.Info("下课倒计时标签已淡化到 80%，5 分钟后自动恢复");
+            _focusDimTimer.Start();
+            Log.Info("上课专注便签已淡化到 10%，5 分钟后自动恢复");
         }
         catch (Exception ex)
         {
-            Log.Warn($"切换倒计时标签透明度失败：{ex.Message}");
+            Log.Warn("切换专注便签透明度失败：" + ex.Message);
         }
     }
 
-    private void RestoreInfoOpacity()
+    private void RestoreFocusNoteOpacity()
     {
         try
         {
-            InfoBody.Opacity = 1.0;
-            _infoDimmedUntil = null;
-            _infoDimTimer?.Stop();
-            Log.Info("下课倒计时标签透明度已恢复");
+            NoteHost.Opacity = 1.0;
+            _focusDimmedUntil = null;
+            _focusDimTimer?.Stop();
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>每到下课：无论课表之前隐藏/显示、折叠/展开，都恢复显示、展开与完整课程列表。</summary>
+    private void RestoreTimetableAtClassEnd()
+    {
+        if (!_pendingClassEndRestore || _focusActive || !_initialized) return;
+        try
+        {
+            _pendingClassEndRestore = false;
+            var s = Settings;
+            if (!s.ShowTimetablePanel || !s.TimetableExpanded)
+            {
+                SettingsService.Update(x =>
+                {
+                    x.ShowTimetablePanel = true;
+                    x.TimetableExpanded = true;
+                });
+            }
+            if (_folded) SetFolded(false);
+            else
+            {
+                if (!IsVisible) Show();
+                ApplyPanelMode();
+                RefreshAll(force: true);
+            }
+            Log.Info("下课：课表已恢复为显示、展开状态");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("下课后恢复课表显示失败：" + ex.Message);
+        }
     }
 
     private void EndDrag(bool cancel)
@@ -1148,7 +1194,6 @@ public partial class TimetablePanelWindow : Window
                 _eggDdayBase = ddayInfo.DaysLeft;
             }
             if (!_eggHasPrimary && !_eggHasSchool && !_eggHasDday) return;
-            RestoreInfoOpacity();
             _eggActive = true;
             _eggStart = DateTime.Now;
             _eggTimer ??= new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
@@ -1736,9 +1781,6 @@ public partial class TimetablePanelWindow : Window
         catch { return fallback; }
     }
 }
-
-
-
 
 
 
