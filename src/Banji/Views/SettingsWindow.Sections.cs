@@ -1102,6 +1102,7 @@ public partial class SettingsWindow
     {
         var s = Settings.Current;
         return SectionFrame("计时与音效", "“清醒一下”试听与计时器超时全屏样式。",
+            BuildTtsCard(),
             Card(
                 Row("清醒一下", "程序内合成、随机播放的 0.3 秒以内单拍音效；音量在“通用”分区调节。",
                     ActionButton("播放一次", () => AppServices.Current.Audio.PlayRandomSting(), primary: true)),
@@ -1114,6 +1115,57 @@ public partial class SettingsWindow
                     s.Notice.BlurBackdropOpacityPercent, 1, v => $"{v:0}%",
                     v => Settings.Update(x => x.Notice.BlurBackdropOpacityPercent = (int)Math.Round(v)))
             ));
+    }
+
+    private FrameworkElement BuildTtsCard()
+    {
+        var s = Settings.Current;
+        var engine = new ComboBox { Width = 270, FontSize = 13 };
+        engine.Items.Add("系统语音（Windows 中文）");
+        engine.Items.Add("本地自然语音（Piper 中文女声）");
+        engine.SelectedIndex = string.Equals(s.Ai.TtsEngine, "piper", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        engine.SelectionChanged += (_, _) =>
+        {
+            Settings.Update(x => x.Ai.TtsEngine = engine.SelectedIndex == 1 ? "piper" : "sapi");
+        };
+        var exeText = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(s.Ai.PiperExePath) ? "未选择 piper.exe" : s.Ai.PiperExePath,
+            FontFamily = FontRegular, FontSize = 11.5, Foreground = TextSecondary,
+            MaxWidth = 460, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        };
+        var modelText = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(s.Ai.PiperModelPath) ? "未选择 .onnx 语音模型" : s.Ai.PiperModelPath,
+            FontFamily = FontRegular, FontSize = 11.5, Foreground = TextSecondary,
+            MaxWidth = 460, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        };
+        var pickExe = new Button { Content = "选择 piper.exe…", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(10, 0, 0, 0) };
+        pickExe.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Title = "选择 Piper 程序", Filter = "Piper 程序|piper.exe|可执行文件|*.exe" };
+            if (dlg.ShowDialog() != true) return;
+            Settings.Update(x => x.Ai.PiperExePath = dlg.FileName);
+            exeText.Text = dlg.FileName;
+        };
+        var pickModel = new Button { Content = "选择语音模型…", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(10, 0, 0, 0) };
+        pickModel.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Title = "选择 Piper 语音模型", Filter = "Piper 语音模型|*.onnx|所有文件|*.*" };
+            if (dlg.ShowDialog() != true) return;
+            Settings.Update(x => x.Ai.PiperModelPath = dlg.FileName);
+            modelText.Text = dlg.FileName;
+        };
+        return Card(
+            Row("传旨朗读引擎", "提示音结束后朗读传旨内容。系统语音使用 Windows 中文语音；本地自然语音使用 Piper 中文女声模型。",
+                engine),
+            Divider(),
+            FullRow("Piper 程序", "选择解压后的 piper.exe；未配置时自动回退系统语音。",
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { exeText, pickExe } }),
+            Divider(),
+            FullRow("语音模型", "选择中文音色 .onnx 文件（同目录的 .onnx.json 会自动读取，例如 zh_CN-huayan-medium）。",
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { modelText, pickModel } })
+        );
     }
 
     // =========================================================================

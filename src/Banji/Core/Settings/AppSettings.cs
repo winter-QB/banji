@@ -396,6 +396,10 @@ public sealed class AiSettings
     public string ApiBaseUrl { get; set; } = "https://api.deepseek.com/v1";
     public string ApiKey { get; set; } = "";
     public string ApiModel { get; set; } = "deepseek-chat";
+    /// <summary>v1.11.0：传旨朗读引擎：sapi（系统语音）或 piper（本地自然语音）。</summary>
+    public string TtsEngine { get; set; } = "sapi";
+    public string PiperExePath { get; set; } = "";
+    public string PiperModelPath { get; set; } = "";
 
     public void Normalize()
     {
@@ -406,6 +410,9 @@ public sealed class AiSettings
         ApiBaseUrl = string.IsNullOrWhiteSpace(ApiBaseUrl) ? "https://api.deepseek.com/v1" : ApiBaseUrl.Trim();
         ApiKey ??= "";
         ApiModel = string.IsNullOrWhiteSpace(ApiModel) ? "deepseek-chat" : ApiModel.Trim();
+        TtsEngine = string.Equals(TtsEngine, "piper", StringComparison.OrdinalIgnoreCase) ? "piper" : "sapi";
+        PiperExePath ??= "";
+        PiperModelPath ??= "";
         Threads = Math.Clamp(Threads, 0, 64);
         ContextSize = Math.Clamp(ContextSize, 512, 8192);
         Temperature = Math.Clamp(Temperature, 0.0, 1.5);

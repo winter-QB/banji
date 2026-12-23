@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Banji.Core.Boot;
 using Banji.Core.Infrastructure;
 
 namespace Banji.Views;
@@ -106,11 +107,24 @@ public partial class RemoteDecreeWindow : Window
     private void StartDecreeSpeech()
     {
         _ttsStartTimer.Stop();
-        Log.Info("传旨提示音结束，开始语音朗读");
-        SystemSpeech.SpeakAsync(MessageText.Text, () =>
+        Action done = () =>
         {
             try { Dispatcher.BeginInvoke(new Action(RestoreDecreeVolume)); } catch { }
-        });
+        };
+        try
+        {
+            var s = AppServices.Current.Settings.Current;
+            if (string.Equals(s.Ai.TtsEngine, "piper", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(s.Ai.PiperExePath) && File.Exists(s.Ai.PiperModelPath))
+            {
+                Log.Info("传旨提示音结束，开始 Piper 自然语音朗读");
+                SystemSpeech.SpeakPiperAsync(MessageText.Text, s.Ai.PiperExePath, s.Ai.PiperModelPath, done);
+                return;
+            }
+        }
+        catch { /* fallback to SAPI */ }
+        Log.Info("传旨提示音结束，开始系统语音朗读");
+        SystemSpeech.SpeakAsync(MessageText.Text, done);
     }
 
     private void RestoreDecreeVolume()
