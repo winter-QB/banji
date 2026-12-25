@@ -257,6 +257,9 @@ public partial class App : Application
                 AppServices.RunOnUi(() => svc.ShowRemoteControlWindow());
                 Log.Info("QA：已打开手机遥控窗口");
                 break;
+            case "messages":
+                AppServices.RunOnUi(() => svc.ShowRemoteMessagesWindow());
+                break;
             case "relay-room-test":
             {
                 var room = Banji.Core.Remote.RelayUrls.NewRoomId();

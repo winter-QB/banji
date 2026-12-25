@@ -486,6 +486,7 @@ public partial class MenuFlyout : Window
 
     private void OnChatClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowChatWindow());
     private void OnAiCommandClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowAiCommandWindow());
+    private void OnRemoteMessagesClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowRemoteMessagesWindow());
 
     private void OnDutyClick(object sender, RoutedEventArgs e) => CloseThen(() => AppServices.Current.ShowDutyWindow());
 
@@ -548,7 +549,6 @@ public partial class MenuFlyout : Window
         }
     }
 }
-
 
 
 

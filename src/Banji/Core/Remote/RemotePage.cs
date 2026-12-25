@@ -142,6 +142,19 @@ internal static class RemotePage
       <button class="primary" style="width:100%;margin-top:12px" onclick="sendDecree()">传旨</button>
     </section>
 
+    <section class="card" id="messageCard">
+      <h2>与主端互发消息</h2>
+      <p class="muted">文字、图片、视频、文件都可以；多个文件会逐个发送。主端也可以发到这里来。</p>
+      <ul class="list" id="msgList" style="max-height:240px;overflow:auto;margin-top:10px"></ul>
+      <textarea id="msgText" maxlength="4000" placeholder="输入消息…"
+                style="width:100%;min-height:70px;margin-top:10px;padding:10px;border:1px solid #dbe4f2;border-radius:10px;font:inherit;resize:vertical;outline:none"></textarea>
+      <div class="row" style="margin-top:8px;gap:8px">
+        <input id="msgFile" type="file" multiple style="max-width:58%">
+        <button class="primary" onclick="sendChatMessage()">发送</button>
+      </div>
+      <p class="muted" id="msgHint" style="margin-top:6px"></p>
+    </section>
+
     <section class="card hidden" id="permanentCard">
       <div class="row">
         <h2 style="margin:0">永久授权</h2>
@@ -241,6 +254,9 @@ function enterApp() {
   if (uiTimer) clearInterval(uiTimer);
   timer = setInterval(refresh, 5000);
   uiTimer = setInterval(renderCountdown, 1000);
+  if (window.msgTimer) clearInterval(window.msgTimer);
+  window.msgTimer = setInterval(refreshMessages, 2000);
+  refreshMessages();
   refresh();
 }
 
@@ -248,6 +264,7 @@ function logout(show = true) {
   token = ""; localStorage.removeItem(TOKEN_KEY);
   if (timer) { clearInterval(timer); timer = null; }
   if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
+  if (window.msgTimer) { clearInterval(window.msgTimer); window.msgTimer = null; }
   $("app").classList.add("hidden");
   $("pairCard").classList.remove("hidden");
   if (show) showToast("已断开");
@@ -449,6 +466,91 @@ async function toggleAction(kind) {
 // 替换按钮行为
 $("petBtn").onclick = () => toggleAction("pet");
 $("tableBtn").onclick = () => toggleAction("table");
+
+let chatLastId = 0;
+async function refreshMessages() {
+  if (!token) return;
+  const { data } = await api("/api/messages?after=" + chatLastId);
+  if (!data || !data.ok) return;
+  const list = $("msgList");
+  if (!list) return;
+  (data.messages || []).forEach(m => {
+    chatLastId = Math.max(chatLastId, m.id);
+    const li = document.createElement("li");
+    li.textContent = "[" + m.time + "] " + m.sender + "：" + m.text;
+    if (m.attachmentId) {
+      const a = document.createElement("a");
+      a.textContent = " 📎 " + m.attachmentName + "（点击下载）";
+      a.href = "javascript:void(0)";
+      a.onclick = () => downloadChatFile(m.attachmentId, m.attachmentName);
+      li.appendChild(a);
+    }
+    list.appendChild(li);
+  });
+  if (data.messages && data.messages.length) list.scrollTop = list.scrollHeight;
+}
+function bytesToBase64(u8) {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function base64ToBytes(b64) {
+  const bin = atob(b64 || "");
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function uploadChatFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const begin = await api("/api/files/begin", { method:"POST", body: JSON.stringify({ name:file.name, size:bytes.length }) });
+  if (!begin.data || !begin.data.ok) throw new Error("上传开始失败");
+  const uploadId = begin.data.uploadId;
+  const chunk = 400 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    const part = bytes.subarray(offset, offset + chunk);
+    const r = await api("/api/files/chunk", { method:"POST", body: JSON.stringify({ uploadId, data: bytesToBase64(part) }) });
+    if (!r.data || !r.data.ok) throw new Error("分块上传失败");
+    $("msgHint").textContent = "上传中 " + Math.min(100, Math.round((offset + part.length) * 100 / Math.max(1, bytes.length))) + "%";
+  }
+  const fin = await api("/api/files/finish", { method:"POST", body: JSON.stringify({ uploadId, text:($("msgText").value || "").trim() }) });
+  if (!fin.data || !fin.data.ok) throw new Error("登记附件失败");
+}
+async function sendChatMessage() {
+  if (!token) return;
+  const text = ($("msgText").value || "").trim();
+  const files = Array.from(($("msgFile").files || []));
+  if (!text && files.length === 0) return;
+  $("msgHint").textContent = "发送中…";
+  try {
+    if (text) {
+      const r = await api("/api/messages", { method:"POST", body: JSON.stringify({ text }) });
+      if (!r.data || !r.data.ok) throw new Error("发送失败");
+      $("msgText").value = "";
+    }
+    for (const f of files) await uploadChatFile(f);
+    $("msgFile").value = "";
+    $("msgHint").textContent = "已发送";
+    await refreshMessages();
+  } catch (e) { $("msgHint").textContent = e.message || "发送失败"; }
+}
+async function downloadChatFile(id, name) {
+  $("msgHint").textContent = "下载中…";
+  try {
+    let offset = 0, chunks = [];
+    while (true) {
+      const { data } = await api("/api/files/get?id=" + encodeURIComponent(id) + "&offset=" + offset + "&count=524288");
+      if (!data || !data.ok) throw new Error("下载失败");
+      const bytes = base64ToBytes(data.data);
+      chunks.push(bytes); offset += bytes.length;
+      if (data.eof || bytes.length === 0) break;
+    }
+    const blob = new Blob(chunks);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name || "attachment";
+    document.body.appendChild(a); a.click(); a.remove();
+    $("msgHint").textContent = "下载完成";
+  } catch (e) { $("msgHint").textContent = e.message || "下载失败"; }
+}
 
 // URL 里带 ?pair=123456 时自动配对（扫码直接进）
 const params = new URLSearchParams(location.search);

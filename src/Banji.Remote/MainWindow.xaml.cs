@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -37,6 +38,8 @@ public partial class MainWindow : Window
     private string _baseUrl = "";
     private long _lastId;
     private bool _polling;
+    private bool _voiceAlert = true;
+    private bool _initialPollDone;
 
     public MainWindow()
     {
@@ -60,6 +63,8 @@ public partial class MainWindow : Window
             using var doc = JsonDocument.Parse(File.ReadAllText(_configPath));
             if (doc.RootElement.TryGetProperty("url", out var u)) { _baseUrl = u.GetString() ?? ""; UrlBox.Text = _baseUrl; }
             if (doc.RootElement.TryGetProperty("token", out var t)) _token = t.GetString() ?? "";
+            if (doc.RootElement.TryGetProperty("voiceAlert", out var va) && (va.ValueKind == JsonValueKind.True || va.ValueKind == JsonValueKind.False)) _voiceAlert = va.GetBoolean();
+            VoiceAlertCheck.IsChecked = _voiceAlert;
         }
         catch { }
     }
@@ -69,7 +74,7 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
-            File.WriteAllText(_configPath, JsonSerializer.Serialize(new { url = _baseUrl, token = _token }));
+            File.WriteAllText(_configPath, JsonSerializer.Serialize(new { url = _baseUrl, token = _token, voiceAlert = _voiceAlert }));
         }
         catch { }
     }
@@ -100,6 +105,7 @@ public partial class MainWindow : Window
             }
             _token = doc.RootElement.TryGetProperty("token", out var tok) ? tok.GetString() ?? "" : "";
             _baseUrl = url; UrlBox.Text = url; _lastId = 0; _messages.Clear(); MessagesList.Items.Clear();
+            _initialPollDone = false;
             SaveConfig();
             StatusText.Text = "已连接：" + (doc.RootElement.TryGetProperty("roleName", out var rn) ? rn.GetString() : "");
             await PollAsync();
@@ -141,15 +147,21 @@ public partial class MainWindow : Window
                     AttachmentSize = m.GetProperty("attachmentSize").GetInt64()
                 };
                 _messages.Add(msg); _lastId = Math.Max(_lastId, msg.Id); MessagesList.Items.Add(msg); changed = true;
+                if (_initialPollDone && _voiceAlert && msg.Direction == "out" && !string.IsNullOrWhiteSpace(msg.Text))
+                {
+                    var alertMsg = msg;
+                    Dispatcher.BeginInvoke(new Action(() => new AlertWindow(alertMsg.Sender, alertMsg.Text, true).Show()));
+                }
             }
             if (changed) MessagesList.ScrollIntoView(MessagesList.Items[^1]);
+            _initialPollDone = true;
             if (StatusText.Text.StartsWith("未连接") || StatusText.Text.StartsWith("连接失败")) StatusText.Text = "已连接";
         }
         catch { /* network retry on next tick */ }
         finally { _polling = false; }
     }
 
-    private void OnInputKeyDown(object sender, KeyEventArgs e)
+    private void OnInputKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
         {
@@ -159,6 +171,37 @@ public partial class MainWindow : Window
     }
 
     private void OnSendClick(object sender, RoutedEventArgs e) => SendCurrentText();
+
+    private void OnVoiceAlertClick(object sender, RoutedEventArgs e)
+    {
+        _voiceAlert = VoiceAlertCheck.IsChecked == true;
+        SaveConfig();
+    }
+
+    private async void OnActionClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_token) || sender is not System.Windows.Controls.Button btn) return;
+        var action = btn.Tag as string ?? "";
+        try
+        {
+            object payload;
+            if (action == "togglePet" || action == "toggleTable")
+            {
+                using var stateResp = await ApiAsync(HttpMethod.Get, "/api/state");
+                using var sdoc = JsonDocument.Parse(await stateResp.Content.ReadAsStringAsync());
+                var root = sdoc.RootElement;
+                var hidePet = root.TryGetProperty("hidePet", out var hp) && hp.GetBoolean();
+                var showTable = root.TryGetProperty("showTable", out var st) && st.GetBoolean();
+                action = action == "togglePet" ? (hidePet ? "pet.show" : "pet.hide") : (showTable ? "table.hide" : "table.show");
+                payload = new { action };
+            }
+            else if (action == "timer.start") payload = new { action, minutes = 5 };
+            else payload = new { action };
+            using var resp = await ApiAsync(HttpMethod.Post, "/api/action", payload);
+            StatusText.Text = resp.IsSuccessStatusCode ? "操作已发送：" + action : "操作失败：" + (int)resp.StatusCode;
+        }
+        catch (Exception ex) { StatusText.Text = "操作失败：" + ex.Message; }
+    }
 
     private async void SendCurrentText()
     {
@@ -178,15 +221,36 @@ public partial class MainWindow : Window
     private async void OnAttachClick(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_token)) { StatusText.Text = "请先连接主端"; return; }
-        var dlg = new OpenFileDialog { Title = "选择要发送的文件（文件夹可先压缩成 zip）", Filter = "所有文件|*.*" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "选择要发送的文件（文件夹可先压缩成 zip）", Filter = "所有文件|*.*" };
         if (dlg.ShowDialog() != true) return;
+        await UploadFileAsync(dlg.FileName);
+    }
+
+    private async void OnFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_token)) { StatusText.Text = "请先连接主端"; return; }
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "选择要发送的文件夹（会自动压缩成 zip）" };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        string? zip = null;
         try
         {
-            AttachButton.IsEnabled = false;
-            var file = dlg.FileName;
+            zip = Path.Combine(Path.GetTempPath(), "ClassPilot-folder-" + Guid.NewGuid().ToString("N") + ".zip");
+            ZipFile.CreateFromDirectory(dlg.SelectedPath, zip);
+            await UploadFileAsync(zip, Path.GetFileName(dlg.SelectedPath.TrimEnd('\\', '/')) + ".zip");
+        }
+        catch (Exception ex) { TransferText.Text = "文件夹打包失败：" + ex.Message; }
+        finally { try { if (zip is not null && File.Exists(zip)) File.Delete(zip); } catch { } }
+    }
+
+    private async Task UploadFileAsync(string file, string? uploadName = null)
+    {
+        try
+        {
+            AttachButton.IsEnabled = false; FolderButton.IsEnabled = false;
+            uploadName ??= Path.GetFileName(file);
             var bytes = await File.ReadAllBytesAsync(file);
-            TransferText.Text = $"正在上传 {Path.GetFileName(file)}…";
-            using (var begin = await ApiAsync(HttpMethod.Post, "/api/files/begin", new { name = Path.GetFileName(file), size = bytes.Length }))
+            TransferText.Text = $"正在上传 {uploadName}…";
+            using (var begin = await ApiAsync(HttpMethod.Post, "/api/files/begin", new { name = uploadName, size = bytes.Length }))
             {
                 using var bdoc = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
                 if (!bdoc.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) { TransferText.Text = "上传开始失败"; return; }
@@ -200,26 +264,26 @@ public partial class MainWindow : Window
                     using var chunkResp = await ApiAsync(HttpMethod.Post, "/api/files/chunk", new { uploadId, data = b64 });
                     if (!chunkResp.IsSuccessStatusCode) { TransferText.Text = "分块上传失败"; return; }
                     offset += len;
-                    TransferText.Text = $"正在上传 {Path.GetFileName(file)}… {offset * 100 / Math.Max(1, bytes.Length)}%";
+                    TransferText.Text = $"正在上传 {uploadName}… {offset * 100 / Math.Max(1, bytes.Length)}%";
                 }
                 using var fin = await ApiAsync(HttpMethod.Post, "/api/files/finish", new { uploadId, text = InputBox.Text.Trim() });
-                if (fin.IsSuccessStatusCode) { InputBox.Text = ""; TransferText.Text = "上传完成：" + Path.GetFileName(file); await PollAsync(); }
+                if (fin.IsSuccessStatusCode) { InputBox.Text = ""; TransferText.Text = "上传完成：" + uploadName; await PollAsync(); }
                 else TransferText.Text = "上传完成但登记失败";
             }
         }
         catch (Exception ex) { TransferText.Text = "上传失败：" + ex.Message; }
-        finally { AttachButton.IsEnabled = true; }
+        finally { AttachButton.IsEnabled = true; FolderButton.IsEnabled = true; }
     }
 
     private async void OnDownloadClick(object sender, RoutedEventArgs e)
     {
         if (MessagesList.SelectedItem is not Msg msg || string.IsNullOrEmpty(msg.AttachmentId)) { TransferText.Text = "请先选中带附件的消息"; return; }
-        var dlg = new SaveFileDialog { Title = "保存附件", FileName = msg.AttachmentName.Length > 0 ? msg.AttachmentName : "attachment.bin" };
+        var dlg = new Microsoft.Win32.SaveFileDialog { Title = "保存附件", FileName = msg.AttachmentName.Length > 0 ? msg.AttachmentName : "attachment.bin" };
         if (dlg.ShowDialog() != true) return;
         try
         {
             DownloadButton.IsEnabled = false;
-            await using var fs = new FileStream(dlg.FileName, FileMode.Create, FileAccess.Write, FileShare.Read);
+            await using var fs = new System.IO.FileStream(dlg.FileName, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read);
             long offset = 0, total = 0;
             while (true)
             {

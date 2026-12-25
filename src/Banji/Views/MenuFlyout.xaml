@@ -157,6 +157,9 @@
                 <Button x:Name="MenuAiCommand" Style="{StaticResource Menu.Item}" Click="OnAiCommandClick">
                     <TextBlock Text="AI 指令…" />
                 </Button>
+                <Button x:Name="MenuRemoteMessages" Style="{StaticResource Menu.Item}" Click="OnRemoteMessagesClick">
+                    <TextBlock Text="远端消息…" />
+                </Button>
                 <Button x:Name="MenuDuty" Style="{StaticResource Menu.Item}" Click="OnDutyClick">
                     <TextBlock Text="值日与轮值" />
                 </Button>
@@ -350,7 +353,6 @@
         </Border>
     </Grid>
 </Window>
-
 
 
 

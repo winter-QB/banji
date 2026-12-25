@@ -229,6 +229,20 @@ public sealed class AppServices
         try
         {
             RemoteControl = new RemoteControlService();
+            RemoteControl.Messages.MessageAdded += (_, m) =>
+            {
+                if (!string.Equals(m.Direction, "in", StringComparison.Ordinal)) return;
+                try
+                {
+                    RunOnUi(() => Notices.ShowToast(new NoticeToast
+                    {
+                        Title = "远端消息 · " + m.Sender,
+                        Message = string.IsNullOrWhiteSpace(m.Text) ? "发来一个文件" : m.Text,
+                        HoldMilliseconds = Math.Max(4000, Settings.Current.NoticeBubbleHoldSeconds * 1000)
+                    }));
+                }
+                catch { /* ignore */ }
+            };
             if (Settings.Current.RemoteControlEnabled)
             {
                 RemoteControl.Start(Settings.Current.RemoteControlPort);
@@ -494,6 +508,7 @@ public sealed class AppServices
 
     /// <summary>v1.8.0：手机遥控管理窗口。</summary>
     public RemoteControlWindow ShowRemoteControlWindow() => ShowWindow(() => new RemoteControlWindow());
+    public RemoteMessagesWindow ShowRemoteMessagesWindow() => ShowWindow(() => new RemoteMessagesWindow());
 
     /// <summary>v1.9.5：自愿捐赠页（不主动弹窗）。</summary>
     public DonateWindow ShowDonateWindow() => ShowWindow(() => new DonateWindow());
