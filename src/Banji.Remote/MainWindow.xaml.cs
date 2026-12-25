@@ -178,6 +178,12 @@ public partial class MainWindow : Window
         SaveConfig();
     }
 
+    private void OnMoreClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_token) || string.IsNullOrWhiteSpace(_baseUrl)) { StatusText.Text = "请先连接主端"; return; }
+        new ControlPanel(_baseUrl, _token).Show();
+    }
+
     private async void OnActionClick(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_token) || sender is not System.Windows.Controls.Button btn) return;
