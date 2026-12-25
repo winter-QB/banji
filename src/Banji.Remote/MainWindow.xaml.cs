@@ -1,0 +1,242 @@
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace Banji.Remote;
+
+public partial class MainWindow : Window
+{
+    private sealed class Msg
+    {
+        public long Id { get; set; }
+        public string Direction { get; set; } = "";
+        public string Sender { get; set; } = "";
+        public string Text { get; set; } = "";
+        public string Time { get; set; } = "";
+        public string AttachmentId { get; set; } = "";
+        public string AttachmentName { get; set; } = "";
+        public long AttachmentSize { get; set; }
+        public override string ToString()
+        {
+            var arrow = Direction == "out" ? "主端 → 我" : "远端 → 主端";
+            var attachment = string.IsNullOrEmpty(AttachmentId) ? "" : $"\n📎 {AttachmentName} ({FormatSize(AttachmentSize)})";
+            return $"[{Time}] {Sender} · {arrow}\n{Text}{attachment}";
+        }
+    }
+
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(180) };
+    private readonly List<Msg> _messages = new();
+    private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly string _configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BanjiRemote", "config.json");
+    private string _token = "";
+    private string _baseUrl = "";
+    private long _lastId;
+    private bool _polling;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _pollTimer.Tick += async (_, _) => await PollAsync();
+        Loaded += async (_, _) =>
+        {
+            LoadConfig();
+            _pollTimer.Start();
+            if (!string.IsNullOrWhiteSpace(_token) && !string.IsNullOrWhiteSpace(_baseUrl)) await PollAsync();
+        };
+    }
+
+    private static string FormatSize(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.0} MB" : $"{bytes / 1024.0:0.0} KB";
+
+    private void LoadConfig()
+    {
+        try
+        {
+            if (!File.Exists(_configPath)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(_configPath));
+            if (doc.RootElement.TryGetProperty("url", out var u)) { _baseUrl = u.GetString() ?? ""; UrlBox.Text = _baseUrl; }
+            if (doc.RootElement.TryGetProperty("token", out var t)) _token = t.GetString() ?? "";
+        }
+        catch { }
+    }
+
+    private void SaveConfig()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
+            File.WriteAllText(_configPath, JsonSerializer.Serialize(new { url = _baseUrl, token = _token }));
+        }
+        catch { }
+    }
+
+    private static string NormalizeUrl(string raw)
+    {
+        var s = (raw ?? "").Trim().TrimEnd('/');
+        if (s.Length == 0) return "";
+        if (!s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) s = "http://" + s;
+        return s;
+    }
+
+    private async void OnConnectClick(object sender, RoutedEventArgs e)
+    {
+        var url = NormalizeUrl(UrlBox.Text);
+        var code = CodeBox.Text.Trim();
+        if (url.Length == 0 || code.Length == 0) { StatusText.Text = "请输入主端地址和 6 位配对码"; return; }
+        try
+        {
+            StatusText.Text = "正在配对…";
+            using var resp = await _http.PostAsync(url + "/api/pair", new StringContent(JsonSerializer.Serialize(new { code }), Encoding.UTF8, "application/json"));
+            var body = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            if (!resp.IsSuccessStatusCode || doc.RootElement.TryGetProperty("ok", out var ok) && !ok.GetBoolean())
+            {
+                StatusText.Text = doc.RootElement.TryGetProperty("error", out var err) ? err.GetString() ?? "配对失败" : "配对失败";
+                return;
+            }
+            _token = doc.RootElement.TryGetProperty("token", out var tok) ? tok.GetString() ?? "" : "";
+            _baseUrl = url; UrlBox.Text = url; _lastId = 0; _messages.Clear(); MessagesList.Items.Clear();
+            SaveConfig();
+            StatusText.Text = "已连接：" + (doc.RootElement.TryGetProperty("roleName", out var rn) ? rn.GetString() : "");
+            await PollAsync();
+        }
+        catch (Exception ex) { StatusText.Text = "连接失败：" + ex.Message; }
+    }
+
+    private async Task<HttpResponseMessage> ApiAsync(HttpMethod method, string path, object? payload = null)
+    {
+        using var req = new HttpRequestMessage(method, _baseUrl + path);
+        req.Headers.TryAddWithoutValidation("X-Banji-Token", _token);
+        if (payload is not null) req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        return await _http.SendAsync(req);
+    }
+
+    private async Task PollAsync()
+    {
+        if (_polling || string.IsNullOrWhiteSpace(_baseUrl) || string.IsNullOrWhiteSpace(_token)) return;
+        _polling = true;
+        try
+        {
+            using var resp = await ApiAsync(HttpMethod.Get, "/api/messages?after=" + _lastId);
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized) { _token = ""; StatusText.Text = "登录已过期，请重新配对"; return; }
+            if (!resp.IsSuccessStatusCode) return;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            if (!doc.RootElement.TryGetProperty("messages", out var arr)) return;
+            var changed = false;
+            foreach (var m in arr.EnumerateArray())
+            {
+                var msg = new Msg
+                {
+                    Id = m.GetProperty("id").GetInt64(),
+                    Direction = m.GetProperty("direction").GetString() ?? "",
+                    Sender = m.GetProperty("sender").GetString() ?? "",
+                    Text = m.GetProperty("text").GetString() ?? "",
+                    Time = m.GetProperty("time").GetString() ?? "",
+                    AttachmentId = m.GetProperty("attachmentId").GetString() ?? "",
+                    AttachmentName = m.GetProperty("attachmentName").GetString() ?? "",
+                    AttachmentSize = m.GetProperty("attachmentSize").GetInt64()
+                };
+                _messages.Add(msg); _lastId = Math.Max(_lastId, msg.Id); MessagesList.Items.Add(msg); changed = true;
+            }
+            if (changed) MessagesList.ScrollIntoView(MessagesList.Items[^1]);
+            if (StatusText.Text.StartsWith("未连接") || StatusText.Text.StartsWith("连接失败")) StatusText.Text = "已连接";
+        }
+        catch { /* network retry on next tick */ }
+        finally { _polling = false; }
+    }
+
+    private void OnInputKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        {
+            e.Handled = true;
+            SendCurrentText();
+        }
+    }
+
+    private void OnSendClick(object sender, RoutedEventArgs e) => SendCurrentText();
+
+    private async void SendCurrentText()
+    {
+        var text = InputBox.Text.Trim();
+        if (text.Length == 0 || string.IsNullOrWhiteSpace(_token)) return;
+        try
+        {
+            SendButton.IsEnabled = false;
+            using var resp = await ApiAsync(HttpMethod.Post, "/api/messages", new { text });
+            if (resp.IsSuccessStatusCode) { InputBox.Text = ""; await PollAsync(); }
+            else StatusText.Text = "发送失败：" + (int)resp.StatusCode;
+        }
+        catch (Exception ex) { StatusText.Text = "发送失败：" + ex.Message; }
+        finally { SendButton.IsEnabled = true; }
+    }
+
+    private async void OnAttachClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_token)) { StatusText.Text = "请先连接主端"; return; }
+        var dlg = new OpenFileDialog { Title = "选择要发送的文件（文件夹可先压缩成 zip）", Filter = "所有文件|*.*" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            AttachButton.IsEnabled = false;
+            var file = dlg.FileName;
+            var bytes = await File.ReadAllBytesAsync(file);
+            TransferText.Text = $"正在上传 {Path.GetFileName(file)}…";
+            using (var begin = await ApiAsync(HttpMethod.Post, "/api/files/begin", new { name = Path.GetFileName(file), size = bytes.Length }))
+            {
+                using var bdoc = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
+                if (!bdoc.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) { TransferText.Text = "上传开始失败"; return; }
+                var uploadId = bdoc.RootElement.GetProperty("uploadId").GetString();
+                const int chunk = 400 * 1024;
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var len = Math.Min(chunk, bytes.Length - offset);
+                    var b64 = Convert.ToBase64String(bytes, offset, len);
+                    using var chunkResp = await ApiAsync(HttpMethod.Post, "/api/files/chunk", new { uploadId, data = b64 });
+                    if (!chunkResp.IsSuccessStatusCode) { TransferText.Text = "分块上传失败"; return; }
+                    offset += len;
+                    TransferText.Text = $"正在上传 {Path.GetFileName(file)}… {offset * 100 / Math.Max(1, bytes.Length)}%";
+                }
+                using var fin = await ApiAsync(HttpMethod.Post, "/api/files/finish", new { uploadId, text = InputBox.Text.Trim() });
+                if (fin.IsSuccessStatusCode) { InputBox.Text = ""; TransferText.Text = "上传完成：" + Path.GetFileName(file); await PollAsync(); }
+                else TransferText.Text = "上传完成但登记失败";
+            }
+        }
+        catch (Exception ex) { TransferText.Text = "上传失败：" + ex.Message; }
+        finally { AttachButton.IsEnabled = true; }
+    }
+
+    private async void OnDownloadClick(object sender, RoutedEventArgs e)
+    {
+        if (MessagesList.SelectedItem is not Msg msg || string.IsNullOrEmpty(msg.AttachmentId)) { TransferText.Text = "请先选中带附件的消息"; return; }
+        var dlg = new SaveFileDialog { Title = "保存附件", FileName = msg.AttachmentName.Length > 0 ? msg.AttachmentName : "attachment.bin" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            DownloadButton.IsEnabled = false;
+            await using var fs = new FileStream(dlg.FileName, FileMode.Create, FileAccess.Write, FileShare.Read);
+            long offset = 0, total = 0;
+            while (true)
+            {
+                using var resp = await ApiAsync(HttpMethod.Get, $"/api/files/get?id={Uri.EscapeDataString(msg.AttachmentId)}&offset={offset}&count=524288");
+                if (!resp.IsSuccessStatusCode) { TransferText.Text = "下载失败：" + (int)resp.StatusCode; return; }
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var root = doc.RootElement;
+                var data = Convert.FromBase64String(root.GetProperty("data").GetString() ?? "");
+                total = root.GetProperty("total").GetInt64();
+                await fs.WriteAsync(data);
+                offset += data.Length;
+                TransferText.Text = $"正在下载… {Math.Min(100, offset * 100 / Math.Max(1, total))}%";
+                if (root.GetProperty("eof").GetBoolean() || data.Length == 0) break;
+            }
+            TransferText.Text = "下载完成：" + Path.GetFileName(dlg.FileName);
+        }
+        catch (Exception ex) { TransferText.Text = "下载失败：" + ex.Message; }
+        finally { DownloadButton.IsEnabled = true; }
+    }
+}

@@ -48,6 +48,8 @@ public sealed class RemoteControlService : IDisposable
 
     /// <summary>永久授权密码存储（API Key 式）。</summary>
     public PermanentAccessStore PermanentKeys { get; } = new();
+    /// <summary>v1.12.0：主端↔远端双向消息与附件。</summary>
+    public RemoteMessageStore Messages { get; } = new();
 
     /// <summary>公网中转客户端（第二阶段）。</summary>
     public RemoteRelayClient? Relay { get; private set; }
@@ -283,7 +285,110 @@ public sealed class RemoteControlService : IDisposable
             await HandleActionAsync(stream, request);
             return;
         }
+        if (path.StartsWith("/api/messages", StringComparison.Ordinal) || path.StartsWith("/api/files", StringComparison.Ordinal))
+        {
+            await HandleMessageRouteAsync(stream, request);
+            return;
+        }
         await WriteJsonAsync(stream, 404, new { ok = false, error = "未知请求" });
+    }
+
+    private async Task HandleMessageRouteAsync(NetworkStream stream, HttpRequest request)
+    {
+        var session = FindSession(request.Token);
+        if (session is null) { await WriteJsonAsync(stream, 401, new { ok = false, error = "未配对或登录已过期" }); return; }
+        session.LastSeen = DateTime.Now;
+        var path = request.Path;
+        try
+        {
+            if (request.Method == "GET" && path == "/api/messages")
+            {
+                long.TryParse(request.GetQuery("after"), out var after);
+                var list = Messages.GetAfter(after);
+                await WriteJsonAsync(stream, 200, new
+                {
+                    ok = true,
+                    messages = list.Select(m => new
+                    {
+                        id = m.Id, direction = m.Direction, sender = m.Sender, text = m.Text,
+                        time = m.Time.ToString("yyyy-MM-dd HH:mm:ss"), attachmentId = m.AttachmentId,
+                        attachmentName = m.AttachmentName, attachmentSize = m.AttachmentSize
+                    })
+                });
+                return;
+            }
+            if (request.Method == "POST" && path == "/api/messages")
+            {
+                string? text = null;
+                using (var doc = JsonDocument.Parse(request.Body))
+                    if (doc.RootElement.TryGetProperty("text", out var t)) text = t.GetString();
+                text = (text ?? "").Trim();
+                if (text.Length == 0) { await WriteJsonAsync(stream, 400, new { ok = false, error = "消息不能为空" }); return; }
+                if (text.Length > 4000) text = text[..4000];
+                var sender = string.IsNullOrWhiteSpace(session.OwnerName) ? RemoteRoles.ToChinese(session.Role) : session.OwnerName;
+                var msg = Messages.AddIncoming(text, sender);
+                await WriteJsonAsync(stream, 200, new { ok = true, id = msg.Id });
+                return;
+            }
+            if (request.Method == "POST" && path == "/api/files/begin")
+            {
+                string name = "file"; long size = 0;
+                using (var doc = JsonDocument.Parse(request.Body))
+                {
+                    if (doc.RootElement.TryGetProperty("name", out var n)) name = n.GetString() ?? "file";
+                    if (doc.RootElement.TryGetProperty("size", out var s)) long.TryParse(s.ToString(), out size);
+                }
+                var uploadId = Messages.BeginUpload(name, size);
+                await WriteJsonAsync(stream, 200, new { ok = true, uploadId });
+                return;
+            }
+            if (request.Method == "POST" && path == "/api/files/chunk")
+            {
+                string? uploadId = null; byte[] data = Array.Empty<byte>();
+                using (var doc = JsonDocument.Parse(request.Body))
+                {
+                    if (doc.RootElement.TryGetProperty("uploadId", out var u)) uploadId = u.GetString();
+                    if (doc.RootElement.TryGetProperty("data", out var d)) data = Convert.FromBase64String(d.GetString() ?? "");
+                }
+                if (string.IsNullOrWhiteSpace(uploadId)) { await WriteJsonAsync(stream, 400, new { ok = false, error = "缺少 uploadId" }); return; }
+                var received = Messages.AppendChunk(uploadId, data);
+                await WriteJsonAsync(stream, 200, new { ok = true, received });
+                return;
+            }
+            if (request.Method == "POST" && path == "/api/files/finish")
+            {
+                string? uploadId = null; string? text = null;
+                using (var doc = JsonDocument.Parse(request.Body))
+                {
+                    if (doc.RootElement.TryGetProperty("uploadId", out var u)) uploadId = u.GetString();
+                    if (doc.RootElement.TryGetProperty("text", out var t)) text = t.GetString();
+                }
+                if (string.IsNullOrWhiteSpace(uploadId)) { await WriteJsonAsync(stream, 400, new { ok = false, error = "缺少 uploadId" }); return; }
+                var sender = string.IsNullOrWhiteSpace(session.OwnerName) ? RemoteRoles.ToChinese(session.Role) : session.OwnerName;
+                var msg = Messages.FinishUpload(uploadId, sender, text ?? "");
+                await WriteJsonAsync(stream, 200, new { ok = true, id = msg.Id });
+                return;
+            }
+            if (request.Method == "GET" && path == "/api/files/get")
+            {
+                var id = request.GetQuery("id");
+                long.TryParse(request.GetQuery("offset"), out var offset);
+                if (!int.TryParse(request.GetQuery("count"), out var count)) count = 512 * 1024;
+                if (!Messages.TryReadAttachment(id, offset, count, out var data, out var total, out var name))
+                { await WriteJsonAsync(stream, 404, new { ok = false, error = "附件不存在" }); return; }
+                await WriteJsonAsync(stream, 200, new
+                {
+                    ok = true, name, total, offset, eof = offset + data.Length >= total,
+                    data = Convert.ToBase64String(data)
+                });
+                return;
+            }
+            await WriteJsonAsync(stream, 404, new { ok = false, error = "未知消息请求" });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(stream, 400, new { ok = false, error = ex.Message });
+        }
     }
 
     private async Task HandlePairAsync(NetworkStream stream, HttpRequest request)
@@ -811,7 +916,7 @@ public sealed class RemoteControlService : IDisposable
 /// <summary>极简 HTTP/1.1 请求解析（只支持本项目移动端需要的 GET/POST）。</summary>
 internal sealed class HttpRequest
 {
-    private const int MaxBodyBytes = 32 * 1024;
+    private const int MaxBodyBytes = 1024 * 1024;
 
     public string Method { get; private init; } = "GET";
     public string Path { get; private init; } = "/";
@@ -821,6 +926,7 @@ internal sealed class HttpRequest
     public byte[] Body { get; private init; } = Array.Empty<byte>();
 
     public bool HasQuery(string key, string value) => string.Equals(QueryValue(Query, key), value, StringComparison.OrdinalIgnoreCase);
+    public string GetQuery(string key) => QueryValue(Query, key) ?? "";
 
     public static async Task<HttpRequest?> ReadAsync(NetworkStream stream)
     {
