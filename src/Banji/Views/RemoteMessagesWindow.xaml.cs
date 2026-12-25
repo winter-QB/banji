@@ -15,11 +15,18 @@ public partial class RemoteMessagesWindow : Window
     private string _recipientSignature = "";
     private bool _allSelected = true;
     private bool _updatingRecipientChecks;
+    private bool _retentionReady;
     private long _lastId;
 
     public RemoteMessagesWindow()
     {
         InitializeComponent();
+        var options = new List<int> { 50, 100, 200, 500, 1000, 2000, 5000 };
+        var currentLimit = AppServices.Current.Settings.Current.RemoteMessageHistoryLimit;
+        if (!options.Contains(currentLimit)) { options.Add(currentLimit); options.Sort(); }
+        RetentionBox.ItemsSource = options;
+        RetentionBox.SelectedItem = currentLimit;
+        _retentionReady = true;
         _timer.Tick += (_, _) => RefreshAll();
         Loaded += (_, _) => { RefreshAll(); _timer.Start(); };
         Closed += (_, _) => _timer.Stop();
@@ -122,6 +129,17 @@ public partial class RemoteMessagesWindow : Window
     }
 
     private void OnRefreshRecipientsClick(object sender, RoutedEventArgs e) => RefreshRecipients();
+
+    private void OnRetentionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_retentionReady || RetentionBox.SelectedItem is not int limit) return;
+        AppServices.Current.Settings.Update(s => s.RemoteMessageHistoryLimit = limit);
+        var service = AppServices.Current.RemoteControl;
+        if (service is not null) service.Messages.SetHistoryLimit(limit);
+        _lastId = 0;
+        MessageList.Items.Clear();
+        RefreshMessages();
+    }
 
     private void RefreshMessages()
     {

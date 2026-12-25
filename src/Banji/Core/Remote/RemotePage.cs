@@ -48,8 +48,22 @@ internal static class RemotePage
   .hidden { display:none !important; }
   .highlight { background:#FFF3D6; box-shadow:inset 0 0 0 1px #F3D48A; border-radius:10px; padding:8px; }
   #pairCard input { width:100%; font-size:27px; letter-spacing:10px; text-align:center; border:1px solid #dbe4f2; border-radius:12px; padding:12px; outline:none; margin:12px 0; }
-  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:14px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
+  #toast { position:fixed; z-index:120; left:50%; bottom:24px; transform:translateX(-50%); background:rgba(30,40,60,.92); color:#fff; font-size:14px; padding:10px 16px; border-radius:999px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:88vw; text-align:center; }
   #toast.show { opacity:1; }
+  #decreeOverlay { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; padding:20px; overflow:auto; background:rgba(8,12,22,.62); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); }
+  .decree-box { width:min(680px,100%); text-align:center; color:#fff; }
+  .decree-title { color:#FFE08A; font-size:22px; font-weight:800; letter-spacing:8px; margin-bottom:10px; text-shadow:0 2px 12px rgba(0,0,0,.35); }
+  .decree-sender { color:#E8EEFF; font-size:14px; margin-bottom:14px; }
+  .decree-card { background:rgba(255,255,255,.96); color:#1f2329; border-radius:18px; padding:26px 22px; box-shadow:0 18px 60px rgba(0,0,0,.35); }
+  .decree-body { font-size:clamp(24px,6vw,40px); font-weight:800; line-height:1.42; word-break:break-word; white-space:pre-wrap; }
+  .decree-attach { margin-top:18px; background:#eef3ff; border-radius:12px; padding:14px; font-size:15px; color:#1f2329; word-break:break-all; }
+  .decree-attach button { width:100%; margin-top:10px; background:#317fff; color:#fff; }
+  .decree-hint { margin:12px 0 0; font-size:12.5px; color:#d0d9e8; }
+  .decree-close { margin-top:14px; background:#fff; color:#1f2329; padding:12px 34px; font-size:17px; }
+  .msg-head { color:#8a94a6; font-size:12.5px; margin-bottom:3px; }
+  .msg-body { white-space:pre-wrap; word-break:break-word; font-size:15px; }
+  .msg-attach { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; font-size:13.5px; color:#42526b; }
+  .msg-attach button { padding:5px 10px; font-size:12.5px; border-radius:8px; background:#317fff; color:#fff; }
   @media (min-width:560px) { main { max-width:520px; margin:0 auto; } }
 </style>
 </head>
@@ -143,9 +157,10 @@ internal static class RemotePage
     </section>
 
     <section class="card" id="messageCard">
-      <h2>与主端互发消息</h2>
-      <p class="muted">文字、图片、视频、文件都可以；多个文件会逐个发送。主端也可以发到这里来。</p>
-      <ul class="list" id="msgList" style="max-height:240px;overflow:auto;margin-top:10px"></ul>
+      <h2>传旨 / 与老师对话</h2>
+      <p class="muted">你的消息会以全屏传旨提醒老师；老师发来的传旨也会立即全屏提醒你。图片、视频、文件需点击「确认接收」后再选择保存位置。</p>
+      <p class="muted" id="historyHint" style="margin-top:4px"></p>
+      <ul class="list" id="msgList" style="max-height:300px;overflow:auto;margin-top:10px"></ul>
       <textarea id="msgText" maxlength="4000" placeholder="输入消息…"
                 style="width:100%;min-height:70px;margin-top:10px;padding:10px;border:1px solid #dbe4f2;border-radius:10px;font:inherit;resize:vertical;outline:none"></textarea>
       <div class="row" style="margin-top:8px;gap:8px">
@@ -176,6 +191,22 @@ internal static class RemotePage
   </div>
 </main>
 <div id="toast"></div>
+<div id="decreeOverlay" class="hidden" role="dialog" aria-modal="true">
+  <div class="decree-box">
+    <div class="decree-title">传 旨</div>
+    <div class="decree-sender" id="decreeSender"></div>
+    <div class="decree-card">
+      <div class="decree-body" id="decreeBody"></div>
+      <div class="decree-attach hidden" id="decreeAttach">
+        <div id="decreeAttachName"></div>
+        <button id="decreeReceiveBtn" onclick="confirmAlertFile()">确认接收…</button>
+        <div id="decreeAttachHint" class="muted" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <p class="decree-hint" id="decreeHint"></p>
+    <button class="decree-close" onclick="closeDecreeAlert()">关 闭</button>
+  </div>
+</div>
 
 <script>
 const TOKEN_KEY = "banji_remote_token";
@@ -256,7 +287,7 @@ async function pair() {
   if (!/^\d{6}$/.test(code)) { $("pairHint").textContent = "请输入 6 位数字配对码"; return; }
   $("pairHint").textContent = "连接中…";
   const r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({code, clientId:getClientId(), clientName:detectClientName()}) });
+    body: JSON.stringify({code, clientId:getClientId(), clientName:detectClientName(), clientType:"web"}) });
   const data = await r.json().catch(() => ({ ok:false, error:"网络异常" }));
   if (!data.ok) { $("pairHint").textContent = data.error || "配对失败"; return; }
   token = data.token;
@@ -270,10 +301,15 @@ function enterApp() {
   $("app").classList.remove("hidden");
   if (timer) clearInterval(timer);
   if (uiTimer) clearInterval(uiTimer);
+  chatLastId = 0;
+  chatInitialized = false;
+  chatAlertQueue.length = 0;
+  closeDecreeAlert();
+  if ($("msgList")) $("msgList").innerHTML = "";
   timer = setInterval(refresh, 5000);
   uiTimer = setInterval(renderCountdown, 1000);
   if (window.msgTimer) clearInterval(window.msgTimer);
-  window.msgTimer = setInterval(refreshMessages, 2000);
+  window.msgTimer = setInterval(refreshMessages, 1500);
   refreshMessages();
   refresh();
 }
@@ -283,6 +319,9 @@ function logout(show = true) {
   if (timer) { clearInterval(timer); timer = null; }
   if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
   if (window.msgTimer) { clearInterval(window.msgTimer); window.msgTimer = null; }
+  chatInitialized = false;
+  chatAlertQueue.length = 0;
+  closeDecreeAlert();
   $("app").classList.add("hidden");
   $("pairCard").classList.remove("hidden");
   if (show) showToast("已断开");
@@ -486,26 +525,75 @@ $("petBtn").onclick = () => toggleAction("pet");
 $("tableBtn").onclick = () => toggleAction("table");
 
 let chatLastId = 0;
+let chatInitialized = false;
+let chatHistoryLimit = 500;
+const chatAlertQueue = [];
+let chatAlertShowing = false;
+let chatAlertTimer = null;
+let chatAlertMsg = null;
+let chatSaving = false;
+const BASE_TITLE = "ClassPilot · 手机遥控";
+
+function formatBytes(n) {
+  if (!n) return "0 B";
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+
+function appendChatMessage(list, m) {
+  const li = document.createElement("li");
+  li.style.display = "block";
+  const head = document.createElement("div");
+  head.className = "msg-head";
+  const arrow = m.direction === "out"
+    ? (m.toAll ? "主端 → 所有人" : "主端 → 我")
+    : ("来自 " + (m.sender || "远端"));
+  head.textContent = "[" + m.time + "] " + arrow;
+  const body = document.createElement("div");
+  body.className = "msg-body";
+  body.textContent = m.text;
+  li.appendChild(head);
+  li.appendChild(body);
+  if (m.attachmentId) {
+    const box = document.createElement("div");
+    box.className = "msg-attach";
+    const name = document.createElement("span");
+    name.textContent = "📎 " + (m.attachmentName || "附件") + "（" + formatBytes(m.attachmentSize) + "）";
+    box.appendChild(name);
+    if (m.direction === "out") {
+      const btn = document.createElement("button");
+      btn.textContent = "确认接收";
+      btn.onclick = () => { receiveChatFile(m, btn); };
+      box.appendChild(btn);
+    } else {
+      const sent = document.createElement("span");
+      sent.className = "muted";
+      sent.textContent = "已发送";
+      box.appendChild(sent);
+    }
+    li.appendChild(box);
+  }
+  list.appendChild(li);
+}
+
 async function refreshMessages() {
   if (!token) return;
   const { data } = await api("/api/messages?after=" + chatLastId);
   if (!data || !data.ok) return;
   const list = $("msgList");
   if (!list) return;
+  if (data.historyLimit) {
+    chatHistoryLimit = data.historyLimit;
+    $("historyHint").textContent = "主端保留最近 " + chatHistoryLimit + " 条对话；超出后自动顶掉最早的记录。";
+  }
   (data.messages || []).forEach(m => {
     chatLastId = Math.max(chatLastId, m.id);
-    const li = document.createElement("li");
-    const arrow = m.direction === "out" ? (m.toAll ? "主端 → 所有人" : "主端 → 我") : (m.sender + " → 主端");
-    li.textContent = "[" + m.time + "] " + arrow + "：" + m.text;
-    if (m.attachmentId) {
-      const a = document.createElement("a");
-      a.textContent = " 📎 " + m.attachmentName + "（点击下载）";
-      a.href = "javascript:void(0)";
-      a.onclick = () => downloadChatFile(m.attachmentId, m.attachmentName);
-      li.appendChild(a);
-    }
-    list.appendChild(li);
+    appendChatMessage(list, m);
+    if (chatInitialized && m.direction === "out") enqueueDecreeAlert(m);
   });
+  while (list.children.length > chatHistoryLimit) list.removeChild(list.firstElementChild);
+  chatInitialized = true;
   if (data.messages && data.messages.length) list.scrollTop = list.scrollHeight;
 }
 function bytesToBase64(u8) {
@@ -552,23 +640,150 @@ async function sendChatMessage() {
     await refreshMessages();
   } catch (e) { $("msgHint").textContent = e.message || "发送失败"; }
 }
-async function downloadChatFile(id, name) {
-  $("msgHint").textContent = "下载中…";
+async function receiveChatFile(m, btn) {
+  if (chatSaving) { showToast("已有文件正在接收，请稍候"); return null; }
+  let handle = null;
+  if (window.showSaveFilePicker) {
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: m.attachmentName || "attachment" });
+    } catch (e) {
+      if (e && e.name === "AbortError") return null;
+      showToast("无法打开保存位置选择框：" + (e && e.message ? e.message : "未知错误"));
+    }
+  }
+  chatSaving = true;
+  if (btn) { btn.disabled = true; btn.textContent = "接收中…"; }
+  $("msgHint").textContent = "正在接收 " + (m.attachmentName || "文件") + "…";
   try {
-    let offset = 0, chunks = [];
+    let offset = 0; const chunks = []; let total = 0;
     while (true) {
-      const { data } = await api("/api/files/get?id=" + encodeURIComponent(id) + "&offset=" + offset + "&count=524288");
-      if (!data || !data.ok) throw new Error("下载失败");
+      const { data } = await api("/api/files/get?id=" + encodeURIComponent(m.attachmentId) + "&offset=" + offset + "&count=524288");
+      if (!data || !data.ok) throw new Error((data && data.error) || "附件不可用");
       const bytes = base64ToBytes(data.data);
-      chunks.push(bytes); offset += bytes.length;
+      chunks.push(bytes); offset += bytes.length; total = data.total || total;
+      $("msgHint").textContent = "正在接收 " + (m.attachmentName || "文件") + "… " + Math.min(100, Math.round(offset * 100 / Math.max(1, total))) + "%";
       if (data.eof || bytes.length === 0) break;
     }
-    const blob = new Blob(chunks);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name || "attachment";
-    document.body.appendChild(a); a.click(); a.remove();
-    $("msgHint").textContent = "下载完成";
-  } catch (e) { $("msgHint").textContent = e.message || "下载失败"; }
+    const blob = new Blob(chunks, { type: "application/octet-stream" });
+    if (handle) {
+      const w = await handle.createWritable();
+      await w.write(blob); await w.close();
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = m.attachmentName || "attachment";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    $("msgHint").textContent = handle
+      ? "已接收并保存：" + (handle.name || m.attachmentName)
+      : "已确认接收，浏览器正在下载（不支持选择保存位置时保存到默认下载目录）";
+    return handle ? (handle.name || m.attachmentName || "已保存") : (m.attachmentName || "已下载");
+  } catch (e) {
+    $("msgHint").textContent = "接收失败：" + (e && e.message ? e.message : "未知错误");
+    return null;
+  } finally {
+    chatSaving = false;
+    if (btn) { btn.disabled = false; btn.textContent = "确认接收"; }
+  }
+}
+
+function playDecreeCue(m) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      [0, 0.35, 0.7].forEach((t, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = i === 2 ? 880 : 660;
+        g.gain.setValueAtTime(0.0001, now + t);
+        g.gain.exponentialRampToValueAtTime(0.25, now + t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.28);
+        o.connect(g); g.connect(ctx.destination); o.start(now + t); o.stop(now + t + 0.32);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (e) { } }, 1800);
+    }
+  } catch (e) { }
+  try {
+    if (window.speechSynthesis && m.text) {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(m.text);
+      u.lang = "zh-CN";
+      speechSynthesis.speak(u);
+    }
+  } catch (e) { }
+  try {
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      const n = new Notification("ClassPilot 传旨", { body: (m.sender || "老师") + "：" + (m.text || "发来一个文件") });
+      n.onclick = () => { window.focus(); n.close(); };
+    }
+  } catch (e) { }
+}
+
+function enqueueDecreeAlert(m) {
+  chatAlertQueue.push(m);
+  if (!chatAlertShowing) showNextDecreeAlert();
+}
+
+function showNextDecreeAlert() {
+  const m = chatAlertQueue.shift();
+  if (!m) { chatAlertShowing = false; $("decreeOverlay").classList.add("hidden"); return; }
+  chatAlertShowing = true;
+  chatAlertMsg = m;
+  $("decreeSender").textContent = "来自 " + (m.sender || "老师") + " · " + (m.time || "");
+  $("decreeBody").textContent = m.text || "发来一个文件";
+  const attach = $("decreeAttach");
+  if (m.attachmentId) {
+    attach.classList.remove("hidden");
+    $("decreeAttachName").textContent = "📎 " + (m.attachmentName || "附件") + "（" + formatBytes(m.attachmentSize) + "）";
+    $("decreeReceiveBtn").classList.remove("hidden");
+    $("decreeReceiveBtn").disabled = false;
+    $("decreeReceiveBtn").textContent = "确认接收…";
+    $("decreeAttachHint").textContent = "";
+  } else {
+    attach.classList.add("hidden");
+  }
+  $("decreeOverlay").classList.remove("hidden");
+  document.title = "【传旨】" + (m.text || "新消息").slice(0, 24);
+  let remaining = m.attachmentId ? 20 : 15;
+  $("decreeHint").textContent = remaining + " 秒后自动关闭";
+  if (chatAlertTimer) clearInterval(chatAlertTimer);
+  chatAlertTimer = setInterval(() => {
+    remaining--;
+    if (remaining <= 0) { closeDecreeAlert(); return; }
+    $("decreeHint").textContent = remaining + " 秒后自动关闭";
+  }, 1000);
+  playDecreeCue(m);
+}
+
+function closeDecreeAlert() {
+  if (chatAlertTimer) { clearInterval(chatAlertTimer); chatAlertTimer = null; }
+  if ($("decreeOverlay")) $("decreeOverlay").classList.add("hidden");
+  document.title = BASE_TITLE;
+  chatAlertMsg = null;
+  chatAlertShowing = false;
+  if (chatAlertQueue.length) setTimeout(showNextDecreeAlert, 200);
+}
+
+async function confirmAlertFile() {
+  if (!chatAlertMsg) return;
+  if (chatAlertTimer) { clearInterval(chatAlertTimer); chatAlertTimer = null; }
+  const m = chatAlertMsg;
+  const btn = $("decreeReceiveBtn");
+  btn.disabled = true;
+  btn.textContent = "请选择保存位置…";
+  $("decreeAttachHint").textContent = "";
+  $("decreeHint").textContent = "正在接收附件";
+  const saved = await receiveChatFile(m, btn);
+  if (!saved) {
+    btn.disabled = false;
+    btn.textContent = "确认接收…";
+    $("decreeHint").textContent = "可稍后在对话记录里再次点击「确认接收」";
+    return;
+  }
+  btn.classList.add("hidden");
+  $("decreeAttachHint").textContent = "已接收：" + saved;
+  $("decreeHint").textContent = "点「关 闭」继续";
 }
 
 // URL 里带 ?pair=123456 时自动配对（扫码直接进）

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -16,13 +17,27 @@ public partial class RemoteDecreeWindow : Window
 {
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _ttsStartTimer;
+    private readonly Func<string?>? _confirmReceive;
     private SystemVolume.VolumeSnapshot? _volumeSnapshot;
     private int _remaining;
 
-    public RemoteDecreeWindow(string message, int seconds)
+    public RemoteDecreeWindow(string message, int seconds, string sender = "", string attachmentName = "",
+        long attachmentSize = 0, Func<string?>? confirmReceive = null)
     {
         InitializeComponent();
         MessageText.Text = message;
+        _confirmReceive = confirmReceive;
+        if (!string.IsNullOrWhiteSpace(sender))
+        {
+            SenderText.Text = "来自 " + sender;
+            SenderText.Visibility = Visibility.Visible;
+        }
+        if (!string.IsNullOrEmpty(attachmentName) || confirmReceive is not null)
+        {
+            AttachmentText.Text = $"📎 {attachmentName}（{FormatSize(attachmentSize)}）\n点击「确认接收…」后选择保存位置";
+            AttachmentPanel.Visibility = Visibility.Visible;
+            if (confirmReceive is null) ConfirmReceiveButton.Visibility = Visibility.Collapsed;
+        }
         _remaining = Math.Clamp(seconds, 1, 300);
         HintText.Text = $"{_remaining} 秒后自动关闭";
         _timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
@@ -45,7 +60,7 @@ public partial class RemoteDecreeWindow : Window
         };
         KeyDown += (_, e) =>
         {
-            if (e.Key is Key.Escape or Key.Enter or Key.Space)
+            if (e.Key == Key.Escape || ((e.Key is Key.Enter or Key.Space) && Keyboard.FocusedElement is not Button))
             {
                 Close();
                 e.Handled = true;
@@ -136,6 +151,42 @@ public partial class RemoteDecreeWindow : Window
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnConfirmReceiveClick(object sender, RoutedEventArgs e)
+    {
+        if (_confirmReceive is null) return;
+        _timer.Stop();
+        ConfirmReceiveButton.IsEnabled = false;
+        AttachmentHint.Text = "请选择保存位置…";
+        AttachmentHint.Visibility = Visibility.Visible;
+        HintText.Text = "正在确认接收附件";
+        try
+        {
+            var saved = _confirmReceive();
+            if (string.IsNullOrEmpty(saved))
+            {
+                ConfirmReceiveButton.IsEnabled = true;
+                AttachmentHint.Text = "已取消接收；可稍后在「远端消息…」里点击确认接收。";
+                _remaining = Math.Max(_remaining, 8);
+                HintText.Text = $"{_remaining} 秒后自动关闭";
+                _timer.Start();
+                return;
+            }
+            ConfirmReceiveButton.Visibility = Visibility.Collapsed;
+            AttachmentHint.Text = "已接收并保存到：\n" + saved;
+            HintText.Text = "已接收 · 点「关 闭」或按 Esc 关闭";
+        }
+        catch (Exception ex)
+        {
+            ConfirmReceiveButton.IsEnabled = true;
+            AttachmentHint.Text = "接收失败：" + ex.Message;
+            HintText.Text = "点「关 闭」或按 Esc 关闭";
+        }
+    }
+
+    private static string FormatSize(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.0} MB"
+        : bytes >= 1024 ? $"{bytes / 1024.0:0.0} KB" : $"{bytes} B";
 
     private void CaptureBlurredBackdrop()
     {

@@ -342,13 +342,14 @@ public sealed class RemoteControlService : IDisposable
             if (request.Method == "GET" && path == "/api/messages")
             {
                 long.TryParse(request.GetQuery("after"), out var after);
-                var list = Messages.GetAfterForClient(after, session.ClientId);
+                var list = Messages.GetAfterForClient(after, session.ClientId, 200, session.ReceivesTeacherRelay);
                 await WriteJsonAsync(stream, 200, new
                 {
                     ok = true,
+                    historyLimit = Messages.HistoryLimit,
                     messages = list.Select(m => new
                     {
-                        id = m.Id, direction = m.Direction, sender = m.Sender, text = m.Text,
+                        id = m.Id, direction = m.Direction, sender = m.Sender, senderId = m.SenderId, text = m.Text,
                         time = m.Time.ToString("yyyy-MM-dd HH:mm:ss"), attachmentId = m.AttachmentId,
                         attachmentName = m.AttachmentName, attachmentSize = m.AttachmentSize,
                         toAll = m.ToAll || (m.Direction == "out" && m.RecipientIds.Count == 0)
@@ -411,7 +412,7 @@ public sealed class RemoteControlService : IDisposable
                 var id = request.GetQuery("id");
                 long.TryParse(request.GetQuery("offset"), out var offset);
                 if (!int.TryParse(request.GetQuery("count"), out var count)) count = 512 * 1024;
-                if (!Messages.TryReadAttachment(id, offset, count, out var data, out var total, out var name, session.ClientId))
+                if (!Messages.TryReadAttachment(id, offset, count, out var data, out var total, out var name, session.ClientId, session.ReceivesTeacherRelay))
                 { await WriteJsonAsync(stream, 404, new { ok = false, error = "附件不存在" }); return; }
                 await WriteJsonAsync(stream, 200, new
                 {
@@ -433,12 +434,14 @@ public sealed class RemoteControlService : IDisposable
         string? code = null;
         string? clientId = null;
         string? clientName = null;
+        string? clientType = null;
         try
         {
             using var doc = JsonDocument.Parse(request.Body);
             if (doc.RootElement.TryGetProperty("code", out var codeEl)) code = codeEl.GetString();
             if (doc.RootElement.TryGetProperty("clientId", out var cidEl)) clientId = cidEl.GetString();
             if (doc.RootElement.TryGetProperty("clientName", out var cnEl)) clientName = cnEl.GetString();
+            if (doc.RootElement.TryGetProperty("clientType", out var ctEl)) clientType = ctEl.GetString();
         }
         catch (JsonException) { /* fallthrough */ }
 
@@ -462,7 +465,7 @@ public sealed class RemoteControlService : IDisposable
                 {
                     _pairs.Remove(code.Trim());
                     var token = Guid.NewGuid().ToString("N");
-                    created = new SessionEntry(pair.Role, token, request.RemoteIp, clientId: clientId, clientName: clientName);
+                    created = new SessionEntry(pair.Role, token, request.RemoteIp, clientId: clientId, clientName: clientName, clientType: clientType);
                     _sessions[token] = created;
                 }
             }
@@ -474,7 +477,7 @@ public sealed class RemoteControlService : IDisposable
             if (permanent is not null)
             {
                 var token = Guid.NewGuid().ToString("N");
-                created = new SessionEntry(RemoteRole.Manager, token, request.RemoteIp, permanent, clientId, clientName);
+                created = new SessionEntry(RemoteRole.Manager, token, request.RemoteIp, permanent, clientId, clientName, clientType);
                 lock (_gate) _sessions[token] = created;
             }
         }
@@ -496,6 +499,8 @@ public sealed class RemoteControlService : IDisposable
             greeting = created.OwnerName.Length > 0 ? $"您好，{created.OwnerName}！" : "",
             clientId = created.ClientId,
             clientName = created.ClientName,
+            permanent = created.HasPermanentKey,
+            teacherRelay = created.ReceivesTeacherRelay,
             url = Url
         });
     }
@@ -928,13 +933,14 @@ public sealed class RemoteControlService : IDisposable
     private sealed class SessionEntry
     {
         public SessionEntry(RemoteRole role, string token, string ip, PermanentAccessKey? permanent = null,
-            string? clientId = null, string? clientName = null)
+            string? clientId = null, string? clientName = null, string? clientType = null)
         {
             Role = role;
             Token = token;
             Ip = ip;
             ClientId = NormalizeClientId(clientId, token);
             ClientName = NormalizeClientName(clientName);
+            ClientType = NormalizeClientType(clientType);
             CreatedAt = DateTime.Now;
             LastSeen = DateTime.Now;
             KeyId = permanent?.Id ?? "";
@@ -950,6 +956,7 @@ public sealed class RemoteControlService : IDisposable
         /// <summary>远端自报的稳定客户端 ID；旧客户端未上报时退化为本次会话 token。</summary>
         public string ClientId { get; }
         public string ClientName { get; }
+        public string ClientType { get; }
         public DateTime CreatedAt { get; }
         public DateTime LastSeen { get; set; }
         public string KeyId { get; }
@@ -959,6 +966,8 @@ public sealed class RemoteControlService : IDisposable
         public bool IsDeveloper { get; }
         public bool HasPermanentKey => !string.IsNullOrEmpty(KeyId);
         public bool CanDeleteOtherKeys => IsDeveloper || IsClassTeacher;
+        /// <summary>v1.13.0：使用永久密钥登录的老师单文件客户端，同时接收所有学生发给主端的来信。</summary>
+        public bool ReceivesTeacherRelay => HasPermanentKey && string.Equals(ClientType, "windows-remote", StringComparison.Ordinal);
         public string DisplayName
         {
             get
@@ -983,6 +992,13 @@ public sealed class RemoteControlService : IDisposable
             var value = new string((raw ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
             if (value.Length > 40) value = value[..40];
             return value.Length == 0 ? "远端设备" : value;
+        }
+
+        private static string NormalizeClientType(string? raw)
+        {
+            var value = (raw ?? "").Trim().ToLowerInvariant();
+            if (value.Length > 24) value = value[..24];
+            return value is "windows-remote" or "web" ? value : "";
         }
     }
 }

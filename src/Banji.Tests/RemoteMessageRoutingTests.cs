@@ -110,4 +110,83 @@ public static class RemoteMessageRoutingTests
             Cleanup(root);
         }
     }
+
+    [BanjiTest(Name = "v1.13.0 保留条数可调，超出自动顶掉最早记录并清理旧附件")]
+    public static void v1130保留条数裁剪()
+    {
+        var root = NewRoot();
+        var source = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "banji-ret-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            System.IO.File.WriteAllText(source, "old attachment");
+            var store = new RemoteMessageStore(root);
+            store.SetHistoryLimit(20);
+            var m1 = store.AddOutgoing("带附件1", source, toAll: true);
+            var file1 = System.IO.Directory.EnumerateFiles(store.FilesDirectory, m1.Id + "_*").FirstOrDefault();
+            Assert.NotNull(file1);
+            var kept = new List<long>();
+            for (var i = 2; i <= 21; i++) kept.Add(store.AddOutgoing(i.ToString(), toAll: true).Id);
+            Assert.Equal(20, store.HistoryLimit);
+
+            Assert.True(store.GetAfter(0).Select(m => m.Id).SequenceEqual(kept));
+            Assert.False(System.IO.File.Exists(file1!), "被顶掉记录的附件应删除");
+
+            var reloaded = new RemoteMessageStore(root);
+            Assert.True(reloaded.GetAfter(0).Select(m => m.Id).SequenceEqual(kept));
+            Assert.False(reloaded.TryReadAttachment(m1.AttachmentId, 0, 1024, out _, out _, out _));
+        }
+        finally
+        {
+            try { System.IO.File.Delete(source); } catch { /* ignore */ }
+            Cleanup(root);
+        }
+    }
+
+    [BanjiTest(Name = "v1.13.0 老师设备可接收全部学生来信及其附件")]
+    public static void v1130老师中继可见性()
+    {
+        var root = NewRoot();
+        var source = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "banji-relay-" + Guid.NewGuid().ToString("N") + ".txt");
+        var dest = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "banji-relay-copy-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            System.IO.File.WriteAllText(source, "student homework");
+            var store = new RemoteMessageStore(root);
+            var fromA = store.AddIncoming("A 的作业", "学生A", source, "homework.txt", senderId: "student-a");
+            var fromB = store.AddIncoming("B 的留言", "学生B", senderId: "student-b");
+            var toTeacher = store.AddOutgoing("给老师的话", toAll: false, recipientIds: new[] { "teacher" }, recipientNames: new[] { "老师电脑" });
+
+            Assert.True(store.GetAfterForClient(0, "student-a").Select(m => m.Id).SequenceEqual(new[] { fromA.Id }));
+            Assert.True(store.GetAfterForClient(0, "student-b").Select(m => m.Id).SequenceEqual(new[] { fromB.Id }));
+            Assert.True(store.GetAfterForClient(0, "teacher", includeAllIncoming: true).Select(m => m.Id)
+                .SequenceEqual(new[] { fromA.Id, fromB.Id, toTeacher.Id }));
+            Assert.False(store.GetAfterForClient(0, "teacher", includeAllIncoming: false).Any(m => m.Id == fromA.Id));
+
+            Assert.False(store.TryReadAttachment(fromA.AttachmentId, 0, 1024, out _, out _, out _, "student-b", includeAllIncoming: false));
+            Assert.True(store.TryReadAttachment(fromA.AttachmentId, 0, 1024, out _, out _, out _, "teacher", includeAllIncoming: true));
+            Assert.True(store.TryCopyAttachmentTo(fromA.AttachmentId, dest, "teacher", includeAllIncoming: true));
+            Assert.Equal("student homework", System.IO.File.ReadAllText(dest));
+            Assert.False(store.TryCopyAttachmentTo(fromA.AttachmentId, dest, "student-b", includeAllIncoming: false));
+        }
+        finally
+        {
+            try { System.IO.File.Delete(source); } catch { /* ignore */ }
+            try { System.IO.File.Delete(dest); } catch { /* ignore */ }
+            Cleanup(root);
+        }
+    }
+
+    [BanjiTest(Name = "v1.13.0 对话保留条数默认 500 并限制在 20~10000")]
+    public static void v1130保留设置默认值()
+    {
+        var s = new Banji.Core.Settings.AppSettings();
+        s.Normalize();
+        Assert.Equal(500, s.RemoteMessageHistoryLimit);
+        s.RemoteMessageHistoryLimit = 1;
+        s.Normalize();
+        Assert.Equal(20, s.RemoteMessageHistoryLimit);
+        s.RemoteMessageHistoryLimit = 99999;
+        s.Normalize();
+        Assert.Equal(10000, s.RemoteMessageHistoryLimit);
+    }
 }

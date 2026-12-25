@@ -56,7 +56,14 @@
             <Button x:Name="SendButton" Grid.Column="1" Content="发送" Margin="8,0,0,0" Padding="20,6" Background="#317FFF" Foreground="White" BorderThickness="0" Click="OnSendClick" />
             <Button x:Name="AttachButton" Grid.Column="2" Content="发送文件…" Margin="8,0,0,0" Padding="12,6" Click="OnAttachClick" />
         </Grid>
-        <TextBlock Grid.Row="4" Margin="4,8,0,0" FontSize="11" Foreground="#7A879B"
-                   Text="默认发送给所有人；取消勾选“所有人”后，可勾选一个或多个远端分别发送。" />
+        <DockPanel Grid.Row="4" Margin="4,8,0,0" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="保留最近" FontSize="11" Foreground="#7A879B" VerticalAlignment="Center" />
+                <ComboBox x:Name="RetentionBox" Width="76" Margin="6,0" FontSize="11" SelectionChanged="OnRetentionChanged" />
+                <TextBlock Text="条对话（超出自动顶掉）" FontSize="11" Foreground="#7A879B" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock FontSize="11" Foreground="#7A879B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Text="默认发送给所有人；取消勾选“所有人”后，可勾选一个或多个远端分别发送。" />
+        </DockPanel>
     </Grid>
 </Window>

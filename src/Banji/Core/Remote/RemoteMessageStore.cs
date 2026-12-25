@@ -24,7 +24,7 @@ public sealed class RemoteMessage
     public string ContentType { get; set; } = "";
 }
 
-/// <summary>v1.12.0：主端↔远端双向消息与附件存储（本地 JSON + remote-files 目录）。v1.12.1 支持定向发送。</summary>
+/// <summary>v1.12.0：主端↔远端双向消息与附件存储（本地 JSON + remote-files 目录）。v1.12.1 支持定向发送；v1.13.0 支持可调保留条数。</summary>
 public sealed class RemoteMessageStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -32,12 +32,25 @@ public sealed class RemoteMessageStore
     private readonly List<RemoteMessage> _messages = new();
     private readonly Dictionary<string, UploadInfo> _uploads = new();
     private long _nextId = 1;
+    private int _historyLimit = 500;
     private readonly string _jsonPath;
     private readonly string _filesDir;
     private readonly string _uploadsDir;
 
     public event EventHandler<RemoteMessage>? MessageAdded;
     public string FilesDirectory => _filesDir;
+    /// <summary>v1.13.0：对话记录最多保留多少条（超出后自动顶掉最早的记录及其附件）。</summary>
+    public int HistoryLimit { get { lock (_gate) return _historyLimit; } }
+
+    public void SetHistoryLimit(int limit)
+    {
+        lock (_gate)
+        {
+            _historyLimit = Math.Clamp(limit, 20, 10000);
+            TrimLocked();
+            Save();
+        }
+    }
 
     private sealed class UploadInfo { public string Name = ""; public long Size; public long Received; }
 
@@ -76,12 +89,13 @@ public sealed class RemoteMessageStore
         lock (_gate) return _messages.Where(m => m.Id > afterId).OrderBy(m => m.Id).Take(Math.Clamp(limit, 1, 500)).ToList();
     }
 
-    /// <summary>某个远端会话能看到的消息：主端发给所有人或发给自己的；自己发给主端的；以及旧版本未区分对象的兼容消息。</summary>
-    public IReadOnlyList<RemoteMessage> GetAfterForClient(long afterId, string? clientId, int limit = 200)
+    /// <summary>某个远端会话能看到的消息：主端发给所有人或发给自己的；自己发给主端的；以及旧版本未区分对象的兼容消息。
+    /// 老师单文件客户端（includeAllIncoming=true）额外能看到所有学生发给主端的来信。</summary>
+    public IReadOnlyList<RemoteMessage> GetAfterForClient(long afterId, string? clientId, int limit = 200, bool includeAllIncoming = false)
     {
         var id = clientId ?? "";
         lock (_gate)
-            return _messages.Where(m => m.Id > afterId && IsVisibleToClient(m, id))
+            return _messages.Where(m => m.Id > afterId && (IsVisibleToClient(m, id) || (includeAllIncoming && m.Direction == "in")))
                 .OrderBy(m => m.Id).Take(Math.Clamp(limit, 1, 500)).ToList();
     }
 
@@ -124,7 +138,7 @@ public sealed class RemoteMessageStore
                 msg.AttachmentSize = new FileInfo(dest).Length;
             }
             _messages.Add(msg);
-            if (_messages.Count > 2000) _messages.RemoveRange(0, _messages.Count - 2000);
+            TrimLocked();
             Save();
         }
         MessageAdded?.Invoke(this, msg);
@@ -164,7 +178,7 @@ public sealed class RemoteMessageStore
                 msg.AttachmentSize = new FileInfo(dest).Length;
             }
             _messages.Add(msg);
-            if (_messages.Count > 2000) _messages.RemoveRange(0, _messages.Count - 2000);
+            TrimLocked();
             Save();
         }
         MessageAdded?.Invoke(this, msg);
@@ -209,7 +223,7 @@ public sealed class RemoteMessageStore
         return msg;
     }
 
-    public bool TryReadAttachment(string id, long offset, int count, out byte[] data, out long total, out string name, string? clientId = null)
+    public bool TryReadAttachment(string id, long offset, int count, out byte[] data, out long total, out string name, string? clientId = null, bool includeAllIncoming = false)
     {
         data = Array.Empty<byte>(); total = 0; name = "";
         lock (_gate)
@@ -217,7 +231,7 @@ public sealed class RemoteMessageStore
             if (!long.TryParse(id, out var msgId)) return false;
             var msg = _messages.FirstOrDefault(m => m.Id == msgId && m.AttachmentId.Length > 0);
             if (msg is null) return false;
-            if (clientId is not null && !IsVisibleToClient(msg, clientId)) return false;
+            if (clientId is not null && !IsVisibleToClient(msg, clientId) && !(includeAllIncoming && msg.Direction == "in")) return false;
             var file = Directory.EnumerateFiles(_filesDir, msg.Id + "_*").FirstOrDefault();
             if (file is null) return false;
             var fi = new FileInfo(file);
@@ -232,6 +246,43 @@ public sealed class RemoteMessageStore
             while (read < len) { var n = fs.Read(data, read, len - read); if (n <= 0) break; read += n; }
             if (read < len) Array.Resize(ref data, read);
             return true;
+        }
+    }
+
+    /// <summary>主端确认接收附件时，把已暂存的附件复制到用户选择的位置。</summary>
+    public bool TryCopyAttachmentTo(string id, string destinationPath, string? clientId = null, bool includeAllIncoming = false)
+    {
+        if (string.IsNullOrWhiteSpace(destinationPath)) return false;
+        string? file;
+        lock (_gate)
+        {
+            if (!long.TryParse(id, out var msgId)) return false;
+            var msg = _messages.FirstOrDefault(m => m.Id == msgId && m.AttachmentId.Length > 0);
+            if (msg is null) return false;
+            if (clientId is not null && !IsVisibleToClient(msg, clientId) && !(includeAllIncoming && msg.Direction == "in")) return false;
+            file = Directory.EnumerateFiles(_filesDir, msg.Id + "_*").FirstOrDefault();
+        }
+        if (file is null) return false;
+        var dir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.Copy(file, destinationPath, overwrite: true);
+        return true;
+    }
+
+    private void TrimLocked()
+    {
+        while (_messages.Count > _historyLimit)
+        {
+            var old = _messages[0];
+            _messages.RemoveAt(0);
+            if (!string.IsNullOrEmpty(old.AttachmentId))
+            {
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(_filesDir, old.Id + "_*")) File.Delete(file);
+                }
+                catch (Exception ex) { Log.Warn("清理被顶掉的旧附件失败：" + ex.Message); }
+            }
         }
     }
 

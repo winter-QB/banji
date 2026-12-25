@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Banji.Core.Abstractions;
 using Banji.Core.Ai;
 using Banji.Core.Duty;
@@ -70,6 +71,8 @@ public sealed class AppServices
 
     private readonly List<Window> _windows = new();
     private readonly Dictionary<Window, DateTime> _shownAt = new();
+    private readonly Queue<RemoteMessage> _remoteAlertQueue = new();
+    private bool _remoteAlertShowing;
 
     private AppServices(
         ISettingsService settings,
@@ -229,17 +232,17 @@ public sealed class AppServices
         try
         {
             RemoteControl = new RemoteControlService();
+            RemoteControl.Messages.SetHistoryLimit(Settings.Current.RemoteMessageHistoryLimit);
             RemoteControl.Messages.MessageAdded += (_, m) =>
             {
                 if (!string.Equals(m.Direction, "in", StringComparison.Ordinal)) return;
                 try
                 {
-                    RunOnUi(() => Notices.ShowToast(new NoticeToast
+                    RunOnUi(() =>
                     {
-                        Title = "远端消息 · " + m.Sender,
-                        Message = string.IsNullOrWhiteSpace(m.Text) ? "发来一个文件" : m.Text,
-                        HoldMilliseconds = Math.Max(4000, Settings.Current.NoticeBubbleHoldSeconds * 1000)
-                    }));
+                        _remoteAlertQueue.Enqueue(m);
+                        ShowNextRemoteAlert();
+                    });
                 }
                 catch { /* ignore */ }
             };
@@ -509,6 +512,63 @@ public sealed class AppServices
     /// <summary>v1.8.0：手机遥控管理窗口。</summary>
     public RemoteControlWindow ShowRemoteControlWindow() => ShowWindow(() => new RemoteControlWindow());
     public RemoteMessagesWindow ShowRemoteMessagesWindow() => ShowWindow(() => new RemoteMessagesWindow());
+
+    /// <summary>v1.13.0：收到学生/远端来信时按“传旨”规格全屏强提醒；多个提醒排队，不覆盖。</summary>
+    private void ShowNextRemoteAlert()
+    {
+        if (_remoteAlertShowing || _remoteAlertQueue.Count == 0) return;
+        _remoteAlertShowing = true;
+        var msg = _remoteAlertQueue.Dequeue();
+        try
+        {
+            Func<string?>? confirm = string.IsNullOrEmpty(msg.AttachmentId)
+                ? null
+                : () => SaveIncomingRemoteAttachment(msg);
+            var window = new RemoteDecreeWindow(msg.Text, 15, msg.Sender, msg.AttachmentName, msg.AttachmentSize, confirm);
+            window.Closed += (_, _) =>
+            {
+                _remoteAlertShowing = false;
+                ShowNextRemoteAlert();
+            };
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            _remoteAlertShowing = false;
+            Log.Warn("显示远端传旨提醒失败：" + ex.Message);
+        }
+    }
+
+    private string? SaveIncomingRemoteAttachment(RemoteMessage msg)
+    {
+        var store = RemoteControl?.Messages;
+        if (store is null) return null;
+        var name = string.IsNullOrWhiteSpace(msg.AttachmentName) ? "attachment.bin" : Path.GetFileName(msg.AttachmentName);
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        if (name.Length == 0) name = "attachment.bin";
+        var dlg = new SaveFileDialog
+        {
+            Title = "确认接收文件 - ClassPilot",
+            FileName = name,
+            Filter = "所有文件|*.*",
+            OverwritePrompt = true
+        };
+        if (dlg.ShowDialog() != true) return null;
+        try
+        {
+            if (!store.TryCopyAttachmentTo(msg.AttachmentId, dlg.FileName))
+            {
+                MessageBox.Show("接收失败：附件可能已被清理或不存在。", "确认接收文件", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+            return dlg.FileName;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("接收失败：" + ex.Message, "确认接收文件", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
+    }
 
     /// <summary>v1.9.5：自愿捐赠页（不主动弹窗）。</summary>
     public DonateWindow ShowDonateWindow() => ShowWindow(() => new DonateWindow());

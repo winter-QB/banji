@@ -81,6 +81,8 @@ public sealed class AppSettings
     public string RemoteRelayRoom { get; set; } = "";
     /// <summary>v1.9.0：房间密钥（仅ClassPilot与中继使用，手机上不需要）。</summary>
     public string RemoteRelaySecret { get; set; } = "";
+    /// <summary>v1.13.0：对话记录最多保留多少条，超出后自动顶掉最早的记录及其附件。</summary>
+    public int RemoteMessageHistoryLimit { get; set; } = 500;
 
     // ---------------- v1.8.0：自动更新 ----------------
     /// <summary>“明天提醒我”的截止日期（此日期前不再提示）。</summary>
@@ -194,6 +196,7 @@ public sealed class AppSettings
         FocusNoteDimPercent = Math.Clamp(FocusNoteDimPercent, 0, 40);
         FocusNoteBlurRadius = Math.Clamp(FocusNoteBlurRadius, 0, 24);
         RemoteControlPort = Math.Clamp(RemoteControlPort, 1024, 65535);
+        RemoteMessageHistoryLimit = Math.Clamp(RemoteMessageHistoryLimit, 20, 10000);
         ClassDurationMinutes = Math.Clamp(ClassDurationMinutes, 1, 600);
         BellOffsetSeconds = Math.Clamp(BellOffsetSeconds, -60, 60);
         NoticeDurationSeconds = Math.Clamp(NoticeDurationSeconds, 1, 60);
