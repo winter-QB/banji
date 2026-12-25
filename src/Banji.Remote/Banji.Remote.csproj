@@ -9,6 +9,6 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>ClassPilotRemote</AssemblyName>
     <RootNamespace>Banji.Remote</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>1.12.1</Version>
   </PropertyGroup>
 </Project>

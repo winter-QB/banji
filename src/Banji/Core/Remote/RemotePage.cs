@@ -179,6 +179,23 @@ internal static class RemotePage
 
 <script>
 const TOKEN_KEY = "banji_remote_token";
+const CLIENT_ID_KEY = "banji_remote_client_id";
+function getClientId() {
+  let id = localStorage.getItem(CLIENT_ID_KEY) || "";
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) {
+    const rand = (window.crypto && crypto.getRandomValues)
+      ? Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, "0")).join("")
+      : Math.random().toString(36).slice(2, 12);
+    id = "web-" + rand;
+    localStorage.setItem(CLIENT_ID_KEY, id);
+  }
+  return id;
+}
+function detectClientName() {
+  const ua = navigator.userAgent || "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "浏览器";
+  return "网页端 · " + browser;
+}
 // 兼容：局域网根路径、/banji（无尾斜杠）、/banji/ 三种情况
 const API_BASE = (() => {
   const p = location.pathname || "/";
@@ -238,7 +255,8 @@ async function pair() {
   const code = ($("codeInput").value || "").trim();
   if (!/^\d{6}$/.test(code)) { $("pairHint").textContent = "请输入 6 位数字配对码"; return; }
   $("pairHint").textContent = "连接中…";
-  const r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({code}) });
+  const r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({code, clientId:getClientId(), clientName:detectClientName()}) });
   const data = await r.json().catch(() => ({ ok:false, error:"网络异常" }));
   if (!data.ok) { $("pairHint").textContent = data.error || "配对失败"; return; }
   token = data.token;
@@ -477,7 +495,8 @@ async function refreshMessages() {
   (data.messages || []).forEach(m => {
     chatLastId = Math.max(chatLastId, m.id);
     const li = document.createElement("li");
-    li.textContent = "[" + m.time + "] " + m.sender + "：" + m.text;
+    const arrow = m.direction === "out" ? (m.toAll ? "主端 → 所有人" : "主端 → 我") : (m.sender + " → 主端");
+    li.textContent = "[" + m.time + "] " + arrow + "：" + m.text;
     if (m.attachmentId) {
       const a = document.createElement("a");
       a.textContent = " 📎 " + m.attachmentName + "（点击下载）";

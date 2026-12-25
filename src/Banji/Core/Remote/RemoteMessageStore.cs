@@ -9,15 +9,22 @@ public sealed class RemoteMessage
     public long Id { get; set; }
     public string Direction { get; set; } = "in";
     public string Sender { get; set; } = "";
+    /// <summary>发送该消息的远端客户端稳定 ID；主端发出的消息为空。</summary>
+    public string SenderId { get; set; } = "";
     public string Text { get; set; } = "";
     public DateTime Time { get; set; } = DateTime.Now;
+    /// <summary>是否发送给所有人。旧版没有该字段的主端消息按“所有人”兼容。</summary>
+    public bool ToAll { get; set; }
+    /// <summary>定向发送对象的远端客户端 ID 列表；为空且 ToAll=false 的旧主端消息视为所有人。</summary>
+    public List<string> RecipientIds { get; set; } = new();
+    public List<string> RecipientNames { get; set; } = new();
     public string AttachmentId { get; set; } = "";
     public string AttachmentName { get; set; } = "";
     public long AttachmentSize { get; set; }
     public string ContentType { get; set; } = "";
 }
 
-/// <summary>v1.12.0：主端↔远端双向消息与附件存储（本地 JSON + remote-files 目录）。</summary>
+/// <summary>v1.12.0：主端↔远端双向消息与附件存储（本地 JSON + remote-files 目录）。v1.12.1 支持定向发送。</summary>
 public sealed class RemoteMessageStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -69,7 +76,34 @@ public sealed class RemoteMessageStore
         lock (_gate) return _messages.Where(m => m.Id > afterId).OrderBy(m => m.Id).Take(Math.Clamp(limit, 1, 500)).ToList();
     }
 
-    public RemoteMessage AddIncoming(string text, string sender, string? attachmentFile = null, string attachmentName = "", string contentType = "")
+    /// <summary>某个远端会话能看到的消息：主端发给所有人或发给自己的；自己发给主端的；以及旧版本未区分对象的兼容消息。</summary>
+    public IReadOnlyList<RemoteMessage> GetAfterForClient(long afterId, string? clientId, int limit = 200)
+    {
+        var id = clientId ?? "";
+        lock (_gate)
+            return _messages.Where(m => m.Id > afterId && IsVisibleToClient(m, id))
+                .OrderBy(m => m.Id).Take(Math.Clamp(limit, 1, 500)).ToList();
+    }
+
+    public static bool IsVisibleToClient(RemoteMessage message, string? clientId)
+    {
+        var id = clientId ?? "";
+        if (message.Direction == "out")
+        {
+            // 旧版主端消息没有 RecipientIds，也没有 ToAll 标记：保持原来的“所有人可见”。
+            if (message.ToAll || message.RecipientIds.Count == 0) return true;
+            return id.Length > 0 && message.RecipientIds.Contains(id, StringComparer.Ordinal);
+        }
+        if (message.Direction == "in")
+        {
+            // 旧版远端消息没有 SenderId：保持原来的群聊可见；新版消息只回显给发送者本人。
+            if (string.IsNullOrEmpty(message.SenderId)) return true;
+            return id.Length > 0 && string.Equals(message.SenderId, id, StringComparison.Ordinal);
+        }
+        return false;
+    }
+
+    public RemoteMessage AddIncoming(string text, string sender, string? attachmentFile = null, string attachmentName = "", string contentType = "", string senderId = "")
     {
         RemoteMessage msg;
         lock (_gate)
@@ -77,6 +111,7 @@ public sealed class RemoteMessageStore
             msg = new RemoteMessage
             {
                 Id = _nextId++, Direction = "in", Sender = sender ?? "远端", Text = text ?? "", Time = DateTime.Now,
+                SenderId = senderId ?? "",
                 AttachmentName = attachmentName ?? "", ContentType = contentType ?? ""
             };
             if (!string.IsNullOrWhiteSpace(attachmentFile) && File.Exists(attachmentFile))
@@ -96,12 +131,28 @@ public sealed class RemoteMessageStore
         return msg;
     }
 
-    public RemoteMessage AddOutgoing(string text, string? attachmentPath = null, string sender = "主端")
+    public RemoteMessage AddOutgoing(string text, string? attachmentPath = null, string sender = "主端", bool toAll = true,
+        IEnumerable<string>? recipientIds = null, IEnumerable<string>? recipientNames = null)
     {
         RemoteMessage msg;
         lock (_gate)
         {
-            msg = new RemoteMessage { Id = _nextId++, Direction = "out", Sender = sender, Text = text ?? "", Time = DateTime.Now };
+            msg = new RemoteMessage
+            {
+                Id = _nextId++, Direction = "out", Sender = sender, Text = text ?? "", Time = DateTime.Now, ToAll = toAll
+            };
+            if (!toAll)
+            {
+                var ids = (recipientIds ?? Array.Empty<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.Ordinal).ToList();
+                var names = (recipientNames ?? Array.Empty<string>()).ToList();
+                for (var i = 0; i < ids.Count; i++)
+                {
+                    msg.RecipientIds.Add(ids[i]);
+                    msg.RecipientNames.Add(i < names.Count ? names[i] : ids[i]);
+                }
+                if (msg.RecipientIds.Count == 0) throw new InvalidOperationException("请选择至少一个发送对象");
+            }
             if (!string.IsNullOrWhiteSpace(attachmentPath) && File.Exists(attachmentPath))
             {
                 var name = Path.GetFileName(attachmentPath);
@@ -142,7 +193,7 @@ public sealed class RemoteMessageStore
         }
     }
 
-    public RemoteMessage FinishUpload(string uploadId, string sender, string text = "")
+    public RemoteMessage FinishUpload(string uploadId, string sender, string text = "", string senderId = "")
     {
         string name, part;
         UploadInfo info;
@@ -154,11 +205,11 @@ public sealed class RemoteMessageStore
             _uploads.Remove(uploadId);
         }
         if (!File.Exists(part)) throw new InvalidOperationException("上传文件不存在");
-        var msg = AddIncoming(string.IsNullOrWhiteSpace(text) ? "发送了文件：" + name : text, sender, part, name);
+        var msg = AddIncoming(string.IsNullOrWhiteSpace(text) ? "发送了文件：" + name : text, sender, part, name, senderId: senderId);
         return msg;
     }
 
-    public bool TryReadAttachment(string id, long offset, int count, out byte[] data, out long total, out string name)
+    public bool TryReadAttachment(string id, long offset, int count, out byte[] data, out long total, out string name, string? clientId = null)
     {
         data = Array.Empty<byte>(); total = 0; name = "";
         lock (_gate)
@@ -166,6 +217,7 @@ public sealed class RemoteMessageStore
             if (!long.TryParse(id, out var msgId)) return false;
             var msg = _messages.FirstOrDefault(m => m.Id == msgId && m.AttachmentId.Length > 0);
             if (msg is null) return false;
+            if (clientId is not null && !IsVisibleToClient(msg, clientId)) return false;
             var file = Directory.EnumerateFiles(_filesDir, msg.Id + "_*").FirstOrDefault();
             if (file is null) return false;
             var fi = new FileInfo(file);

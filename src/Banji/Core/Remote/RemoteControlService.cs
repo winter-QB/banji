@@ -12,6 +12,7 @@ using Banji.Views;
 namespace Banji.Core.Remote;
 
 public sealed record RemoteSessionInfo(string RoleName, string Ip, DateTime CreatedAt, DateTime LastSeen);
+public sealed record RemoteRecipientInfo(string Id, string Name, string RoleName, string Kind, string Ip, DateTime LastSeen, bool HasPermanentKey);
 
 /// <summary>
 /// v1.8.0 手机遥控：ClassPilot内嵌一个只监听局域网的小型 HTTP 服务（无管理员权限、无外部依赖）。
@@ -179,6 +180,43 @@ public sealed class RemoteControlService : IDisposable
         }
     }
 
+    /// <summary>v1.12.1：当前已配对的远端客户端（同一设备的多次登录合并为一个可发送对象）。</summary>
+    public IReadOnlyList<RemoteRecipientInfo> GetRecipients()
+    {
+        List<SessionEntry> sessions;
+        lock (_gate)
+        {
+            Cleanup();
+            sessions = _sessions.Values
+                .GroupBy(s => s.ClientId, StringComparer.Ordinal)
+                .Select(g => g.OrderByDescending(s => s.LastSeen).First())
+                .OrderByDescending(s => s.LastSeen).ToList();
+        }
+
+        var baseNames = sessions.ToDictionary(s => s.ClientId, s => s.DisplayName, StringComparer.Ordinal);
+        var duplicated = baseNames.Values.GroupBy(n => n, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        return sessions.Select(s =>
+        {
+            var name = baseNames[s.ClientId];
+            if (duplicated.Contains(name))
+                name += " #" + (s.ClientId.Length > 4 ? s.ClientId[..4] : s.ClientId);
+            return new RemoteRecipientInfo(s.ClientId, name, RemoteRoles.ToChinese(s.Role), s.ClientName, s.Ip, s.LastSeen, s.HasPermanentKey);
+        }).ToList();
+    }
+
+    /// <summary>v1.12.1：主端发送消息；toAll=true 时发给所有人，否则只发给 recipientIds 指定的客户端。</summary>
+    public RemoteMessage SendOutgoingMessage(string text, string? attachmentPath, bool toAll, IReadOnlyCollection<string>? recipientIds)
+    {
+        if (toAll) return Messages.AddOutgoing(text, attachmentPath, toAll: true);
+        var ids = (recipientIds ?? Array.Empty<string>())
+            .Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0) throw new InvalidOperationException("请至少选择一个发送对象");
+        var known = GetRecipients().ToDictionary(r => r.Id, r => r.Name, StringComparer.Ordinal);
+        var names = ids.Select(id => known.TryGetValue(id, out var name) ? name : id).ToList();
+        return Messages.AddOutgoing(text, attachmentPath, toAll: false, recipientIds: ids, recipientNames: names);
+    }
+
     public void RevokeAllSessions()
     {
         lock (_gate) _sessions.Clear();
@@ -304,7 +342,7 @@ public sealed class RemoteControlService : IDisposable
             if (request.Method == "GET" && path == "/api/messages")
             {
                 long.TryParse(request.GetQuery("after"), out var after);
-                var list = Messages.GetAfter(after);
+                var list = Messages.GetAfterForClient(after, session.ClientId);
                 await WriteJsonAsync(stream, 200, new
                 {
                     ok = true,
@@ -312,7 +350,8 @@ public sealed class RemoteControlService : IDisposable
                     {
                         id = m.Id, direction = m.Direction, sender = m.Sender, text = m.Text,
                         time = m.Time.ToString("yyyy-MM-dd HH:mm:ss"), attachmentId = m.AttachmentId,
-                        attachmentName = m.AttachmentName, attachmentSize = m.AttachmentSize
+                        attachmentName = m.AttachmentName, attachmentSize = m.AttachmentSize,
+                        toAll = m.ToAll || (m.Direction == "out" && m.RecipientIds.Count == 0)
                     })
                 });
                 return;
@@ -325,8 +364,7 @@ public sealed class RemoteControlService : IDisposable
                 text = (text ?? "").Trim();
                 if (text.Length == 0) { await WriteJsonAsync(stream, 400, new { ok = false, error = "消息不能为空" }); return; }
                 if (text.Length > 4000) text = text[..4000];
-                var sender = string.IsNullOrWhiteSpace(session.OwnerName) ? RemoteRoles.ToChinese(session.Role) : session.OwnerName;
-                var msg = Messages.AddIncoming(text, sender);
+                var msg = Messages.AddIncoming(text, session.DisplayName, senderId: session.ClientId);
                 await WriteJsonAsync(stream, 200, new { ok = true, id = msg.Id });
                 return;
             }
@@ -364,8 +402,7 @@ public sealed class RemoteControlService : IDisposable
                     if (doc.RootElement.TryGetProperty("text", out var t)) text = t.GetString();
                 }
                 if (string.IsNullOrWhiteSpace(uploadId)) { await WriteJsonAsync(stream, 400, new { ok = false, error = "缺少 uploadId" }); return; }
-                var sender = string.IsNullOrWhiteSpace(session.OwnerName) ? RemoteRoles.ToChinese(session.Role) : session.OwnerName;
-                var msg = Messages.FinishUpload(uploadId, sender, text ?? "");
+                var msg = Messages.FinishUpload(uploadId, session.DisplayName, text ?? "", session.ClientId);
                 await WriteJsonAsync(stream, 200, new { ok = true, id = msg.Id });
                 return;
             }
@@ -374,7 +411,7 @@ public sealed class RemoteControlService : IDisposable
                 var id = request.GetQuery("id");
                 long.TryParse(request.GetQuery("offset"), out var offset);
                 if (!int.TryParse(request.GetQuery("count"), out var count)) count = 512 * 1024;
-                if (!Messages.TryReadAttachment(id, offset, count, out var data, out var total, out var name))
+                if (!Messages.TryReadAttachment(id, offset, count, out var data, out var total, out var name, session.ClientId))
                 { await WriteJsonAsync(stream, 404, new { ok = false, error = "附件不存在" }); return; }
                 await WriteJsonAsync(stream, 200, new
                 {
@@ -394,10 +431,14 @@ public sealed class RemoteControlService : IDisposable
     private async Task HandlePairAsync(NetworkStream stream, HttpRequest request)
     {
         string? code = null;
+        string? clientId = null;
+        string? clientName = null;
         try
         {
             using var doc = JsonDocument.Parse(request.Body);
             if (doc.RootElement.TryGetProperty("code", out var codeEl)) code = codeEl.GetString();
+            if (doc.RootElement.TryGetProperty("clientId", out var cidEl)) clientId = cidEl.GetString();
+            if (doc.RootElement.TryGetProperty("clientName", out var cnEl)) clientName = cnEl.GetString();
         }
         catch (JsonException) { /* fallthrough */ }
 
@@ -421,7 +462,7 @@ public sealed class RemoteControlService : IDisposable
                 {
                     _pairs.Remove(code.Trim());
                     var token = Guid.NewGuid().ToString("N");
-                    created = new SessionEntry(pair.Role, token, request.RemoteIp);
+                    created = new SessionEntry(pair.Role, token, request.RemoteIp, clientId: clientId, clientName: clientName);
                     _sessions[token] = created;
                 }
             }
@@ -433,7 +474,7 @@ public sealed class RemoteControlService : IDisposable
             if (permanent is not null)
             {
                 var token = Guid.NewGuid().ToString("N");
-                created = new SessionEntry(RemoteRole.Manager, token, request.RemoteIp, permanent);
+                created = new SessionEntry(RemoteRole.Manager, token, request.RemoteIp, permanent, clientId, clientName);
                 lock (_gate) _sessions[token] = created;
             }
         }
@@ -453,6 +494,8 @@ public sealed class RemoteControlService : IDisposable
             roleName = RemoteRoles.ToChinese(created.Role),
             ownerName = created.OwnerName,
             greeting = created.OwnerName.Length > 0 ? $"您好，{created.OwnerName}！" : "",
+            clientId = created.ClientId,
+            clientName = created.ClientName,
             url = Url
         });
     }
@@ -884,11 +927,14 @@ public sealed class RemoteControlService : IDisposable
 
     private sealed class SessionEntry
     {
-        public SessionEntry(RemoteRole role, string token, string ip, PermanentAccessKey? permanent = null)
+        public SessionEntry(RemoteRole role, string token, string ip, PermanentAccessKey? permanent = null,
+            string? clientId = null, string? clientName = null)
         {
             Role = role;
             Token = token;
             Ip = ip;
+            ClientId = NormalizeClientId(clientId, token);
+            ClientName = NormalizeClientName(clientName);
             CreatedAt = DateTime.Now;
             LastSeen = DateTime.Now;
             KeyId = permanent?.Id ?? "";
@@ -901,6 +947,9 @@ public sealed class RemoteControlService : IDisposable
         public RemoteRole Role { get; }
         public string Token { get; }
         public string Ip { get; }
+        /// <summary>远端自报的稳定客户端 ID；旧客户端未上报时退化为本次会话 token。</summary>
+        public string ClientId { get; }
+        public string ClientName { get; }
         public DateTime CreatedAt { get; }
         public DateTime LastSeen { get; set; }
         public string KeyId { get; }
@@ -910,6 +959,31 @@ public sealed class RemoteControlService : IDisposable
         public bool IsDeveloper { get; }
         public bool HasPermanentKey => !string.IsNullOrEmpty(KeyId);
         public bool CanDeleteOtherKeys => IsDeveloper || IsClassTeacher;
+        public string DisplayName
+        {
+            get
+            {
+                var baseName = string.IsNullOrWhiteSpace(OwnerName) ? RemoteRoles.ToChinese(Role) : OwnerName;
+                if (string.IsNullOrWhiteSpace(ClientName) || ClientName == baseName) return baseName;
+                return baseName + " · " + ClientName;
+            }
+        }
+
+        private static string NormalizeClientId(string? raw, string token)
+        {
+            var value = (raw ?? "").Trim();
+            if (value.Length is > 0 and <= 64 &&
+                value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+                return value;
+            return "legacy:" + token;
+        }
+
+        private static string NormalizeClientName(string? raw)
+        {
+            var value = new string((raw ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+            if (value.Length > 40) value = value[..40];
+            return value.Length == 0 ? "远端设备" : value;
+        }
     }
 }
 

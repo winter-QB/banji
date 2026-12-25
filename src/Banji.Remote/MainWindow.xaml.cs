@@ -22,9 +22,10 @@ public partial class MainWindow : Window
         public string AttachmentId { get; set; } = "";
         public string AttachmentName { get; set; } = "";
         public long AttachmentSize { get; set; }
+        public bool ToAll { get; set; }
         public override string ToString()
         {
-            var arrow = Direction == "out" ? "主端 → 我" : "远端 → 主端";
+            var arrow = Direction == "out" ? (ToAll ? "主端 → 所有人" : "主端 → 我") : "远端 → 主端";
             var attachment = string.IsNullOrEmpty(AttachmentId) ? "" : $"\n📎 {AttachmentName} ({FormatSize(AttachmentSize)})";
             return $"[{Time}] {Sender} · {arrow}\n{Text}{attachment}";
         }
@@ -36,6 +37,8 @@ public partial class MainWindow : Window
     private readonly string _configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BanjiRemote", "config.json");
     private string _token = "";
     private string _baseUrl = "";
+    private string _clientId = "";
+    private string _clientName = "";
     private long _lastId;
     private bool _polling;
     private bool _voiceAlert = true;
@@ -59,14 +62,28 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!File.Exists(_configPath)) return;
-            using var doc = JsonDocument.Parse(File.ReadAllText(_configPath));
-            if (doc.RootElement.TryGetProperty("url", out var u)) { _baseUrl = u.GetString() ?? ""; UrlBox.Text = _baseUrl; }
-            if (doc.RootElement.TryGetProperty("token", out var t)) _token = t.GetString() ?? "";
-            if (doc.RootElement.TryGetProperty("voiceAlert", out var va) && (va.ValueKind == JsonValueKind.True || va.ValueKind == JsonValueKind.False)) _voiceAlert = va.GetBoolean();
-            VoiceAlertCheck.IsChecked = _voiceAlert;
+            if (File.Exists(_configPath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(_configPath));
+                if (doc.RootElement.TryGetProperty("url", out var u)) { _baseUrl = u.GetString() ?? ""; UrlBox.Text = _baseUrl; }
+                if (doc.RootElement.TryGetProperty("token", out var t)) _token = t.GetString() ?? "";
+                if (doc.RootElement.TryGetProperty("voiceAlert", out var va) && (va.ValueKind == JsonValueKind.True || va.ValueKind == JsonValueKind.False)) _voiceAlert = va.GetBoolean();
+                if (doc.RootElement.TryGetProperty("clientId", out var cid)) _clientId = cid.GetString() ?? "";
+                if (doc.RootElement.TryGetProperty("clientName", out var cn)) _clientName = cn.GetString() ?? "";
+            }
         }
         catch { }
+        EnsureClientIdentity();
+        VoiceAlertCheck.IsChecked = _voiceAlert;
+    }
+
+    private void EnsureClientIdentity()
+    {
+        if (string.IsNullOrWhiteSpace(_clientId))
+            _clientId = "win-" + Guid.NewGuid().ToString("N");
+        if (string.IsNullOrWhiteSpace(_clientName))
+            _clientName = "Windows 远端（" + (Environment.MachineName.Length > 24 ? Environment.MachineName[..24] : Environment.MachineName) + "）";
+        SaveConfig();
     }
 
     private void SaveConfig()
@@ -74,7 +91,11 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
-            File.WriteAllText(_configPath, JsonSerializer.Serialize(new { url = _baseUrl, token = _token, voiceAlert = _voiceAlert }));
+            File.WriteAllText(_configPath, JsonSerializer.Serialize(new
+            {
+                url = _baseUrl, token = _token, voiceAlert = _voiceAlert,
+                clientId = _clientId, clientName = _clientName
+            }));
         }
         catch { }
     }
@@ -95,7 +116,11 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = "正在配对…";
-            using var resp = await _http.PostAsync(url + "/api/pair", new StringContent(JsonSerializer.Serialize(new { code }), Encoding.UTF8, "application/json"));
+            EnsureClientIdentity();
+            using var resp = await _http.PostAsync(url + "/api/pair", new StringContent(JsonSerializer.Serialize(new
+            {
+                code, clientId = _clientId, clientName = _clientName
+            }), Encoding.UTF8, "application/json"));
             var body = await resp.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(body);
             if (!resp.IsSuccessStatusCode || doc.RootElement.TryGetProperty("ok", out var ok) && !ok.GetBoolean())
@@ -144,7 +169,8 @@ public partial class MainWindow : Window
                     Time = m.GetProperty("time").GetString() ?? "",
                     AttachmentId = m.GetProperty("attachmentId").GetString() ?? "",
                     AttachmentName = m.GetProperty("attachmentName").GetString() ?? "",
-                    AttachmentSize = m.GetProperty("attachmentSize").GetInt64()
+                    AttachmentSize = m.GetProperty("attachmentSize").GetInt64(),
+                    ToAll = m.TryGetProperty("toAll", out var ta) && ta.ValueKind == JsonValueKind.True
                 };
                 _messages.Add(msg); _lastId = Math.Max(_lastId, msg.Id); MessagesList.Items.Add(msg); changed = true;
                 if (_initialPollDone && _voiceAlert && msg.Direction == "out" && !string.IsNullOrWhiteSpace(msg.Text))
