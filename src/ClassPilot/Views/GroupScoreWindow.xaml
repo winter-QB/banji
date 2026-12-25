@@ -1,0 +1,39 @@
+<Window x:Class="ClassPilot.Views.GroupScoreWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="小组积分榜 - ClassPilot"
+        Width="1040" Height="760" MinWidth="850" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#F5F7FB"
+        FontFamily="{StaticResource Font.Regular}"
+        TextOptions.TextFormattingMode="Ideal">
+    <Grid Margin="24,18,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="小组积分榜" FontFamily="{StaticResource Font.Bold}" FontWeight="Bold"
+                       FontSize="26" Foreground="#1F2329" />
+            <TextBlock x:Name="Subtitle" FontSize="12" Foreground="#8A93A3" Margin="0,5,0,0" />
+        </StackPanel>
+        <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="12,10" Margin="0,12,0,10">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="组数" VerticalAlignment="Center" FontSize="13" Foreground="#5B6472" />
+                <ComboBox x:Name="GroupCountCombo" Width="70" Margin="8,0,14,0" FontSize="12">
+                    <ComboBoxItem Content="4" Tag="4" />
+                    <ComboBoxItem Content="6" Tag="6" />
+                    <ComboBoxItem Content="8" Tag="8" />
+                </ComboBox>
+                <Button Content="按花名册生成分组" Padding="14,6" Click="OnGenerateClick" />
+                <Button Content="清零所有分数" Padding="14,6" Margin="10,0,0,0" Click="OnResetClick" />
+                <TextBlock Text="点击 +1 / −1 给小组加减分，排行榜实时排序。" Margin="18,0,0,0"
+                           VerticalAlignment="Center" FontSize="11" Foreground="#8A93A3" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="CardsPanel" />
+        </ScrollViewer>
+    </Grid>
+</Window>

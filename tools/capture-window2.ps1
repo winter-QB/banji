@@ -2,7 +2,7 @@
     [Parameter(Mandatory = $true)][string]$Title,
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Inset = 8,
-    [string]$ProcessName = "Banji",
+    [string]$ProcessName = "ClassPilot",
     [string]$ProcessPathLike = ""
 )
 
@@ -60,7 +60,7 @@ public static class PrintCap {
 "@
 $foundTitle = ""
 $hwnd = [PrintCap]::Find($Title, $ProcessName, $ProcessPathLike, [ref]$foundTitle)
-if ($hwnd -eq [IntPtr]::Zero) { throw "找不到班机窗口: $Title" }
+if ($hwnd -eq [IntPtr]::Zero) { throw "找不到ClassPilot窗口: $Title" }
 $rect = New-Object PrintCap+RECT
 [PrintCap]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
 $w = [int]$rect.Right - [int]$rect.Left

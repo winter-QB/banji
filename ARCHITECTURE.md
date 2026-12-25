@@ -1,26 +1,26 @@
-﻿# 《班机》架构契约（团队共享，改动须 Lead 批准）
+﻿# 《ClassPilot》架构契约（团队共享，改动须 Lead 批准）
 
-> 产品名：**班机**（Banji）。Windows 课堂管理桌面宠物应用。
-> 依据：`C:\Users\qmy\Desktop\《班机》开发文档.docx`。
+> 产品名：**ClassPilot**（ClassPilot）。Windows 课堂管理桌面宠物应用。
+> 依据：`C:\Users\qmy\Desktop\《ClassPilot》开发文档.docx`。
 > 本文件是队友之间唯一的接口契约。**不要修改不属于自己写作用域的文件**；需要新增共享契约时先找 Lead。
 
 ## 1. 技术栈与目录
 
 - C# / .NET 8 / WPF，自包含发布 win-x64（`self-contained`，不依赖客户机 .NET）。
-- 本地 SDK：`D:\Program\workshop\banji\.dotnet\dotnet.exe`（不要用系统 dotnet，系统没有）。
-- 解决方案：`Banji.sln`；主工程 `src/Banji/Banji.csproj`；测试 `src/Banji.Tests/`（控制台测试运行器，不依赖 NuGet）；安装器 `src/Banji.Installer/`。
-- 运行数据目录：`%APPDATA%\Banji\`（settings.json / rosters.json / timetable.json / overrides.json / logs）。
-- 字体：`src/Banji/Assets/Fonts/HarmonyOS_Sans_SC_*.ttf`（已从用户提供的 zip 解压），嵌入资源 + 安装器安装到系统。
-- 音频：`src/Banji/Assets/Audio/*.wav`（清醒一下吧，自合成避免版权问题）。
+- 本地 SDK：`D:\Program\workshop\ClassPilot\.dotnet\dotnet.exe`（不要用系统 dotnet，系统没有）。
+- 解决方案：`ClassPilot.sln`；主工程 `src/ClassPilot/ClassPilot.csproj`；测试 `src/ClassPilot.Tests/`（控制台测试运行器，不依赖 NuGet）；安装器 `src/ClassPilot.Installer/`。
+- 运行数据目录：`%APPDATA%\ClassPilot\`（settings.json / rosters.json / timetable.json / overrides.json / logs）。
+- 字体：`src/ClassPilot/Assets/Fonts/HarmonyOS_Sans_SC_*.ttf`（已从用户提供的 zip 解压），嵌入资源 + 安装器安装到系统。
+- 音频：`src/ClassPilot/Assets/Audio/*.wav`（清醒一下吧，自合成避免版权问题）。
 - 图标：`assets/icons/*.ico|png`，最终产物 `dist/`。
 
 ### 构建命令（所有人统一）
 
 ```powershell
-cd D:\Program\workshop\banji
-.\.dotnet\dotnet.exe build Banji.sln -c Debug
-.\.dotnet\dotnet.exe run --project src\Banji.Tests\Banji.Tests.csproj -c Debug
-.\.dotnet\dotnet.exe run --project src\Banji\Banji.csproj -c Debug
+cd D:\Program\workshop\ClassPilot
+.\.dotnet\dotnet.exe build ClassPilot.sln -c Debug
+.\.dotnet\dotnet.exe run --project src\ClassPilot.Tests\ClassPilot.Tests.csproj -c Debug
+.\.dotnet\dotnet.exe run --project src\ClassPilot\ClassPilot.csproj -c Debug
 ```
 
 如果 `build` 因为别人的文件暂时失败：只修自己作用域内的错误，不要改别人的文件；在 `.\logs\` 无日志需求时直接重试。
@@ -30,18 +30,18 @@ UI 截图验证脚本：`tools\screenshot.ps1`（Lead 提供）。
 
 | 负责人 | 写作用域 |
 |---|---|
-| Lead | `Banji.sln`, `src/Banji/Banji.csproj`, `src/Banji/App.xaml*`, `AssemblyInfo.cs`, `Core/Models/**`, `Core/Settings/**`, `Core/Abstractions/**`, `Core/IO/**`, `Core/Infrastructure/**`, `Resources/**`, `Core/Boot/AppServices.cs`, `Core/Boot/ClassClock*.cs` 之外见下, `tools/**`, 根目录 md |
-| `core-roster` | `src/Banji/Core/Roster/**（命名空间 Banji.Core.Rosters）`, `src/Banji/Core/Picker/**`, `src/Banji/Views/RosterWindow.*`, `src/Banji/Views/RosterPickerFlyout.*`, `src/Banji/Views/RosterImportWindow.*`, `src/Banji/Views/ManualRosterDialog.*`, `src/Banji.Tests/Roster*.cs`, `src/Banji.Tests/Picker*.cs` |
-| `core-schedule` | `src/Banji/Core/Timetable/**`, `src/Banji/Core/Schedule/**`（含 ClassClock）, `src/Banji/Core/Notices/**`, `src/Banji/Views/TimetableWindow.*`, `src/Banji/Views/TimetableImportWindow.*`, `src/Banji/Views/PeriodSettingsWindow.*`, `src/Banji/Views/FullscreenNoticeWindow.*`, `src/Banji.Tests/Schedule*.cs`, `src/Banji.Tests/Timetable*.cs` |
-| `pet-ui` | `src/Banji/Views/PetWindow.*`, `src/Banji/Views/BubbleWindow.*`, `src/Banji/Views/MenuFlyout.*`, `src/Banji/Controls/Pet/**`, `src/Banji/Core/Quips/**`, `src/Banji.Tests/Quip*.cs` |
-| `features-ui` | `src/Banji/Core/Timers/**`, `src/Banji/Core/Audio/**`, `src/Banji/Controls/Toolbar/**`, `src/Banji/Views/TimerDialog.*`, `src/Banji/Views/TimerTimeoutWindow.*`, `src/Banji/Views/SettingsWindow.*`, `src/Banji/Views/DashboardWindow.*`, `src/Banji.Tests/Timer*.cs` |
-| `packaging` | `src/Banji.Installer/**`, `build/**`, `assets/**`, `README.md`, `dist/**`, `src/Banji.Tests/Installer*.cs` |
+| Lead | `ClassPilot.sln`, `src/ClassPilot/ClassPilot.csproj`, `src/ClassPilot/App.xaml*`, `AssemblyInfo.cs`, `Core/Models/**`, `Core/Settings/**`, `Core/Abstractions/**`, `Core/IO/**`, `Core/Infrastructure/**`, `Resources/**`, `Core/Boot/AppServices.cs`, `Core/Boot/ClassClock*.cs` 之外见下, `tools/**`, 根目录 md |
+| `core-roster` | `src/ClassPilot/Core/Roster/**（命名空间 ClassPilot.Core.Rosters）`, `src/ClassPilot/Core/Picker/**`, `src/ClassPilot/Views/RosterWindow.*`, `src/ClassPilot/Views/RosterPickerFlyout.*`, `src/ClassPilot/Views/RosterImportWindow.*`, `src/ClassPilot/Views/ManualRosterDialog.*`, `src/ClassPilot.Tests/Roster*.cs`, `src/ClassPilot.Tests/Picker*.cs` |
+| `core-schedule` | `src/ClassPilot/Core/Timetable/**`, `src/ClassPilot/Core/Schedule/**`（含 ClassClock）, `src/ClassPilot/Core/Notices/**`, `src/ClassPilot/Views/TimetableWindow.*`, `src/ClassPilot/Views/TimetableImportWindow.*`, `src/ClassPilot/Views/PeriodSettingsWindow.*`, `src/ClassPilot/Views/FullscreenNoticeWindow.*`, `src/ClassPilot.Tests/Schedule*.cs`, `src/ClassPilot.Tests/Timetable*.cs` |
+| `pet-ui` | `src/ClassPilot/Views/PetWindow.*`, `src/ClassPilot/Views/BubbleWindow.*`, `src/ClassPilot/Views/MenuFlyout.*`, `src/ClassPilot/Controls/Pet/**`, `src/ClassPilot/Core/Quips/**`, `src/ClassPilot.Tests/Quip*.cs` |
+| `features-ui` | `src/ClassPilot/Core/Timers/**`, `src/ClassPilot/Core/Audio/**`, `src/ClassPilot/Controls/Toolbar/**`, `src/ClassPilot/Views/TimerDialog.*`, `src/ClassPilot/Views/TimerTimeoutWindow.*`, `src/ClassPilot/Views/SettingsWindow.*`, `src/ClassPilot/Views/DashboardWindow.*`, `src/ClassPilot.Tests/Timer*.cs` |
+| `packaging` | `src/ClassPilot.Installer/**`, `build/**`, `assets/**`, `README.md`, `dist/**`, `src/ClassPilot.Tests/Installer*.cs` |
 
 Lead 会先放好**可编译的占位窗口/服务**（stub），对应负责人直接**整体覆盖**该文件即可；stub 只是保证其他人能编译。新增文件自由，但不要改别人的文件。
 
 ## 3. 进程/窗口模型
 
-- 单实例：`Mutex("Banji.SingleInstance")`，第二实例用命名管道 `Banji.Ipc` 向首实例发命令后退出。
+- 单实例：`Mutex("ClassPilot.SingleInstance")`，第二实例用命名管道 `ClassPilot.Ipc` 向首实例发命令后退出。
 - 宠物窗 `PetWindow`：`WindowStyle=None, AllowsTransparency=True, Background=Transparent, Topmost=True, ShowInTaskbar=False, ShowActivated=False`，吸附屏幕右侧、任务栏上方，可拖动。
 - 气泡窗 `BubbleWindow`：独立置顶窗，`Topmost` 且每次显示时重新 `SetWindowPos(HWND_TOPMOST)`，保证最高层；只用于对话气泡/抽签结果/计时显示。
 - 全屏提示 `FullscreenNoticeWindow`：覆盖主屏、置顶、不抢焦点；上课提示带醒目背景，下课提示仅文字。
@@ -50,7 +50,7 @@ Lead 会先放好**可编译的占位窗口/服务**（stub），对应负责人
 - 高 DPI：`app.manifest` PerMonitorV2；XAML 用设备无关单位（96dpi）。
 - 分辨率无关：一律按 `SystemParameters.PrimaryScreenWidth/Height` 与工作区 `SystemParameters.WorkArea` 定位，不写死 1440×960。
 
-## 4. 核心契约（`Banji.Core.Abstractions`，Lead 冻结）
+## 4. 核心契约（`ClassPilot.Core.Abstractions`，Lead 冻结）
 
 所有服务由 `AppServices.Current` 暴露（见 `Core/Boot/AppServices.cs`）：
 
@@ -76,7 +76,7 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 3. 同一个人两次被抽之间**至少间隔 4 次其他人的抽取**；
 4. 不用伪随机玩具算法：使用 `RandomNumberGenerator`（CSPRNG）在满足约束的候选集合中等概率抽取，并用“最近最少被抽优先”的加权兜底（约束不可满足时，按间隔/次数最优解抽取，绝不死锁）；
 5. 抽签结果通过 `Picked` 事件广播；姓名/学号/两者按 `Settings.Current.PickDisplay` 或花名册覆盖设置显示。
-6. 每节课开始（ClassClock.Transition=ClassStarted）可重置“本节课窗口内”的计数；滚动窗口仍按时间戳判断。历史 `PickRecord` 持久化到 `%APPDATA%\Banji\pick-history.json`。
+6. 每节课开始（ClassClock.Transition=ClassStarted）可重置“本节课窗口内”的计数；滚动窗口仍按时间戳判断。历史 `PickRecord` 持久化到 `%APPDATA%\ClassPilot\pick-history.json`。
 
 ### 时间与课表规则
 
@@ -135,10 +135,10 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 
 ## 7. 测试与验收
 
-- `src/Banji.Tests` 是控制台程序：`dotnet run --project src/Banji.Tests`，输出 `PASS/FAIL` 与退出码；每个 teammate 必须为自己的核心算法加测试（抽签约束统计 5000 次、导入格式、时间边界、计时器、设置 round-trip）。
+- `src/ClassPilot.Tests` 是控制台程序：`dotnet run --project src/ClassPilot.Tests`，输出 `PASS/FAIL` 与退出码；每个 teammate 必须为自己的核心算法加测试（抽签约束统计 5000 次、导入格式、时间边界、计时器、设置 round-trip）。
 - 测试不得依赖真实时间/网络/真实屏幕；对时间使用注入 `Func<DateTime>`。
 - 验收硬指标：抽签 5000 次无约束违例；课表导入 4 种布局样例全部识别；上下课切换在 `[t-1s, t+1s]` 边界只触发一次；铃声误差 ±60s 生效且默认 0；设置恢复默认提示文案正确；宠物/气泡/全屏提示截图通过。
-- 交付：`dist\班机安装程序.exe`（内含字体+本体，可安装、可卸载），`dist\班机.exe` 便携版（可选），`README.md`。
+- 交付：`dist\ClassPilot安装程序.exe`（内含字体+本体，可安装、可卸载），`dist\ClassPilot.exe` 便携版（可选），`README.md`。
 
 ## 8. 协作纪律
 
@@ -146,19 +146,19 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 2. 每次提交前跑 `dotnet build`，自己作用域内不留编译错误；构建失败可能来自别人正在写的文件，重试或只查自己文件。
 3. 不要 `git` 操作、不要 `dotnet publish`、不要动 `dist/`（packaging 除外）。
 4. UI 线程：所有窗口/服务 UI 操作走 `Application.Current.Dispatcher`；定时器用 `DispatcherTimer`。
-5. 异常不得吞：统一 `Log.Error(ex)` 写 `%APPDATA%\Banji\logs\`。
+5. 异常不得吞：统一 `Log.Error(ex)` 写 `%APPDATA%\ClassPilot\logs\`。
 6. 完成后在共享任务板标记完成，并给 Lead 发一条自包含总结（文件、接口、测试结果、待集成点）。
 
 ## 9. 补充约定（2026-10-30，用户反馈后）
 
 1. **宠物外观（用户明确要求）**：极简。身体是简单几何图形（橙色系），**眼睛就是两个纯黑实心小圆点**；不要腮红、不要鼻子、不要嘴巴、不要眼白/高光/瞳孔。`PetStyleSettings.ShowCheeks` 默认已关闭，实现时不要渲染腮红。眨眼动画可以有（小黑点短暂压扁），但整体保持简洁。
 2. **窗口构造契约**：所有窗口必须保留**无参构造函数**（AppServices 通过无参构造创建），并保留以下属性（缺一不可）：
-   - `TimerDialog.InitialKind`（`Banji.Core.Models.TimerKind`）
+   - `TimerDialog.InitialKind`（`ClassPilot.Core.Models.TimerKind`）
    - `RosterImportWindow.InitialFilePath` / `TimetableImportWindow.InitialFilePath`（`string?`）
    - `SettingsWindow.InitialSection`（`string?`）
    可以新增属性，不能删除/改签名。窗口内统一通过 `AppServices.Current` 取服务。
-3. **单实例与构建**：构建/运行前先 `Get-Process Banji -ErrorAction SilentlyContinue | Stop-Process -Force`（exe 被占用会导致编译失败）。UI 验证统一用 `tools\qa.ps1`：`restart` → `cmd --cmd ...` → `screenshot -Out logs\xxx.png` → `stop`。多人同时验证会互相抢实例，遇到失败等 10 秒重试即可。
-4. **不要修改** `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`Banji.csproj`、`Banji.sln`。确实需要加接口/字段时，先 send_message 找 Lead。
+3. **单实例与构建**：构建/运行前先 `Get-Process ClassPilot -ErrorAction SilentlyContinue | Stop-Process -Force`（exe 被占用会导致编译失败）。UI 验证统一用 `tools\qa.ps1`：`restart` → `cmd --cmd ...` → `screenshot -Out logs\xxx.png` → `stop`。多人同时验证会互相抢实例，遇到失败等 10 秒重试即可。
+4. **不要修改** `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`ClassPilot.csproj`、`ClassPilot.sln`。确实需要加接口/字段时，先 send_message 找 Lead。
 5. 组件内新增样式/资源字典放在自己的目录内（如 `Views/` 下的 `XxxStyles.xaml`），在窗口里 merge，不要动 `Resources/Theme.xaml`。
 6. 中文字体统一用 `{StaticResource Font.Thin/Light/Regular/Medium/Bold/Black}`；用 `Font.Bold` 时同时 `FontWeight="Bold"`。禁止硬编码 `FontFamily="Microsoft YaHei"` 等。
 7. 所有用户可见文案用简体中文；报错要用友好中文，不要直接抛英文异常给用户看。
@@ -206,7 +206,7 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 | `packaging` | 图标、README、版本 1.1.0、重新打包 dist、安装器自测 |
 
 窗口统一保留无参构造；`SettingsWindow` 继续保留 `InitialSection`；所有新增窗口由 `AppServices` 统一创建。
-**禁止**：修改 `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`Banji.csproj`、`Banji.sln`（需要改先找 Lead）。单双周/值日**不要实现**。
+**禁止**：修改 `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`ClassPilot.csproj`、`ClassPilot.sln`（需要改先找 Lead）。单双周/值日**不要实现**。
 
 ## 11. 第三轮需求契约（v1.2.0，2026-11-06）
 
@@ -216,11 +216,11 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 ### 11.1 共享契约（Lead 已实现）
 - `AppSettings` 新增：`PetScale`（宠物本体缩放 0.2～5）、`PanelScale`（课表/信息面板缩放 0.4～4）、`PanelOffsetX`/`PanelOffsetY`（面板相对默认位置偏移 DIP，±800）；`UiScale` 保留兼容（默认 1）。
 - 新增 `AiSettings Ai`：`ModelPath`/`ModelName`/`LastModelId`/`EnableAiQuips`/`AutoLoadModel`/`Threads`/`ContextSize`/`Temperature`/`MaxTokens`。
-- 新服务 `IAiService`（`Banji.Core.Abstractions/Ai.cs`）：`Status/LoadedModelName/LoadedModelPath/ModelDirectory/ModelOptions/StatusChanged/DownloadProgress`、`LoadModelAsync/Unload/TryAutoLoad/DownloadModelAsync/GenerateChatReplyAsync/TryGenerateQuipAsync/TryGenerateGreetingAsync`；DTO：`AiModelOption/AiDownloadProgress/AiChatMessage/AiChatRole/AiModelStatus`。
+- 新服务 `IAiService`（`ClassPilot.Core.Abstractions/Ai.cs`）：`Status/LoadedModelName/LoadedModelPath/ModelDirectory/ModelOptions/StatusChanged/DownloadProgress`、`LoadModelAsync/Unload/TryAutoLoad/DownloadModelAsync/GenerateChatReplyAsync/TryGenerateQuipAsync/TryGenerateGreetingAsync`；DTO：`AiModelOption/AiDownloadProgress/AiChatMessage/AiChatRole/AiModelStatus`。
 - `AppServices.Current.Ai` 已接线；`Start()` 调用 `Ai.TryAutoLoad()`；新增窗口方法 `ShowChatWindow()` / `ShowAiModelManager()`。
 - NuGet 已加入：`LLamaSharp 0.30.0` + `LLamaSharp.Backend.Cpu 0.30.0`（CPU 推理，win-x64 原生库随发布自解压）。
 - 新增 QA 命令：`--cmd chat`、`--cmd ai-models`、`--cmd ai-status`、`--cmd ai-download <modelId>`、`--cmd ai-say <prompt>`。
-- 模型目录：`%APPDATA%\Banji\models`；下载源默认 hf-mirror（国内可直连），三档 Qwen2.5 GGUF：0.5B 469MB / 1.5B 1.07GB / 3B 2.01GB。模型**不随安装包分发**，由用户在应用内一键下载或选择本地 gguf。
+- 模型目录：`%APPDATA%\ClassPilot\models`；下载源默认 hf-mirror（国内可直连），三档 Qwen2.5 GGUF：0.5B 469MB / 1.5B 1.07GB / 3B 2.01GB。模型**不随安装包分发**，由用户在应用内一键下载或选择本地 gguf。
 
 ### 11.2 第三轮文件作用域
 | 负责人 | 新增/变更 |
@@ -230,7 +230,7 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 | `features-ui` | `Views/SettingsWindow.*`、`DashboardWindow.*`：新增缩放/位置设置、AI 分区；版本页脚 v1.2.0 |
 | `packaging` | v1.2.0 打包、README/RELEASE_NOTES 更新、模型下载说明、安装器自测 |
 
-窗口统一保留无参构造；禁止修改 `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`Banji.csproj`、`Banji.sln`（需改先找 Lead）。
+窗口统一保留无参构造；禁止修改 `Core/Models/**`、`Core/Settings/**`、`Core/Abstractions/**`、`Core/Boot/AppServices.cs`、`App.xaml*`、`Resources/**`、`ClassPilot.csproj`、`ClassPilot.sln`（需改先找 Lead）。
 
 ## 12. 第三轮修改契约（v1.3.0，2026-11-06 晚）
 
@@ -244,7 +244,7 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
   - `void ShowToast(NoticeToast toast);`
   - 新模型 `NoticeToast`（`Title`/`Message`/`Kind`/`HoldMilliseconds`）与 `NoticeToastKind{ClassStart,ClassEnd,Generic,Preview}`。
   - `ShowClassStart/ShowClassEnd` 内部改为抛 `ToastRequested`（**不再开全屏窗**）；`ShowTimerTimeout` 仍用全屏（唯一全屏提醒）；`DismissAll` 同时关闭气泡。
-- 窗口气泡由 PetWindow 订阅 `ToastRequested` 并弹出 `NoticeBubbleWindow`（pet-ui 实现），无参窗口交给 PetWindow 持有；窗口 `Title="BanjiNotice"`（自动化探测用）。
+- 窗口气泡由 PetWindow 订阅 `ToastRequested` 并弹出 `NoticeBubbleWindow`（pet-ui 实现），无参窗口交给 PetWindow 持有；窗口 `Title="ClassPilotNotice"`（自动化探测用）。
 - 宠物窗新增 QA 方法（App.xaml.cs 命令对接）：`CollapseToEdge()`、`ExpandFromEdge()`、`FoldTimetable()`、`UnfoldTimetable()`；动画/状态放 pet-ui。
 - QA 命令：`--cmd collapse-pet`、`--cmd expand-pet`、`--cmd fold-timetable`、`--cmd unfold-timetable`；`--cmd set` 新增 `hidepet`、`petidle`、`tableidle`、`noticehold`。
 - 版本号：主程序 csproj = **1.3.0**；`vMAJOR.MINOR.PATCH` 规则不变。
@@ -256,7 +256,7 @@ INotificationService Notices;   // 全屏上下课提示/计时器超时
 | `core-schedule` | `Core/Notices/NotificationService.cs`（改气泡事件）、`Views/FullscreenNoticeWindow.*`（只保留计时器用途）、`Tests/Notice*` |
 | `features-ui` | `Views/SettingsWindow.*`（提示预览改气泡、自动收起/折叠设置、隐藏开关）、`Tests/Settings*` |
 | `packaging` | v1.3.0 README/RELEASE_NOTES/构建/桌面发布夹 |
-禁止改共享文件（`AppSettings`、`Abstractions`、`Boot/AppServices`、`App.xaml*`、`Banji.csproj`、`Resources/**`、菜单以外别人的文件）；需要改先找 Lead。
+禁止改共享文件（`AppSettings`、`Abstractions`、`Boot/AppServices`、`App.xaml*`、`ClassPilot.csproj`、`Resources/**`、菜单以外别人的文件）；需要改先找 Lead。
 
 ## 13. v1.4.0 契约（2026-11-07，Lead 已实现）
 

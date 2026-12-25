@@ -108,7 +108,7 @@ ClassPilot 不采集学生个人信息，不上传花名册，不做行为分析
 
 会收到安装说明和下载地址。
 
-也可以在 GitHub 搜：winter-QB/banji
+也可以在 GitHub 搜：winter-QB/ClassPilot
 
 系统要求：Windows 10 / 11
 
@@ -130,7 +130,7 @@ ClassPilot
 
 公众号回复「ClassPilot」获取安装说明
 
-GitHub：winter-QB/banji
+GitHub：winter-QB/ClassPilot
 
 如果觉得有用，点个「赞」和「在看」。
 

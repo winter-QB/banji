@@ -1,13 +1,13 @@
-# 给 gy7 服务器 DSH 的检测通知（班机手机远程连接 · 前期调研）
+# 给 gy7 服务器 DSH 的检测通知（ClassPilot手机远程连接 · 前期调研）
 
-> 发起方：主开发机（Windows，班机项目 lead）
+> 发起方：主开发机（Windows，ClassPilot项目 lead）
 > 目标机器：`gy7.tail98ac9d.ts.net`（班级云盘 / 棋牌室服务器）
-> 目的：为班机 v1.8.0-rc.1「手机远程连接」规划局域网/远程架构，先摸清服务器现状，不改现有服务。
+> 目的：为ClassPilot v1.8.0-rc.1「手机远程连接」规划局域网/远程架构，先摸清服务器现状，不改现有服务。
 
 ## 背景（一句话）
-班机（Windows 课堂管理桌面宠物，当前 v1.7.1）准备加入「手机浏览器遥控」：
-- 第一阶段：老师手机与教室电脑在**同一 Wi-Fi**，班机内嵌 HTTP/WebSocket 服务，扫码直接控制（抽签/计时/课表等）；
-- 第二阶段：不在同一网络时，希望借 `gy7` 这台常开低功耗服务器做**中转/反代**（走 Tailscale 或 Funnel），让手机经服务器访问教室班机。
+ClassPilot（Windows 课堂管理桌面宠物，当前 v1.7.1）准备加入「手机浏览器遥控」：
+- 第一阶段：老师手机与教室电脑在**同一 Wi-Fi**，ClassPilot内嵌 HTTP/WebSocket 服务，扫码直接控制（抽签/计时/课表等）；
+- 第二阶段：不在同一网络时，希望借 `gy7` 这台常开低功耗服务器做**中转/反代**（走 Tailscale 或 Funnel），让手机经服务器访问教室ClassPilot。
 
 ## 请检测并在报告里回答
 
@@ -29,9 +29,9 @@
 - 磁盘剩余：500GB 系统盘、1TB 数据盘各剩多少；内存占用/负载。
 
 ### 4. 期望的中转架构（请给可行性意见）
-- **方案 A（推荐，最简单）**：教室班机 + 老师手机都加入 tailnet，手机直接访问教室电脑的 Tailscale IP；gy7 仅做备用中继/记录。
-- **方案 B**：教室班机主动长连 gy7（WebSocket），gy7 做消息中继，手机访问 `gy7/banji`；教室电脑无需加入 tailnet，但需要 gy7 常驻中继进程与鉴权。
-- **方案 C**：gy7 通过 Tailscale 内网反代到教室班机端口；需要教室电脑加入 tailnet。
+- **方案 A（推荐，最简单）**：教室ClassPilot + 老师手机都加入 tailnet，手机直接访问教室电脑的 Tailscale IP；gy7 仅做备用中继/记录。
+- **方案 B**：教室ClassPilot主动长连 gy7（WebSocket），gy7 做消息中继，手机访问 `gy7/banji`；教室电脑无需加入 tailnet，但需要 gy7 常驻中继进程与鉴权。
+- **方案 C**：gy7 通过 Tailscale 内网反代到教室ClassPilot端口；需要教室电脑加入 tailnet。
 - 请说明每个方案在**现有服务/防火墙/端口/HTTPS**下的改动量，并指出安全注意点（公网 Funnel 必须加 token/白名单，不能裸奔）。
 
 ### 5. 安全与合规
@@ -42,11 +42,11 @@
 ### 6. 输出格式
 请把结果写成 Markdown（或 JSON）报告，放在以下任一位置并告知用户：
 - 班级云盘可见的目录（给出文件名与链接）；或
-- 服务器上的 `C:\Users\Public\banji-probe.md`（或对应 Linux 路径）并在回复里贴全文。
+- 服务器上的 `C:\Users\Public\classpilot-probe.md`（或对应 Linux 路径）并在回复里贴全文。
 
 报告示例字段：`tailscale_version`、`node_ip`、`funnel_enabled`、`services[]`、`free_ports[]`、`runtime{node,python,dotnet,go}`、`disk_free_gb`、`recommended_arch`、`risks[]`。
 
 ## 约束
 - 只做**只读检测**，不要改动云盘/棋牌室配置、不要重启服务；
 - 不要开放无鉴权的公网入口；
-- 不要动班机数据；班机安装包与源码在主开发机，不在 gy7。
+- 不要动ClassPilot数据；ClassPilot安装包与源码在主开发机，不在 gy7。

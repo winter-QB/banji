@@ -54,9 +54,9 @@ Windows 端 `TrayService` 会读取系统 `AppsUseLightTheme` 自动选择深色
 
 ## 已接入
 
-- Windows 应用/安装器图标：`src/Banji/Assets/banji.ico`、`src/Banji.Installer/Assets/banji.ico`
-- 安装器界面图：`src/Banji.Installer/Assets/banji_256.png`
-- 手机网页 favicon：`src/Banji/Assets/classpilot-favicon.ico`（内嵌资源，`/favicon.ico` 提供）\n- 托盘图标：`src/Banji/Assets/classpilot-tray-dark.ico` / `classpilot-tray-light.ico`，按系统主题自动切换
+- Windows 应用/安装器图标：`src/ClassPilot/Assets/classpilot.ico`、`src/ClassPilot.Installer/Assets/classpilot.ico`
+- 安装器界面图：`src/ClassPilot.Installer/Assets/classpilot_256.png`
+- 手机网页 favicon：`src/ClassPilot/Assets/classpilot-favicon.ico`（内嵌资源，`/favicon.ico` 提供）\n- 托盘图标：`src/ClassPilot/Assets/classpilot-tray-dark.ico` / `classpilot-tray-light.ico`，按系统主题自动切换
 
 > 发布前统一版本号；本图标系统随 ClassPilot v1.9.2 发布。
 

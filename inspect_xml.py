@@ -1,6 +1,6 @@
 ﻿import zipfile, re
 from lxml import etree
-p = r"C:\Users\qmy\Desktop\《班机》开发文档.docx"
+p = r"C:\Users\qmy\Desktop\《ClassPilot》开发文档.docx"
 with zipfile.ZipFile(p) as z:
     xml = z.read("word/document.xml")
 root = etree.fromstring(xml)

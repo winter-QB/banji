@@ -1,0 +1,74 @@
+<Window x:Class="ClassPilot.Remote.ControlPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ClassPilot 远端 · 更多功能" Width="920" Height="720" MinWidth="780" MinHeight="580"
+        WindowStartupLocation="CenterScreen" Background="#F5F7FB" FontFamily="Microsoft YaHei UI">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="#12305A" CornerRadius="12" Padding="14,12" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="课表、计时、传旨与授权" Foreground="White" FontSize="21" FontWeight="Bold" />
+                <TextBlock x:Name="StatusText" Foreground="#C7D8F5" FontSize="12" Margin="0,4,0,0" Text="正在读取主端状态…" />
+                <TextBlock x:Name="CurrentText" Foreground="White" FontSize="15" FontWeight="SemiBold" Margin="0,6,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Background="White" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="今日课表" FontSize="16" FontWeight="Bold" Foreground="#1F2329" />
+                        <ListBox x:Name="TimetableList" Height="170" FontSize="13" Margin="0,8,0,0" BorderThickness="0" />
+                        <TextBlock Text="选中一节，改写课程名后点“改这节”；留空并点“取消这节”可取消。" FontSize="11" Foreground="#8A93A3" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBox x:Name="CourseBox" Width="180" FontSize="13" Padding="6,4" />
+                            <Button Content="改这节" Margin="8,0,0,0" Padding="12,4" Click="OnEditCourseClick" />
+                            <Button Content="取消这节" Margin="8,0,0,0" Padding="12,4" Click="OnCancelCourseClick" />
+                            <Button Content="清除今日调课" Margin="8,0,0,0" Padding="12,4" Click="OnClearOverrideClick" />
+                            <Button Content="刷新" Margin="8,0,0,0" Padding="12,4" Click="OnRefreshClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Background="White" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="传旨（全屏/气泡）" FontSize="16" FontWeight="Bold" Foreground="#1F2329" />
+                        <TextBox x:Name="DecreeText" FontSize="13" Padding="6,5" Margin="0,8,0,0" MinHeight="64" AcceptsReturn="True" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="署名" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox x:Name="SignatureBox" Width="130" FontSize="13" Padding="6,4" />
+                            <TextBlock Text="显示秒数" VerticalAlignment="Center" Margin="14,0,6,0" />
+                            <TextBox x:Name="SecondsBox" Width="60" FontSize="13" Padding="6,4" Text="10" />
+                            <ComboBox x:Name="ModeBox" Width="130" Margin="14,0,0,0" FontSize="13" SelectedIndex="0">
+                                <ComboBoxItem Content="气泡提醒" />
+                                <ComboBoxItem Content="全屏霸屏" />
+                            </ComboBox>
+                            <Button Content="发送传旨" Margin="14,0,0,0" Padding="16,4" Background="#317FFF" Foreground="White" BorderThickness="0" Click="OnSendDecreeClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Background="White" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="计时与抽签" FontSize="16" FontWeight="Bold" Foreground="#1F2329" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="抽签" Padding="14,5" Tag="pick" Click="OnActionClick" />
+                            <Button Content="开始正计时" Margin="8,0,0,0" Padding="14,5" Tag="timer.stopwatch" Click="OnActionClick" />
+                            <TextBlock Text="倒计时分钟" VerticalAlignment="Center" Margin="16,0,6,0" />
+                            <TextBox x:Name="MinutesBox" Width="50" FontSize="13" Padding="6,4" Text="5" />
+                            <Button Content="开始倒计时" Margin="8,0,0,0" Padding="14,5" Tag="timer.start" Click="OnTimerStartClick" />
+                            <Button Content="取消计时" Margin="8,0,0,0" Padding="14,5" Tag="timer.cancel" Click="OnActionClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Background="White" CornerRadius="12" Padding="14,10">
+                    <StackPanel>
+                        <TextBlock Text="永久授权" FontSize="16" FontWeight="Bold" Foreground="#1F2329" />
+                        <TextBlock x:Name="PermText" FontSize="12" Foreground="#5B6472" Margin="0,6,0,0" Text="读取中…" TextWrapping="Wrap" />
+                        <Button x:Name="DeleteKeyButton" Content="删除我的永久授权码" Margin="0,8,0,0" Padding="12,4" HorizontalAlignment="Left" Click="OnDeleteOwnKeyClick" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

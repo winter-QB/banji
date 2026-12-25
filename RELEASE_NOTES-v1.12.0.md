@@ -7,7 +7,7 @@
 - 网页端新增「与主端互发消息」：轮询消息、发文字、多文件上传、下载附件。
 - 接口：`/api/messages`、`/api/files/begin|chunk|finish|get`；分块上传/下载，单请求 1MB 上限。
 - 任意文件可传（图片、视频、文档、压缩包）；远端客户端选择文件夹会自动打包 zip 后上传。
-- 消息记录持久化到 `%APPDATA%\Banji\remote-messages.json`，附件存 `remote-files` 目录。
+- 消息记录持久化到 `%APPDATA%\ClassPilot\remote-messages.json`，附件存 `remote-files` 目录。
 - 内容先按 400KB 分块传输，进度在客户端显示。
 
 ## Windows 远端客户端

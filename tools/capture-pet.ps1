@@ -54,8 +54,8 @@ public static class PetCap2 {
 [PetCap2]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) | Out-Null
 
 $rects = @()
-$petHwnd = [PetCap2]::Find("班机", $ProcessPathLike)
-if ($petHwnd -eq [IntPtr]::Zero) { throw "找不到班机宠物窗（Title=班机）" }
+$petHwnd = [PetCap2]::Find("ClassPilot", $ProcessPathLike)
+if ($petHwnd -eq [IntPtr]::Zero) { throw "找不到ClassPilot宠物窗（Title=ClassPilot）" }
 $pr = New-Object PetCap2+RECT
 [PetCap2]::GetWindowRect($petHwnd, [ref]$pr) | Out-Null
 $rects += $pr
@@ -85,7 +85,7 @@ $by = [Math]::Max($work.Top, $top - 400)
 $bw = [Math]::Max(1, $work.Right - $bx)
 $bh = [Math]::Max(1, $work.Bottom - $by)
 
-# 清理旧 BanjiBackdrop 残留，避免命中别人的背景窗
+# 清理旧 ClassPilotBackdrop 残留，避免命中别人的背景窗
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*backdrop.ps1*' } |
     ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {} }
@@ -102,7 +102,7 @@ $topFlags = 0x0001 -bor 0x0002 -bor 0x0010 -bor 0x0040
 $bdHwnd = [IntPtr]::Zero
 for ($i = 0; $i -lt 40 -and $bdHwnd -eq [IntPtr]::Zero; $i++) {
     Start-Sleep -Milliseconds 100
-    $bdHwnd = [PetCap2]::Find("BanjiBackdrop")
+    $bdHwnd = [PetCap2]::Find("ClassPilotBackdrop")
 }
 if ($bdHwnd -eq [IntPtr]::Zero) {
     if (-not $backdrop.HasExited) { Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue }

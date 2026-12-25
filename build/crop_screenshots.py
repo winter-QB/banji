@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """把 QA 全屏截图裁剪成 README 用的应用截图。
 
-- 窗口类截图：自动检测浅色窗口区域（班机窗口都是浅色主题，QA 桌面背景是深色）；
+- 窗口类截图：自动检测浅色窗口区域（ClassPilot窗口都是浅色主题，QA 桌面背景是深色）；
 - 全屏提示：直接等比缩小；
 - 宠物类截图：按固定区域裁剪屏幕右侧。
 
@@ -18,7 +18,7 @@ OUT = ROOT / "assets" / "screenshots"
 
 
 def window_crop(src: Path, dst_name: str, max_width: int = 1100, pad: int = 10) -> None:
-    """检测截图中最大的一块浅色矩形（班机窗口）并裁剪。"""
+    """检测截图中最大的一块浅色矩形（ClassPilot窗口）并裁剪。"""
     import numpy as np
 
     img = Image.open(src).convert("RGB")

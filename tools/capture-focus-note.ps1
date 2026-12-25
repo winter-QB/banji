@@ -2,7 +2,7 @@ param(
     [string]$Mode = "light",
     [string]$Placement = "TopLeftHorizontal",
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$ProcessPathLike = "workshop\banji\src\Banji\bin",
+    [string]$ProcessPathLike = "workshop\classpilot\src\ClassPilot\bin",
     [string]$PreviewTime = "2026-11-10 10:35"
 )
 
@@ -10,11 +10,11 @@ param(
 # 不拍全屏桌面；仅用于开发/更新文档。
 $ErrorActionPreference = "SilentlyContinue"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-$env:BANJI_INSTANCE_SUFFIX = "focusnote-shot"
-$env:BANJI_PET_PREVIEW_TIME = $PreviewTime
-$env:BANJI_FOCUS_NOTE_QA = $Placement
-Remove-Item "$env:APPDATA\Banji-qa-focusnote-shot" -Recurse -Force
-Get-Process Banji | Where-Object { $_.Path -like "*workshop\banji\src\Banji\bin*" } | Stop-Process -Force
+$env:CLASSPILOT_INSTANCE_SUFFIX = "focusnote-shot"
+$env:CLASSPILOT_PET_PREVIEW_TIME = $PreviewTime
+$env:CLASSPILOT_FOCUS_NOTE_QA = $Placement
+Remove-Item "$env:APPDATA\ClassPilot-qa-focusnote-shot" -Recurse -Force
+Get-Process ClassPilot | Where-Object { $_.Path -like "*workshop\classpilot\src\ClassPilot\bin*" } | Stop-Process -Force
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\qa.ps1 restart | Out-Null
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\qa.ps1 cmd --cmd seed-demo | Out-Null
 Start-Sleep -Seconds 3
@@ -46,8 +46,8 @@ public static class FocusNoteWin {
 }
 "@
 $null = [FocusNoteWin]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
-$hwnd = [FocusNoteWin]::Find("BanjiTimetable")
-if ($hwnd -eq [IntPtr]::Zero) { Write-Host "找不到 BanjiTimetable 窗口"; exit 1 }
+$hwnd = [FocusNoteWin]::Find("ClassPilotTimetable")
+if ($hwnd -eq [IntPtr]::Zero) { Write-Host "找不到 ClassPilotTimetable 窗口"; exit 1 }
 $r = New-Object FocusNoteWin+RECT
 [FocusNoteWin]::GetWindowRect($hwnd, [ref]$r) | Out-Null
 Write-Host "note rect: $($r.L),$($r.T) - $($r.R),$($r.B)"
@@ -73,5 +73,5 @@ $bmp.Save($full, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 if (-not $bd.HasExited) { Stop-Process -Id $bd.Id -Force }
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\qa.ps1 stop | Out-Null
-Remove-Item Env:\BANJI_FOCUS_NOTE_QA, Env:\BANJI_PET_PREVIEW_TIME -ErrorAction SilentlyContinue
+Remove-Item Env:\CLASSPILOT_FOCUS_NOTE_QA, Env:\CLASSPILOT_PET_PREVIEW_TIME -ErrorAction SilentlyContinue
 Write-Host "saved $full"

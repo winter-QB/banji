@@ -1,6 +1,6 @@
 # ClassPilot v1.9.1 发布说明
 
-> 本次是**品牌更名版**：项目从「班机」更名为 **ClassPilot**，功能与数据格式不变。
+> 本次是**品牌更名版**：项目从「ClassPilot」更名为 **ClassPilot**，功能与数据格式不变。
 
 ## 改名
 - 对外名称：**ClassPilot**（班级领航 / 班级管理）
@@ -8,10 +8,10 @@
 - 窗口标题、托盘、安装器、快捷方式、网页标题、AI 台词中的旧名全部替换。
 - 删除了旧名相关的山西话谐音彩蛋。
 - 为兼容老用户，以下内部标识保持不变：
-  - 数据目录 `%APPDATA%\Banji`
-  - 可执行文件 `Banji.exe`
-  - 安装包资产名 `Banji-Setup-*.exe` / `Banji-Portable-*.zip`
-  - GitHub 仓库 `winter-QB/banji` 与自动更新地址
+  - 数据目录 `%APPDATA%\ClassPilot`
+  - 可执行文件 `ClassPilot.exe`
+  - 安装包资产名 `ClassPilot-Setup-*.exe` / `ClassPilot-Portable-*.zip`
+  - GitHub 仓库 `winter-QB/ClassPilot` 与自动更新地址
 
 ## 升级
 - 覆盖安装即可，花名册、课表、设置、永久授权密码、远程中转配置全部保留。

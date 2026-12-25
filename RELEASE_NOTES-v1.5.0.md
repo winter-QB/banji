@@ -1,6 +1,6 @@
-﻿# 班机 v1.5.0 发布说明
+﻿# ClassPilot v1.5.0 发布说明
 
-> Windows 课堂管理桌面宠物《班机》v1.5.0 正式版。
+> Windows 课堂管理桌面宠物《ClassPilot》v1.5.0 正式版。
 > 本版本集中打磨桌面交互：**课表可以像宠物一样直接用鼠标拖动**、隐藏宠物改成**吸附边缘的蓝色把手**、课表与功能区统一**白底圆角**外观，并新增**「上课专注」**自动隐藏/简化规则；同时包含 v1.4.1 的设置窗口导航修复。
 
 ---
@@ -30,7 +30,7 @@
 ## 🔼 升级说明（覆盖安装）
 
 - 直接运行 v1.5.0 安装程序覆盖安装即可升级，**不需要先卸载**；
-- 花名册、课表、设置、值日数据、AI 模型等全部保留在 `%APPDATA%\Banji`；
+- 花名册、课表、设置、值日数据、AI 模型等全部保留在 `%APPDATA%\ClassPilot`；
 - 新增的两个「上课专注」开关**默认开启**；课表位置沿用原有偏移设置，升级后无需重新调整；
 - 建议升级前先做一次「设置 → 备份与恢复 → 导出备份…」。
 
@@ -42,26 +42,26 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `Banji-Setup-1.5.0.exe` | 安装程序（约 215MB，无需管理员权限） |
-| `Banji-Portable-1.5.0.zip` | 免安装便携版（约 104MB，解压即用） |
+| `ClassPilot-Setup-1.5.0.exe` | 安装程序（约 215MB，无需管理员权限） |
+| `ClassPilot-Portable-1.5.0.zip` | 免安装便携版（约 104MB，解压即用） |
 | `README.md` | 完整使用说明 |
 | `RELEASE_NOTES-v1.5.0.md` | 本发布说明 |
 | `LICENSE.txt` | 鸿蒙字体许可证 |
 | `SHA256SUMS.txt` | 全部文件的 SHA-256 校验 |
 
-1. 双击 `Banji-Setup-1.5.0.exe`；
+1. 双击 `ClassPilot-Setup-1.5.0.exe`；
 2. 若 Windows 弹出 SmartScreen 提示：点「更多信息」→「仍要运行」（未购买代码签名证书）；
-3. 选择安装位置（默认 `%LOCALAPPDATA%\Programs\Banji`）→ 开始安装（安装包已含新版 VC++ 运行库，无需另装）；
-4. 勾选「立即启动班机」即可使用。
+3. 选择安装位置（默认 `%LOCALAPPDATA%\Programs\ClassPilot`）→ 开始安装（安装包已含新版 VC++ 运行库，无需另装）；
+4. 勾选「立即启动ClassPilot」即可使用。
 
 **静默安装（高级）**：
 
 ```powershell
-.\Banji-Setup-1.5.0.exe /S
-.\Banji-Setup-1.5.0.exe /S /D=D:\temp\banji-test   # /D 必须最后、路径不加引号
+.\ClassPilot-Setup-1.5.0.exe /S
+.\ClassPilot-Setup-1.5.0.exe /S /D=D:\temp\classpilot-test   # /D 必须最后、路径不加引号
 ```
 
-**卸载**：开始菜单 →「班机」→「卸载班机」；卸载不会删除 `%APPDATA%\Banji` 里的数据。
+**卸载**：开始菜单 →「ClassPilot」→「卸载ClassPilot」；卸载不会删除 `%APPDATA%\ClassPilot` 里的数据。
 
 ---
 
@@ -118,4 +118,4 @@
 
 ---
 
-<sub>班机 v1.5.0 · 完整使用说明见仓库 README.md</sub>
+<sub>ClassPilot v1.5.0 · 完整使用说明见仓库 README.md</sub>

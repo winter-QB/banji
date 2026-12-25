@@ -1,23 +1,23 @@
 ﻿#requires -version 5.1
 <#
 .SYNOPSIS
-    生成桌面统一发布目录 `Desktop\班机Releases\班机 vX.Y.Z Release`（英文资产名：安装程序 / 便携版 / README / 发布说明 / LICENSE / SHA256SUMS / 截图）。
+    生成桌面统一发布目录 `Desktop\ClassPilot-Releases\ClassPilot vX.Y.Z Release`（英文资产名：安装程序 / 便携版 / README / 发布说明 / LICENSE / SHA256SUMS / 截图）。
 
 .DESCRIPTION
-    先运行 build\build.ps1 生成 dist 产物，再运行本脚本。版本号自动从 src\Banji\Banji.csproj 读取。
+    先运行 build\build.ps1 生成 dist 产物，再运行本脚本。版本号自动从 src\ClassPilot\ClassPilot.csproj 读取。
     v1.4.0 起发布文件夹内的资产使用**英文文件名**（可直接传到 GitHub Release / 网盘），
     需要旧版中文文件名时加 -ChineseNames。
 
     用法：
       powershell -ExecutionPolicy Bypass -File build\make-desktop-release.ps1
-      powershell -ExecutionPolicy Bypass -File build\make-desktop-release.ps1 -OutDir "D:\发布\班机"
+      powershell -ExecutionPolicy Bypass -File build\make-desktop-release.ps1 -OutDir "D:\发布\ClassPilot"
       powershell -ExecutionPolicy Bypass -File build\make-desktop-release.ps1 -NoScreenshots
       powershell -ExecutionPolicy Bypass -File build\make-desktop-release.ps1 -ChineseNames
 
     输出目录（默认桌面）：
-      班机Releases\班机 v1.7.0 Release\
-      ├─ Banji-Setup-1.7.0.exe
-      ├─ Banji-Portable-1.7.0.zip
+      ClassPilot-Releases\ClassPilot v1.7.0 Release\
+      ├─ ClassPilot-Setup-1.7.0.exe
+      ├─ ClassPilot-Portable-1.7.0.zip
       ├─ README.md
       ├─ RELEASE_NOTES-v1.7.0.md
       ├─ LICENSE.txt
@@ -37,28 +37,28 @@ Set-Location $root
 
 # ---- 版本号：以主工程 csproj 为准 -------------------------------------------------
 $version = "1.7.0"
-[xml]$mainProjectXml = Get-Content -LiteralPath (Join-Path $root "src\Banji\Banji.csproj") -Raw
+[xml]$mainProjectXml = Get-Content -LiteralPath (Join-Path $root "src\ClassPilot\ClassPilot.csproj") -Raw
 $versionNode = $mainProjectXml.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1
 if ($versionNode -and $versionNode.Version) { $version = [string]$versionNode.Version }
 
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $desktop = [Environment]::GetFolderPath("Desktop")
     if ([string]::IsNullOrWhiteSpace($desktop)) { throw "无法定位桌面目录，请用 -OutDir 指定输出目录。" }
-    $releaseRoot = Join-Path $desktop "班机Releases"
+    $releaseRoot = Join-Path $desktop "ClassPilot-Releases"
 if (-not (Test-Path -LiteralPath $releaseRoot)) { New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null }
-$OutDir = Join-Path $releaseRoot ("班机 v{0} Release" -f $version)
+$OutDir = Join-Path $releaseRoot ("ClassPilot v{0} Release" -f $version)
 }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 
 # ---- 资产文件名（英文；-ChineseNames 保留旧命名）----------------------------------
 if ($ChineseNames) {
-    $installerName = "班机安装程序.exe"
-    $portableName  = "班机-便携版.zip"
+    $installerName = "ClassPilot安装程序.exe"
+    $portableName  = "ClassPilot-便携版.zip"
     $licenseName   = "HarmonyOS_Sans_LICENSE.txt"
     $infoName      = "版本信息.txt"
 } else {
-    $installerName = "Banji-Setup-{0}.exe" -f $version
-    $portableName  = "Banji-Portable-{0}.zip" -f $version
+    $installerName = "ClassPilot-Setup-{0}.exe" -f $version
+    $portableName  = "ClassPilot-Portable-{0}.zip" -f $version
     $licenseName   = "LICENSE.txt"
     $infoName      = "VERSION.txt"
 }
@@ -74,17 +74,17 @@ function Format-Size([long]$Bytes) {
 }
 
 # ---- 输入文件检查 ----------------------------------------------------------------
-$installer = Join-Path $root "dist\班机安装程序.exe"
-$portable  = Join-Path $root "dist\班机-便携版.zip"
+$installer = Join-Path $root "dist\ClassPilot安装程序.exe"
+$portable  = Join-Path $root "dist\ClassPilot-便携版.zip"
 $readme    = Join-Path $root "README.md"
 $release   = Join-Path $root $releaseName
-$license   = Join-Path $root "src\Banji\Assets\Docs\HarmonyOS_Sans_LICENSE.txt"
+$license   = Join-Path $root "src\ClassPilot\Assets\Docs\HarmonyOS_Sans_LICENSE.txt"
 $shotsDir  = Join-Path $root "assets\screenshots"
 
 Write-Step "检查发布素材（v$version）"
 $required = @(
-    @{ Path = $installer; Name = "安装程序 dist\班机安装程序.exe" },
-    @{ Path = $portable;  Name = "便携版 dist\班机-便携版.zip" },
+    @{ Path = $installer; Name = "安装程序 dist\ClassPilot安装程序.exe" },
+    @{ Path = $portable;  Name = "便携版 dist\ClassPilot-便携版.zip" },
     @{ Path = $readme;    Name = "README.md" },
     @{ Path = $release;   Name = $releaseName },
     @{ Path = $license;   Name = "字体许可证 HarmonyOS_Sans_LICENSE.txt" }
@@ -151,13 +151,13 @@ Write-Ok ("SHA256SUMS.txt（{0} 个文件）" -f $sumLines.Count)
 $installerSize = (Get-Item -LiteralPath $installer).Length
 $portableSize = (Get-Item -LiteralPath $portable).Length
 $info = @(
-    "班机 v$version 发布文件夹",
+    "ClassPilot v$version 发布文件夹",
     "",
     ("生成时间：{0}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss")),
     ("版本号：v{0}" -f $version),
     ("安装程序：{0}（{1}）" -f $installerName, (Format-Size $installerSize)),
     ("便携版：{0}（{1}）" -f $portableName, (Format-Size $portableSize)),
-    "数据目录：%APPDATA%\Banji（升级/卸载不会删除）",
+    "数据目录：%APPDATA%\ClassPilot（升级/卸载不会删除）",
     ("字体许可证：{0}" -f $licenseName),
     "校验：SHA256SUMS.txt",
     "",

@@ -17,7 +17,7 @@ npm -v
 ## 1. 安装依赖
 
 ```powershell
-cd D:\Program\workshop\banji\marketing\video\classpilot-promo
+cd D:\Program\workshop\ClassPilot\marketing\video\classpilot-promo
 npm install
 ```
 

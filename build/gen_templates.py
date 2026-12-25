@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""生成《班机》内置样例模板（openpyxl）。
+"""生成《ClassPilot》内置样例模板（openpyxl）。
 
-输出到 src/Banji/Assets/Templates/：
+输出到 src/ClassPilot/Assets/Templates/：
 - 花名册示例.xlsx：sheet1 带表头（学号/姓名/成绩）、sheet2 无表头仅姓名；
 - 课程表示例.xlsx：4 个 sheet 分别演示 4 种课表布局。
 
@@ -16,7 +16,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "src" / "Banji" / "Assets" / "Templates"
+OUT_DIR = ROOT / "src" / "ClassPilot" / "Assets" / "Templates"
 
 ORANGE = "F2762C"
 ORANGE_LIGHT = "FFE3D3"

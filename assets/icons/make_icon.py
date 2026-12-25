@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""生成《班机》应用图标（v1.1 方形宠物版）。
+"""生成《ClassPilot》应用图标（v1.1 方形宠物版）。
 
 设计（按用户第二轮要求）：
 - 方形、扁扁的方块小生物：身体是宽 > 高的圆角小方块；
@@ -10,9 +10,9 @@
 - 透明背景，多尺寸 ico（16~256），主程序和安装器同款。
 
 输出：
-- src/Banji/Assets/banji.ico           （主程序 csproj 引用）
-- src/Banji.Installer/Assets/banji.ico （安装器同款）
-- assets/icons/banji.ico / banji_*.png （README/展示/安装器欢迎页）
+- src/ClassPilot/Assets/classpilot.ico           （主程序 csproj 引用）
+- src/ClassPilot.Installer/Assets/classpilot.ico （安装器同款）
+- assets/icons/classpilot.ico / classpilot_*.png （README/展示/安装器欢迎页）
 
 用法：python assets/icons/make_icon.py（工作目录为仓库根目录）
 """
@@ -89,9 +89,9 @@ def save_all(master: Image.Image) -> None:
                  (64, 64), (96, 96), (128, 128), (256, 256)]
 
     ico_paths = [
-        root / "src" / "Banji" / "Assets" / "banji.ico",
-        root / "src" / "Banji.Installer" / "Assets" / "banji.ico",
-        root / "assets" / "icons" / "banji.ico",
+        root / "src" / "ClassPilot" / "Assets" / "classpilot.ico",
+        root / "src" / "ClassPilot.Installer" / "Assets" / "classpilot.ico",
+        root / "assets" / "icons" / "classpilot.ico",
     ]
     for path in ico_paths:
         if not path.parent.exists():
@@ -102,15 +102,15 @@ def save_all(master: Image.Image) -> None:
 
     png_dir = root / "assets" / "icons"
     for size in (16, 32, 48, 256, 512):
-        out = png_dir / f"banji_{size}.png"
+        out = png_dir / f"classpilot_{size}.png"
         master.resize((size, size), Image.LANCZOS).save(out)
         print(f"png  -> {out.relative_to(root)}")
 
     # 安装器工程里也放一份 256px png（窗口/欢迎页用）
-    installer_assets = root / "src" / "Banji.Installer" / "Assets"
+    installer_assets = root / "src" / "ClassPilot.Installer" / "Assets"
     if installer_assets.exists():
-        master.resize((256, 256), Image.LANCZOS).save(installer_assets / "banji_256.png")
-        print("png  -> src/Banji.Installer/Assets/banji_256.png")
+        master.resize((256, 256), Image.LANCZOS).save(installer_assets / "classpilot_256.png")
+        print("png  -> src/ClassPilot.Installer/Assets/classpilot_256.png")
 
 
 if __name__ == "__main__":

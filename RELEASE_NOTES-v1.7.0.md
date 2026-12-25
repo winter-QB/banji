@@ -1,6 +1,6 @@
-# 班机 v1.7.0 发布说明
+# ClassPilot v1.7.0 发布说明
 
-> Windows 课堂管理桌面宠物《班机》v1.7.0 正式版。
+> Windows 课堂管理桌面宠物《ClassPilot》v1.7.0 正式版。
 > 本版本新增**「临时修改当天时间表」**（临时换课的“时间版”：改短课时、提前放学、取消节次，仅当天生效、次日恢复）和**可选的「午间 12:50 强提醒」**（默认关闭，需要上午自习的学校可手动开启）。
 
 ---
@@ -39,7 +39,7 @@
 ## 🔼 升级说明（覆盖安装）
 
 - 直接运行 v1.7.0 安装程序覆盖安装即可升级，**不需要先卸载**；
-- 花名册、课表、设置、值日数据、AI 模型、窗口位置等全部保留在 `%APPDATA%\Banji`；
+- 花名册、课表、设置、值日数据、AI 模型、窗口位置等全部保留在 `%APPDATA%\ClassPilot`；
 - 新增的「午间 12:50 强提醒」默认关闭；临时时间表功能不改变已有数据，只有点击「应用今天」才会写入当天覆盖；
 - 建议升级前先做一次「设置 → 备份与恢复 → 导出备份…」。
 
@@ -51,26 +51,26 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `Banji-Setup-1.7.0.exe` | 安装程序（约 216MB，无需管理员权限） |
-| `Banji-Portable-1.7.0.zip` | 免安装便携版（约 105MB，解压即用） |
+| `ClassPilot-Setup-1.7.0.exe` | 安装程序（约 216MB，无需管理员权限） |
+| `ClassPilot-Portable-1.7.0.zip` | 免安装便携版（约 105MB，解压即用） |
 | `README.md` | 完整使用说明 |
 | `RELEASE_NOTES-v1.7.0.md` | 本发布说明 |
 | `LICENSE.txt` | 鸿蒙字体许可证 |
 | `SHA256SUMS.txt` | 全部文件的 SHA-256 校验 |
 
-1. 双击 `Banji-Setup-1.7.0.exe`；
+1. 双击 `ClassPilot-Setup-1.7.0.exe`；
 2. 若 Windows 弹出 SmartScreen 提示：点「更多信息」→「仍要运行」（未购买代码签名证书）；
-3. 选择安装位置（默认 `%LOCALAPPDATA%\Programs\Banji`）→ 开始安装（安装包已含新版 VC++ 运行库，无需另装）；
-4. 勾选「立即启动班机」即可使用。
+3. 选择安装位置（默认 `%LOCALAPPDATA%\Programs\ClassPilot`）→ 开始安装（安装包已含新版 VC++ 运行库，无需另装）；
+4. 勾选「立即启动ClassPilot」即可使用。
 
 **静默安装（高级）**：
 
 ```powershell
-.\Banji-Setup-1.7.0.exe /S
-.\Banji-Setup-1.7.0.exe /S /D=D:\temp\banji-test   # /D 必须最后、路径不加引号
+.\ClassPilot-Setup-1.7.0.exe /S
+.\ClassPilot-Setup-1.7.0.exe /S /D=D:\temp\classpilot-test   # /D 必须最后、路径不加引号
 ```
 
-**卸载**：开始菜单 →「班机」→「卸载班机」；卸载不会删除 `%APPDATA%\Banji` 里的数据。
+**卸载**：开始菜单 →「ClassPilot」→「卸载ClassPilot」；卸载不会删除 `%APPDATA%\ClassPilot` 里的数据。
 
 ---
 
@@ -127,4 +127,4 @@
 
 ---
 
-<sub>班机 v1.7.0 · 完整使用说明见仓库 README.md</sub>
+<sub>ClassPilot v1.7.0 · 完整使用说明见仓库 README.md</sub>

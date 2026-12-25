@@ -4,18 +4,18 @@
     验证“单文件发布版 / 安装版”能否加载 LLamaSharp 本地模型并生成内容（隔离实例，不碰用户实例）。
 
 .DESCRIPTION
-    会把 BANJI_INSTANCE_SUFFIX 设为独立值（默认 pkgfinal），因此即使机器上还有别的班机实例在运行也不会冲突。
+    会把 CLASSPILOT_INSTANCE_SUFFIX 设为独立值（默认 pkgfinal），因此即使机器上还有别的ClassPilot实例在运行也不会冲突。
     流程：启动 exe（隔离实例）→ 等 IPC 就绪 → `--cmd ai-load <模型>` → 等加载结果
           → `--cmd ai-status` → `--cmd ai-say <提示词>` → 检查日志中 AI 原生库/加载/回复结果 → 关闭实例。
     只在进程级操作：不会截图、不弹窗口；结束后只结束自己启动的 PID。
 
     用法（发布版 exe 在 build\publish 或安装目录里）：
       powershell -ExecutionPolicy Bypass -File build\verify-ai-singlefile.ps1 `
-          -ExePath build\publish\Banji.exe `
-          -ModelPath "$env:APPDATA\Banji\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          -ExePath build\publish\ClassPilot.exe `
+          -ModelPath "$env:APPDATA\ClassPilot\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
 #>
 param(
-    [string]$ExePath = "build\publish\Banji.exe",
+    [string]$ExePath = "build\publish\ClassPilot.exe",
     [string]$ModelPath = "",
     [string]$Suffix = "pkgfinal",
     [int]$TimeoutSeconds = 240,
@@ -31,7 +31,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "找不到可执行文件：$exe（请先 build\build.ps1 发布或安装）"
 }
 if ([string]::IsNullOrWhiteSpace($ModelPath)) {
-    $ModelPath = Join-Path $env:APPDATA "Banji\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    $ModelPath = Join-Path $env:APPDATA "ClassPilot\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
 }
 $model = [System.IO.Path]::GetFullPath($ModelPath)
 if (-not (Test-Path -LiteralPath $model)) {
@@ -45,7 +45,7 @@ function Assert-True([bool]$Condition, [string]$Message) {
     else { $script:FailCount++; Write-Host ("  [FAIL] " + $Message) -ForegroundColor Red }
 }
 
-$logDir = Join-Path $env:APPDATA "Banji\logs"
+$logDir = Join-Path $env:APPDATA "ClassPilot\logs"
 $logFile = $null
 function Get-AppLog {
     $latest = Get-ChildItem $logDir -Filter "app-*.log" -ErrorAction SilentlyContinue |
@@ -78,14 +78,14 @@ function Send-Qa([string[]]$CommandArgs, [int]$TimeoutMs = 30000) {
 
 Write-Host ""
 Write-Host "  ============================================================" -ForegroundColor DarkYellow
-Write-Host "     [班机] 单文件发布版 AI 验证（隔离实例）" -ForegroundColor Yellow
+Write-Host "     [ClassPilot] 单文件发布版 AI 验证（隔离实例）" -ForegroundColor Yellow
 Write-Host "     exe   : $exe" -ForegroundColor DarkGray
 Write-Host "     模型  : $model" -ForegroundColor DarkGray
 Write-Host "     suffix: $Suffix" -ForegroundColor DarkGray
 Write-Host "  ============================================================" -ForegroundColor DarkYellow
 
 $startMark = (Get-Content -LiteralPath (Get-AppLog) -Tail 1 -ErrorAction SilentlyContinue)
-$env:BANJI_INSTANCE_SUFFIX = $Suffix
+$env:CLASSPILOT_INSTANCE_SUFFIX = $Suffix
 $appProcess = $null
 try {
     Write-Host "`n== 1. 启动隔离实例 ==" -ForegroundColor Cyan
@@ -128,7 +128,7 @@ try {
     if ($appProcess -and -not $appProcess.HasExited) {
         try { Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue } catch { }
     }
-    Remove-Item Env:\BANJI_INSTANCE_SUFFIX -ErrorAction SilentlyContinue
+    Remove-Item Env:\CLASSPILOT_INSTANCE_SUFFIX -ErrorAction SilentlyContinue
 }
 
 Write-Host ""

@@ -1,12 +1,12 @@
 ﻿#requires -version 5.1
 <#
 .SYNOPSIS
-    《班机》一键构建脚本：Debug 构建 + 测试 → Release 单文件 publish → 组装负载 → 构建 WPF 安装程序 → 输出 dist。
+    《ClassPilot》一键构建脚本：Debug 构建 + 测试 → Release 单文件 publish → 组装负载 → 构建 WPF 安装程序 → 输出 dist。
 
 .DESCRIPTION
     产物：
-      dist\班机安装程序.exe    （单文件安装程序，内含主程序、鸿蒙字体、README、字体许可证，可安装/卸载）
-      dist\班机-便携版.zip     （免安装绿色版，解压即用）
+      dist\ClassPilot安装程序.exe    （单文件安装程序，内含主程序、鸿蒙字体、README、字体许可证，可安装/卸载）
+      dist\ClassPilot-便携版.zip     （免安装绿色版，解压即用）
 
     用法（在仓库根目录）：
       powershell -ExecutionPolicy Bypass -File build\build.ps1
@@ -17,12 +17,12 @@
 
     说明：
       - 统一使用仓库内本地 .NET SDK（.dotnet\dotnet.exe），不依赖系统 dotnet。
-      - 构建前会结束正在运行的「班机」进程，避免 exe 被占用。
+      - 构建前会结束正在运行的「ClassPilot」进程，避免 exe 被占用。
       - 测试项目退出码非 0 时立即中止。
       - v1.2.0 起主程序内置 LLamaSharp CPU 推理库（llama.dll / ggml*.dll 等原生库），
         单文件发布体积约 209MB；原生库随 IncludeAllContentForSelfExtract 自解压，安装包相应增大约 22MB。
       - v1.4.0 起额外随包附带新版 VC++ 运行库（msvcp140.dll 14.4x+，LLamaSharp 0.30 的硬性要求）：
-        脚本会从 Edge / OneDrive / Office 等目录自动查找 x64 新版 DLL 并复制到 Banji.exe 同目录
+        脚本会从 Edge / OneDrive / Office 等目录自动查找 x64 新版 DLL 并复制到 ClassPilot.exe 同目录
         （便携版/安装版都会带上）；找不到时只告警并继续构建。
       - 机器上若有无法结束的旧实例（其它权限上下文），脚本会跳过它继续构建（不阻塞打包）。
 #>
@@ -44,10 +44,10 @@ $script:Root = Split-Path -Parent $PSScriptRoot
 Set-Location $script:Root
 
 $Dotnet        = Join-Path $script:Root ".dotnet\dotnet.exe"
-$MainProject   = Join-Path $script:Root "src\Banji\Banji.csproj"
-$TestsProject  = Join-Path $script:Root "src\Banji.Tests\Banji.Tests.csproj"
-$SlnFile       = Join-Path $script:Root "Banji.sln"
-$InstallerProj = Join-Path $script:Root "src\Banji.Installer\Banji.Installer.csproj"
+$MainProject   = Join-Path $script:Root "src\ClassPilot\ClassPilot.csproj"
+$TestsProject  = Join-Path $script:Root "src\ClassPilot.Tests\ClassPilot.Tests.csproj"
+$SlnFile       = Join-Path $script:Root "ClassPilot.sln"
+$InstallerProj = Join-Path $script:Root "src\ClassPilot.Installer\ClassPilot.Installer.csproj"
 
 $BuildDir          = Join-Path $script:Root "build"
 $PublishDir        = Join-Path $BuildDir "publish"
@@ -55,15 +55,15 @@ $PayloadRoot       = Join-Path $BuildDir "payload"
 $PayloadZip        = Join-Path $BuildDir "payload.zip"
 $PortableDir       = Join-Path $BuildDir "portable"
 $InstallerTempDir  = Join-Path $BuildDir "installer"
-$InstallerPayload  = Join-Path $script:Root "src\Banji.Installer\Payload\payload.zip"
+$InstallerPayload  = Join-Path $script:Root "src\ClassPilot.Installer\Payload\payload.zip"
 
 $DistDir           = Join-Path $script:Root "dist"
-$DistInstaller     = Join-Path $DistDir "班机安装程序.exe"
-$DistPortable      = Join-Path $DistDir "班机-便携版.zip"
+$DistInstaller     = Join-Path $DistDir "ClassPilot安装程序.exe"
+$DistPortable      = Join-Path $DistDir "ClassPilot-便携版.zip"
 $BuildReport       = Join-Path $BuildDir "构建报告.txt"
 
-$FontsSourceDir    = Join-Path $script:Root "src\Banji\Assets\Fonts"
-$FontLicenseSource = Join-Path $script:Root "src\Banji\Assets\Docs\HarmonyOS_Sans_LICENSE.txt"
+$FontsSourceDir    = Join-Path $script:Root "src\ClassPilot\Assets\Fonts"
+$FontLicenseSource = Join-Path $script:Root "src\ClassPilot\Assets\Docs\HarmonyOS_Sans_LICENSE.txt"
 $ReadmeSource      = Join-Path $script:Root "README.md"
 
 $script:StepNo = 0
@@ -74,7 +74,7 @@ $script:StepNo = 0
 function Write-Banner {
     Write-Host ""
     Write-Host "  ============================================================" -ForegroundColor DarkYellow
-    Write-Host "     [班机] 一键构建  -  安装程序 + 便携版" -ForegroundColor Yellow
+    Write-Host "     [ClassPilot] 一键构建  -  安装程序 + 便携版" -ForegroundColor Yellow
     Write-Host "     时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor DarkGray
     Write-Host "  ============================================================" -ForegroundColor DarkYellow
 }
@@ -117,7 +117,7 @@ function Get-FileSizeOrZero([string]$Path) {
 # 在干净机器上会导致 AI 模型加载时在 ggml 处崩溃（不是友好报错）。
 # 这里从 Edge / OneDrive / Office 等自带新版运行库的程序目录里找一个 14.40+ 的 x64
 # msvcp140.dll（以及同目录的 msvcp140_*.dll 伴生文件），随程序/便携版/安装包一起分发。
-# 也可以手动把新版 DLL 放到 build\vcpp-runtime\，或用环境变量 BANJI_VCPP_DIR 指定目录。
+# 也可以手动把新版 DLL 放到 build\vcpp-runtime\，或用环境变量 CLASSPILOT_VCPP_DIR 指定目录。
 # =============================================================================
 function Test-IsX64Pe([string]$Path) {
     try {
@@ -144,7 +144,7 @@ function Get-DllVersionOrNull([string]$Path) {
 function Find-VCRuntimeSource {
     $minVersion = [Version]"14.40.0.0"
     $candidates = New-Object System.Collections.ArrayList
-    if ($env:BANJI_VCPP_DIR) { [void]$candidates.Add($env:BANJI_VCPP_DIR) }
+    if ($env:CLASSPILOT_VCPP_DIR) { [void]$candidates.Add($env:CLASSPILOT_VCPP_DIR) }
     [void]$candidates.Add((Join-Path $BuildDir "vcpp-runtime"))
 
     $programRoots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ }
@@ -203,7 +203,7 @@ function Invoke-Dotnet([string[]]$Arguments, [string]$What) {
     Write-Info ("> dotnet " + ($Arguments -join " "))
     & $Dotnet @Arguments
     if ($LASTEXITCODE -ne 0) {
-        Fail "$What 失败（dotnet 退出码 $LASTEXITCODE）" "请查看上面的构建输出；如果文件被占用，请先关闭正在运行的班机。"
+        Fail "$What 失败（dotnet 退出码 $LASTEXITCODE）" "请查看上面的构建输出；如果文件被占用，请先关闭正在运行的ClassPilot。"
     }
 }
 
@@ -231,7 +231,7 @@ if ($fonts.Count -lt 6) {
 Write-Ok "鸿蒙字体：$($fonts.Count) 个 ttf"
 
 foreach ($template in @("花名册示例.xlsx", "课程表示例.xlsx")) {
-    $path = Join-Path $script:Root ("src\Banji\Assets\Templates\" + $template)
+    $path = Join-Path $script:Root ("src\ClassPilot\Assets\Templates\" + $template)
     if (-not (Test-Path -LiteralPath $path)) {
         Write-Warn "缺少样例模板 $template（可用 build\gen_templates.py 重新生成，不影响本次构建）"
     } else {
@@ -253,8 +253,8 @@ Write-Ok "版本号：$appVersion"
 # =============================================================================
 # 2. 结束占用进程
 # =============================================================================
-Write-Section "结束正在运行的班机 / 安装程序（避免 exe 被占用）"
-foreach ($procName in @("Banji", "BanjiInstaller", "班机安装程序", "卸载班机")) {
+Write-Section "结束正在运行的ClassPilot / 安装程序（避免 exe 被占用）"
+foreach ($procName in @("ClassPilot", "ClassPilotInstaller", "ClassPilot安装程序", "卸载ClassPilot")) {
     $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue)
     if ($procs.Count -gt 0) {
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -268,8 +268,8 @@ Write-Ok "进程检查完成"
 # 3. Debug 构建（含安装器工程，验证整体可编译）
 # =============================================================================
 Write-Section "Debug 构建主程序与测试"
-Invoke-Dotnet @("build", $SlnFile, "-c", "Debug", "-nologo", "-v", "minimal") "Debug 构建 Banji.sln"
-Write-Ok "Banji.sln Debug 构建通过"
+Invoke-Dotnet @("build", $SlnFile, "-c", "Debug", "-nologo", "-v", "minimal") "Debug 构建 ClassPilot.sln"
+Write-Ok "ClassPilot.sln Debug 构建通过"
 
 # =============================================================================
 # 4. 运行测试
@@ -322,12 +322,12 @@ Invoke-Dotnet @(
     "-nologo"
 ) "主程序 publish"
 
-$mainExe = Join-Path $PublishDir "Banji.exe"
+$mainExe = Join-Path $PublishDir "ClassPilot.exe"
 if (-not (Test-Path -LiteralPath $mainExe)) {
     Fail "publish 后没有找到 $mainExe" "请检查上面的 publish 输出。"
 }
 $mainExeSize = Get-FileSizeOrZero $mainExe
-Write-Ok ("Banji.exe 生成：{0}" -f (Format-Size $mainExeSize))
+Write-Ok ("ClassPilot.exe 生成：{0}" -f (Format-Size $mainExeSize))
 $publishFiles = @(Get-ChildItem -LiteralPath $PublishDir -Recurse -File)
 Write-Info ("发布目录共 {0} 个文件，{1}" -f $publishFiles.Count, (Format-Size (($publishFiles | Measure-Object Length -Sum).Sum)))
 
@@ -339,7 +339,7 @@ $script:VCRuntimeLabel = "未找到（构建继续，干净机器上 AI 可能�
 $vcRuntime = Find-VCRuntimeSource
 if ($null -eq $vcRuntime) {
     Write-Warn "未找到符合要求的 x64 msvcp140.dll（14.40+）。"
-    Write-Warn "可把新版 msvcp140.dll 放到 build\vcpp-runtime\，或设置环境变量 BANJI_VCPP_DIR 后重跑；本次构建继续。"
+    Write-Warn "可把新版 msvcp140.dll 放到 build\vcpp-runtime\，或设置环境变量 CLASSPILOT_VCPP_DIR 后重跑；本次构建继续。"
 } else {
     $copied = Copy-VCRuntimeTo $PublishDir $vcRuntime
     $vcTarget = Join-Path $PublishDir "msvcp140.dll"
@@ -370,7 +370,7 @@ Copy-Item -LiteralPath $ReadmeSource -Destination (Join-Path $PayloadRoot "READM
 Copy-Item -LiteralPath $FontLicenseSource -Destination (Join-Path $PayloadRoot "HarmonyOS_Sans_LICENSE.txt") -Force
 
 # 单文件发布会把 Assets 打进 exe；这里额外在安装目录放一份样例模板，方便用户直接打开查看
-$templatesSource = Join-Path $script:Root "src\Banji\Assets\Templates"
+$templatesSource = Join-Path $script:Root "src\ClassPilot\Assets\Templates"
 if (Test-Path -LiteralPath $templatesSource) {
     $templatesDest = Join-Path $PayloadApp "Assets\Templates"
     New-Item -ItemType Directory -Path $templatesDest -Force | Out-Null
@@ -430,13 +430,13 @@ Invoke-Dotnet @(
     "-nologo"
 ) "安装程序 publish"
 
-$installerBuilt = Join-Path $InstallerTempDir "BanjiInstaller.exe"
+$installerBuilt = Join-Path $InstallerTempDir "ClassPilotInstaller.exe"
 if (-not (Test-Path -LiteralPath $installerBuilt)) {
     Fail "安装程序 publish 后没有找到 $installerBuilt"
 }
 Copy-Item -LiteralPath $installerBuilt -Destination $DistInstaller -Force
 $installerSize = Get-FileSizeOrZero $DistInstaller
-Write-Ok ("dist\班机安装程序.exe 生成：{0}" -f (Format-Size $installerSize))
+Write-Ok ("dist\ClassPilot安装程序.exe 生成：{0}" -f (Format-Size $installerSize))
 
 # =============================================================================
 # 10. 便携版 zip
@@ -445,7 +445,7 @@ if ($SkipPortable) {
     Write-Section "生成便携版（已跳过 -SkipPortable）"
     Write-Warn "按参数要求跳过便携版。"
 } else {
-    Write-Section "生成便携版 dist\班机-便携版.zip"
+    Write-Section "生成便携版 dist\ClassPilot-便携版.zip"
     New-Item -ItemType Directory -Path $PortableDir -Force | Out-Null
     Copy-Item -Path (Join-Path $PublishDir "*") -Destination $PortableDir -Recurse -Force
     Copy-Item -LiteralPath $ReadmeSource -Destination (Join-Path $PortableDir "README.md") -Force
@@ -467,7 +467,7 @@ if ($SkipPortable) {
         [System.IO.Compression.CompressionLevel]::Optimal,
         $false
     )
-    Write-Ok ("dist\班机-便携版.zip 生成：{0}" -f (Format-Size (Get-FileSizeOrZero $DistPortable)))
+    Write-Ok ("dist\ClassPilot-便携版.zip 生成：{0}" -f (Format-Size (Get-FileSizeOrZero $DistPortable)))
 }
 
 # =============================================================================
@@ -509,18 +509,18 @@ if ($SmokeTest) {
 # =============================================================================
 $elapsed = (Get-Date) - $script:StartTime
 $reportLines = @()
-$reportLines += "《班机》构建报告"
+$reportLines += "《ClassPilot》构建报告"
 $reportLines += "构建时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 $reportLines += "总耗时：$([math]::Round($elapsed.TotalSeconds,1)) 秒"
 $reportLines += ""
 $reportLines += "产物："
-$reportLines += "  dist\班机安装程序.exe       $(Format-Size (Get-FileSizeOrZero $DistInstaller))"
+$reportLines += "  dist\ClassPilot安装程序.exe       $(Format-Size (Get-FileSizeOrZero $DistInstaller))"
 if (Test-Path -LiteralPath $DistPortable) {
-    $reportLines += "  dist\班机-便携版.zip        $(Format-Size (Get-FileSizeOrZero $DistPortable))"
+    $reportLines += "  dist\ClassPilot-便携版.zip        $(Format-Size (Get-FileSizeOrZero $DistPortable))"
 }
 $reportLines += ""
 $reportLines += "安装负载 payload.zip：$(Format-Size $payloadSize)"
-$reportLines += "主程序 Banji.exe（自包含单文件）：$(Format-Size $mainExeSize)"
+$reportLines += "主程序 ClassPilot.exe（自包含单文件）：$(Format-Size $mainExeSize)"
 $reportLines += "版本：$appVersion"
 $reportLines += "字体：HarmonyOS Sans SC Thin/Light/Regular/Medium/Bold/Black（6 个）"
 $reportLines += "VC++ 运行库（随包）：$script:VCRuntimeLabel"
@@ -553,15 +553,15 @@ Write-Host "     构建成功！" -ForegroundColor Green
 Write-Host "  ============================================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "  交付产物：" -ForegroundColor White
-Write-Host "    dist\班机安装程序.exe      $(Format-Size (Get-FileSizeOrZero $DistInstaller))" -ForegroundColor White
+Write-Host "    dist\ClassPilot安装程序.exe      $(Format-Size (Get-FileSizeOrZero $DistInstaller))" -ForegroundColor White
 if (Test-Path -LiteralPath $DistPortable) {
-    Write-Host "    dist\班机-便携版.zip       $(Format-Size (Get-FileSizeOrZero $DistPortable))" -ForegroundColor White
+    Write-Host "    dist\ClassPilot-便携版.zip       $(Format-Size (Get-FileSizeOrZero $DistPortable))" -ForegroundColor White
 }
 Write-Host ""
 Write-Host "  自测建议：" -ForegroundColor DarkGray
-Write-Host "    1) 双击 dist\班机安装程序.exe 走一遍界面安装/卸载；" -ForegroundColor DarkGray
-Write-Host "    2) 静默安装：dist\班机安装程序.exe /S /D=D:\temp\banji-test" -ForegroundColor DarkGray
-Write-Host "    3) 静默卸载：安装目录\卸载班机.exe /uninstall /S" -ForegroundColor DarkGray
+Write-Host "    1) 双击 dist\ClassPilot安装程序.exe 走一遍界面安装/卸载；" -ForegroundColor DarkGray
+Write-Host "    2) 静默安装：dist\ClassPilot安装程序.exe /S /D=D:\temp\classpilot-test" -ForegroundColor DarkGray
+Write-Host "    3) 静默卸载：安装目录\卸载ClassPilot.exe /uninstall /S" -ForegroundColor DarkGray
 Write-Host ""
 Write-Host "  总耗时：$([math]::Round($elapsed.TotalSeconds,1)) 秒" -ForegroundColor DarkGray
 Write-Host ""

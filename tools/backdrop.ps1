@@ -22,7 +22,7 @@ $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
 $form.TopMost = $true
 $form.ShowInTaskbar = $false
-$form.Text = "BanjiBackdrop"
+$form.Text = "ClassPilotBackdrop"
 
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 if ($Width -gt 0 -and $Height -gt 0 -and $X -ge 0 -and $Y -ge 0) {

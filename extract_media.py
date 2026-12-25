@@ -1,5 +1,5 @@
 ﻿import zipfile, os, shutil
-p = r"C:\Users\qmy\Desktop\《班机》开发文档.docx"
+p = r"C:\Users\qmy\Desktop\《ClassPilot》开发文档.docx"
 out = "docx_media"
 os.makedirs(out, exist_ok=True)
 with zipfile.ZipFile(p) as z:

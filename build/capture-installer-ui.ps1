@@ -5,14 +5,14 @@
 
 .DESCRIPTION
     默认只截欢迎页；加 -AllPages 会依次点「下一步 →」「开始安装」，
-    截图目录页 / 进度页 / 完成页，并把班机静默卸载清掉临时安装。
+    截图目录页 / 进度页 / 完成页，并把ClassPilot静默卸载清掉临时安装。
 
     用法：
       powershell -ExecutionPolicy Bypass -File build\capture-installer-ui.ps1
       powershell -ExecutionPolicy Bypass -File build\capture-installer-ui.ps1 -AllPages
 #>
 param(
-    [string]$Installer = "dist\班机安装程序.exe",
+    [string]$Installer = "dist\ClassPilot安装程序.exe",
     [string]$OutDir = "assets\screenshots",
     [string]$InstallDir = "",
     [switch]$AllPages,
@@ -122,8 +122,8 @@ function Save-WindowScreenshot($process, [string]$OutPath) {
 function Wait-Installed([string]$Dir, [int]$TimeoutSeconds = 120) {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        $key = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Banji" -ErrorAction SilentlyContinue
-        if ($key -and $key.InstallLocation -and (Test-Path -LiteralPath (Join-Path $key.InstallLocation "Banji.exe"))) {
+        $key = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPilot" -ErrorAction SilentlyContinue
+        if ($key -and $key.InstallLocation -and (Test-Path -LiteralPath (Join-Path $key.InstallLocation "ClassPilot.exe"))) {
             return $key.InstallLocation
         }
         Start-Sleep -Milliseconds 500
@@ -134,8 +134,8 @@ function Wait-Installed([string]$Dir, [int]$TimeoutSeconds = 120) {
 # ---------------------------------------------------------------------------
 # 开始
 # ---------------------------------------------------------------------------
-# 只结束安装器自己的进程；不碰正在运行的班机（安装器只会结束自己安装目录里的班机）
-foreach ($name in @("BanjiInstaller", "班机安装程序", "卸载班机")) {
+# 只结束安装器自己的进程；不碰正在运行的ClassPilot（安装器只会结束自己安装目录里的ClassPilot）
+foreach ($name in @("ClassPilotInstaller", "ClassPilot安装程序", "卸载ClassPilot")) {
     Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Start-Sleep -Milliseconds 400
@@ -162,12 +162,12 @@ if ($AllPages) {
     Start-Sleep -Milliseconds 900
     Save-WindowScreenshot $process (Join-Path $outFull "installer-done.png")
 
-    Uncheck-CheckBoxIfChecked $window "立即启动班机"
+    Uncheck-CheckBoxIfChecked $window "立即启动ClassPilot"
     Invoke-Element (Find-ElementByName $window "完成")
     Start-Sleep -Milliseconds 800
 
     # 静默卸载，清理临时安装
-    $uninstaller = Join-Path $installedTo "卸载班机.exe"
+    $uninstaller = Join-Path $installedTo "卸载ClassPilot.exe"
     if (Test-Path -LiteralPath $uninstaller) {
         $p = Start-Process -FilePath $uninstaller -ArgumentList "/uninstall", "/S" -PassThru -Wait
         Start-Sleep -Seconds 4

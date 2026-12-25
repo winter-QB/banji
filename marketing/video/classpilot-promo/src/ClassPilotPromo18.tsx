@@ -1462,7 +1462,7 @@ const OpenSource: React.FC = () => {
           }}
         >
           <span style={{padding: '12px 20px', borderRadius: 99, background: 'rgba(255,255,255,.08)'}}>
-            github.com/winter-QB/banji
+            github.com/winter-QB/ClassPilot
           </span>
           <span style={{padding: '12px 20px', borderRadius: 99, background: 'rgba(47,107,255,.85)'}}>
             公众号回复 ClassPilot
@@ -1556,7 +1556,7 @@ const Outro: React.FC = () => {
           }}
         >
           <span style={{padding: '10px 18px', borderRadius: 99, background: 'rgba(255,255,255,.08)'}}>
-            GitHub · winter-QB/banji
+            GitHub · winter-QB/ClassPilot
           </span>
           <span style={{padding: '10px 18px', borderRadius: 99, background: 'rgba(47,107,255,.85)'}}>
             公众号回复 ClassPilot

@@ -1,11 +1,11 @@
-// 班机远程中继（零依赖 Node 24）· 多教室房间隔离版
-// 用途：教室班机主动长连本服务（WebSocket），手机通过 https://<域名>/banji/<room>/ 访问。
+// ClassPilot远程中继（零依赖 Node 24）· 多教室房间隔离版
+// 用途：教室ClassPilot主动长连本服务（WebSocket），手机通过 https://<域名>/banji/<room>/ 访问。
 // 启动：node server.js --port=8090 [--token=<旧版单教室密钥>]
 // 反代：tailscale funnel --bg --set-path=/banji http://127.0.0.1:8090
 // 说明：
 //   - /agent?token=...            旧版单教室模式（兼容已部署的 1.8.0 客户端）
 //   - /<room>/agent?secret=...    多教室模式：每个班一个房间码 + 房间密钥，互不串
-//   - /<room>/...                 手机访问该房间的班机
+//   - /<room>/...                 手机访问该房间的ClassPilot
 'use strict';
 
 const http = require('http');
@@ -31,22 +31,22 @@ function arg(name, fallback) {
   const found = args.find(a => a.startsWith('--' + name + '='));
   return found ? found.slice(name.length + 3) : fallback;
 }
-const PORT = parseInt(arg('port', process.env.BANJI_RELAY_PORT || '8090'), 10);
-const BIND = arg('bind', process.env.BANJI_RELAY_BIND || '127.0.0.1');
-const LEGACY_TOKEN = arg('token', process.env.BANJI_RELAY_TOKEN || '');
-const MAX_ROOMS = parseInt(arg('max-rooms', process.env.BANJI_RELAY_MAX_ROOMS || '200'), 10);
+const PORT = parseInt(arg('port', process.env.CLASSPILOT_RELAY_PORT || '8090'), 10);
+const BIND = arg('bind', process.env.CLASSPILOT_RELAY_BIND || '127.0.0.1');
+const LEGACY_TOKEN = arg('token', process.env.CLASSPILOT_RELAY_TOKEN || '');
+const MAX_ROOMS = parseInt(arg('max-rooms', process.env.CLASSPILOT_RELAY_MAX_ROOMS || '200'), 10);
 const REQUEST_TIMEOUT = 25000;
 const MAX_BODY = 2 * 1024 * 1024;
 const ROOM_IDLE_MS = 15 * 60 * 1000;
 
 if (!LEGACY_TOKEN) {
-  console.warn(new Date().toISOString(), '[banji-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
+  console.warn(new Date().toISOString(), '[classpilot-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
 }
 
-// room -> { secret, agent: WsConn|null, lastSeen, banjiVersion }
+// room -> { secret, agent: WsConn|null, lastSeen, classpilotVersion }
 const rooms = new Map();
 let legacyAgent = null;
-// 班机在 hello 里上报的版本；旧版单教室模式单独存一份。
+// ClassPilot在 hello 里上报的版本；旧版单教室模式单独存一份。
 let legacyVersion = null;
 let nextId = 1;
 const pending = new Map();
@@ -136,7 +136,7 @@ class WsConn {
       const text = Buffer.concat(this.fragments).toString('utf8');
       this.fragments = [];
       if (this.fragmentOpcode === 0x1 && this.onText) {
-        try { this.onText(text); } catch (e) { console.error('[banji-relay] onText 错误', e); }
+        try { this.onText(text); } catch (e) { console.error('[classpilot-relay] onText 错误', e); }
       }
     }
   }
@@ -183,7 +183,7 @@ function cleanupRooms() {
 function proxyToAgent(agent, requestPath, req, res) {
   if (!agent || agent.closed) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end('该房间的班机尚未连接');
+    res.end('该房间的ClassPilot尚未连接');
     return;
   }
   const chunks = [];
@@ -202,7 +202,7 @@ function proxyToAgent(agent, requestPath, req, res) {
       pending.delete(id);
       if (!res.headersSent) {
         res.writeHead(504, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('班机响应超时');
+        res.end('ClassPilot响应超时');
       }
     }, REQUEST_TIMEOUT);
     pending.set(id, msg => {
@@ -221,14 +221,14 @@ function proxyToAgent(agent, requestPath, req, res) {
       id,
       method: req.method,
       path: requestPath,
-      token: req.headers['x-banji-token'] || '',
+      token: req.headers['x-classpilot-token'] || '',
       contentType: req.headers['content-type'] || '',
       body: Buffer.concat(chunks).toString('base64')
     });
     if (!ok) {
       clearTimeout(timer); pending.delete(id);
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('该房间的班机已断开');
+      res.end('该房间的ClassPilot已断开');
     }
   });
 }
@@ -240,10 +240,10 @@ const server = http.createServer((req, res) => {
     const pathName = decodeURIComponent(url.pathname);
     if (pathName === '/health') {
       let active = 0;
-      const banjiVersions = {};
+      const classpilotVersions = {};
       for (const [roomId, room] of rooms.entries()) {
         if (room.agent && !room.agent.closed) active++;
-        if (typeof room.banjiVersion === 'string' && room.banjiVersion) banjiVersions[roomId] = room.banjiVersion;
+        if (typeof room.classpilotVersion === 'string' && room.classpilotVersion) classpilotVersions[roomId] = room.classpilotVersion;
       }
       const legacyActive = legacyAgent && !legacyAgent.closed ? 1 : 0;
       const agents = active + legacyActive;
@@ -258,7 +258,7 @@ const server = http.createServer((req, res) => {
       // 公网可见：只放版本/哈希/启动时间，绝不放 token、路径、密钥。
       const body = JSON.stringify({
         ok: true,
-        service: 'banji-relay',
+        service: 'classpilot-relay',
         mode: 'multiroom',
         rooms: rooms.size,
         agents,
@@ -267,8 +267,8 @@ const server = http.createServer((req, res) => {
         relayBytes: RELAY_SELF.bytes,
         startedAt: RELAY_STARTED_AT,
         uptimeSeconds: Math.floor((Date.now() - RELAY_STARTED_AT) / 1000),
-        banjiVersion: legacyVersion,
-        banjiVersions
+        classpilotVersion: legacyVersion,
+        classpilotVersions
       });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -280,14 +280,14 @@ const server = http.createServer((req, res) => {
     }
 
     let parts = pathName.split('/').filter(Boolean);
-    if (parts.length > 0 && parts[0] === 'banji') parts = parts.slice(1);
+    if (parts.length > 0 && parts[0] === 'classpilot') parts = parts.slice(1);
     // /<room>/...（多教室）
     if (parts.length >= 1 && validRoom(parts[0])) {
       const roomId = parts[0];
       const room = rooms.get(roomId);
       if (!room || !room.agent || room.agent.closed) {
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end('该房间的班机尚未连接');
+        res.end('该房间的ClassPilot尚未连接');
         return;
       }
       room.lastSeen = Date.now();
@@ -299,12 +299,12 @@ const server = http.createServer((req, res) => {
     // 旧版单教室模式
     if (!legacyAgent || legacyAgent.closed) {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end('班机尚未连接中继（旧版单教室模式）');
+      res.end('ClassPilot尚未连接中继（旧版单教室模式）');
       return;
     }
     proxyToAgent(legacyAgent, req.url, req, res);
   } catch (e) {
-    console.error('[banji-relay] 请求错误', e);
+    console.error('[classpilot-relay] 请求错误', e);
     try { if (!res.headersSent) res.writeHead(500); res.end('relay error'); } catch (e2) {}
   }
 });
@@ -314,7 +314,7 @@ server.on('upgrade', (req, socket) => {
     const url = new URL(req.url, 'http://localhost');
     const pathName = decodeURIComponent(url.pathname);
     let parts = pathName.split('/').filter(Boolean);
-    if (parts.length > 0 && parts[0] === 'banji') parts = parts.slice(1);
+    if (parts.length > 0 && parts[0] === 'classpilot') parts = parts.slice(1);
     const isLegacyAgent = parts.length === 1 && parts[0] === 'agent';
     const isRoomAgent = parts.length === 2 && parts[1] === 'agent' && validRoom(parts[0]);
     if (!isLegacyAgent && !isRoomAgent) {
@@ -353,7 +353,7 @@ server.on('upgrade', (req, socket) => {
         return;
       }
       if (existing && existing.agent && !existing.agent.closed) {
-        // 同一房间的新连接顶掉旧连接（班机重启/换机）
+        // 同一房间的新连接顶掉旧连接（ClassPilot重启/换机）
         try { existing.agent.close(); } catch (e) {}
       }
       rooms.set(roomId, { secret, agent: null, lastSeen: Date.now() });
@@ -368,12 +368,12 @@ server.on('upgrade', (req, socket) => {
     const conn = new WsConn(socket);
     if (isLegacyAgent) {
       legacyAgent = conn;
-      console.log(new Date().toISOString(), '[banji-relay] 旧版 agent 已连接');
+      console.log(new Date().toISOString(), '[classpilot-relay] 旧版 agent 已连接');
     } else {
       const room = rooms.get(roomId);
       room.agent = conn;
       room.lastSeen = Date.now();
-      console.log(new Date().toISOString(), `[banji-relay] 房间 ${roomId} 的 agent 已连接`);
+      console.log(new Date().toISOString(), `[classpilot-relay] 房间 ${roomId} 的 agent 已连接`);
     }
     conn.onText = text => {
       let msg;
@@ -382,36 +382,36 @@ server.on('upgrade', (req, socket) => {
         const cb = pending.get(msg.id);
         if (cb) cb(msg);
       } else if (msg.type === 'hello') {
-        // 班机在 hello 里上报自身版本；中继只记录，不做校验（版本由发布流程保证）。
+        // ClassPilot在 hello 里上报自身版本；中继只记录，不做校验（版本由发布流程保证）。
         const version = typeof msg.version === 'string' ? msg.version.trim().slice(0, 64) : '';
         if (isLegacyAgent) {
           legacyVersion = version || null;
         } else {
           const room = rooms.get(roomId);
-          if (room) room.banjiVersion = version || null;
+          if (room) room.classpilotVersion = version || null;
         }
-        console.log('[banji-relay] agent hello:', msg.name || 'banji', version ? `v${version}` : '(未上报 version)');
+        console.log('[classpilot-relay] agent hello:', msg.name || 'classpilot', version ? `v${version}` : '(未上报 version)');
       }
     };
     conn.onClose = () => {
       if (isLegacyAgent) {
         if (legacyAgent === conn) legacyAgent = null;
-        console.log(new Date().toISOString(), '[banji-relay] 旧版 agent 已断开');
+        console.log(new Date().toISOString(), '[classpilot-relay] 旧版 agent 已断开');
       } else {
         const room = rooms.get(roomId);
         if (room && room.agent === conn) {
           room.agent = null;
           room.lastSeen = Date.now();
-          console.log(new Date().toISOString(), `[banji-relay] 房间 ${roomId} 的 agent 已断开`);
+          console.log(new Date().toISOString(), `[classpilot-relay] 房间 ${roomId} 的 agent 已断开`);
         }
       }
     };
   } catch (e) {
-    console.error('[banji-relay] upgrade 错误', e);
+    console.error('[classpilot-relay] upgrade 错误', e);
     try { socket.destroy(); } catch (e2) {}
   }
 });
 
 server.listen(PORT, BIND, () => {
-  console.log(new Date().toISOString(), `[banji-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}）`);
+  console.log(new Date().toISOString(), `[classpilot-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}）`);
 });

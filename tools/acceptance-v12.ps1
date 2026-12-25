@@ -4,18 +4,18 @@
     [int]$ScreenshotDelayMs = 900
 )
 
-# 班机 v1.2.0 验收：分离缩放/课表位置 + 端侧 AI 聊天 + 回归。
+# ClassPilot v1.2.0 验收：分离缩放/课表位置 + 端侧 AI 聊天 + 回归。
 # 隐私安全：不拍全屏桌面！宠物用“局部中性背景”截图，窗口用窗口级截图。
 $ErrorActionPreference = "Stop"
-$env:BANJI_INSTANCE_SUFFIX = "v12"
+$env:CLASSPILOT_INSTANCE_SUFFIX = "v12"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $dotnet = Join-Path $root ".dotnet\dotnet.exe"
 $qa = Join-Path $root "tools\qa.ps1"
-$exe = Join-Path $root "src\Banji\bin\Debug\net8.0-windows\Banji.exe"
+$exe = Join-Path $root "src\ClassPilot\bin\Debug\net8.0-windows\ClassPilot.exe"
 $outDir = Join-Path $root "logs\acceptance-v12"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-$qaDataRoot = Join-Path $env:APPDATA "Banji-qa-v12"
+$qaDataRoot = Join-Path $env:APPDATA "ClassPilot-qa-v12"
 $logFile = Join-Path $qaDataRoot ("logs\app-" + (Get-Date -Format yyyyMMdd) + ".log")
 
 function Qa {
@@ -23,21 +23,21 @@ function Qa {
     & powershell -NoProfile -ExecutionPolicy Bypass -File $qa @Arguments
     if ($LASTEXITCODE -ne 0) { throw "qa.ps1 失败: $($Arguments -join ' ')" }
 }
-function Send-Banji {
+function Send-ClassPilot {
     param([string[]]$CommandArguments)
     $p = Start-Process -FilePath $exe -ArgumentList $CommandArguments -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit(8000)) { try { $p.Kill() } catch {} }
 }
-function Close-Windows { Send-Banji @("--cmd", "close-windows"); Start-Sleep -Milliseconds 400 }
+function Close-Windows { Send-ClassPilot @("--cmd", "close-windows"); Start-Sleep -Milliseconds 400 }
 function ShotWindow {
     param([string]$TitleContains, [string]$Name, [int]$DelayMs = 1000)
-    Send-Banji @("--cmd", "dismiss-notices") | Out-Null
+    Send-ClassPilot @("--cmd", "dismiss-notices") | Out-Null
     Start-Sleep -Milliseconds ($DelayMs + 250)
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "tools\capture-window.ps1" -Title $TitleContains -Out (Join-Path $outDir $Name) -ProcessName Banji
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "tools\capture-window.ps1" -Title $TitleContains -Out (Join-Path $outDir $Name) -ProcessName ClassPilot
 }
 function ShotPet {
     param([string]$Name, [string[]]$ExtraTitles = @(), [int]$DelayMs = 900)
-    Send-Banji @("--cmd", "dismiss-notices") | Out-Null
+    Send-ClassPilot @("--cmd", "dismiss-notices") | Out-Null
     Start-Sleep -Milliseconds ($DelayMs + 250)
     $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\capture-pet.ps1", "-Out", (Join-Path $outDir $Name))
     foreach ($t in $ExtraTitles) { $a += "-ExtraTitle"; $a += $t }
@@ -93,81 +93,81 @@ Step "停旧实例（只停开发版）" { Qa -Arguments @("stop") }
 
 if (-not $SkipBuild) {
     Step "构建" {
-        & $dotnet build (Join-Path $root "Banji.sln") -c Debug 2>&1 | Select-String "error" | Select-Object -First 10 | Out-Host
+        & $dotnet build (Join-Path $root "ClassPilot.sln") -c Debug 2>&1 | Select-String "error" | Select-Object -First 10 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "构建失败" }
     }
 }
 if (-not $SkipTests) {
     Step "全量测试" {
-        & $dotnet run --project (Join-Path $root "src\Banji.Tests\Banji.Tests.csproj") -c Debug --no-build 2>&1 | Select-Object -Last 5 | Out-Host
+        & $dotnet run --project (Join-Path $root "src\ClassPilot.Tests\ClassPilot.Tests.csproj") -c Debug --no-build 2>&1 | Select-Object -Last 5 | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "测试未全部通过" }
     }
 }
 
 Step "启动隔离实例 + 演示数据 + 考试倒计时" {
     Qa -Arguments @("restart")
-    Send-Banji @("--cmd", "seed-demo")
+    Send-ClassPilot @("--cmd", "seed-demo")
     Start-Sleep -Milliseconds 700
-    Send-Banji @("--cmd", "exam-demo")
+    Send-ClassPilot @("--cmd", "exam-demo")
     Start-Sleep -Milliseconds 800
 }
 
 Step "宠物：默认缩放" { ShotPet "01-pet-default.png" }
 Step "宠物：大宠物 + 小课表" {
-    Send-Banji @("--cmd", "set", "petscale", "1.6")
-    Send-Banji @("--cmd", "set", "panelscale", "0.8")
+    Send-ClassPilot @("--cmd", "set", "petscale", "1.6")
+    Send-ClassPilot @("--cmd", "set", "panelscale", "0.8")
     ShotPet "02-pet-big-panel-small.png" -DelayMs 1300
 }
 Step "宠物：小宠物 + 大课表" {
-    Send-Banji @("--cmd", "set", "petscale", "0.7")
-    Send-Banji @("--cmd", "set", "panelscale", "1.6")
+    Send-ClassPilot @("--cmd", "set", "petscale", "0.7")
+    Send-ClassPilot @("--cmd", "set", "panelscale", "1.6")
     ShotPet "03-pet-small-panel-big.png" -DelayMs 1300
 }
 Step "课表位置：左移" {
-    Send-Banji @("--cmd", "set", "petscale", "1")
-    Send-Banji @("--cmd", "set", "panelscale", "1.1")
-    Send-Banji @("--cmd", "set", "panelx", "-140")
-    Send-Banji @("--cmd", "set", "panely", "0")
+    Send-ClassPilot @("--cmd", "set", "petscale", "1")
+    Send-ClassPilot @("--cmd", "set", "panelscale", "1.1")
+    Send-ClassPilot @("--cmd", "set", "panelx", "-140")
+    Send-ClassPilot @("--cmd", "set", "panely", "0")
     ShotPet "04-panel-left.png" -DelayMs 1300
 }
 Step "课表位置：右移 + 下移" {
-    Send-Banji @("--cmd", "set", "panelx", "160")
-    Send-Banji @("--cmd", "set", "panely", "60")
+    Send-ClassPilot @("--cmd", "set", "panelx", "160")
+    Send-ClassPilot @("--cmd", "set", "panely", "60")
     ShotPet "05-panel-right-down.png" -DelayMs 1300
 }
 Step "恢复默认缩放/位置" {
-    Send-Banji @("--cmd", "set", "petscale", "1")
-    Send-Banji @("--cmd", "set", "panelscale", "1")
-    Send-Banji @("--cmd", "set", "panelx", "0")
-    Send-Banji @("--cmd", "set", "panely", "0")
+    Send-ClassPilot @("--cmd", "set", "petscale", "1")
+    Send-ClassPilot @("--cmd", "set", "panelscale", "1")
+    Send-ClassPilot @("--cmd", "set", "panelx", "0")
+    Send-ClassPilot @("--cmd", "set", "panely", "0")
     Start-Sleep -Milliseconds 600
 }
 Step "宠物：长台词多行气泡" {
-    Send-Banji @("--cmd", "quip", "今天的数学作业就像高斯的等差数列，看起来很多，其实只是把你的睡眠时间按差分递减了而已，加油吧少年。")
-    ShotPet "06-pet-long-quip.png" -ExtraTitles @("BanjiBubble") -DelayMs 2400
+    Send-ClassPilot @("--cmd", "quip", "今天的数学作业就像高斯的等差数列，看起来很多，其实只是把你的睡眠时间按差分递减了而已，加油吧少年。")
+    ShotPet "06-pet-long-quip.png" -ExtraTitles @("ClassPilotBubble") -DelayMs 2400
     Start-Sleep -Seconds 4
 }
 Step "宠物：抽签气泡" {
-    Send-Banji @("--cmd", "pick")
-    ShotPet "07-pet-pick.png" -ExtraTitles @("BanjiBubble") -DelayMs 1200
+    Send-ClassPilot @("--cmd", "pick")
+    ShotPet "07-pet-pick.png" -ExtraTitles @("ClassPilotBubble") -DelayMs 1200
     Start-Sleep -Seconds 10
 }
 Step "菜单（缩放/位置滑块 + 聊天入口）" {
-    Send-Banji @("--cmd", "menu")
-    ShotPet "08-pet-menu.png" -ExtraTitles @("BanjiMenu") -DelayMs 900
+    Send-ClassPilot @("--cmd", "menu")
+    ShotPet "08-pet-menu.png" -ExtraTitles @("ClassPilotMenu") -DelayMs 900
     Close-Windows
 }
 Step "AI 状态" {
-    Send-Banji @("--cmd", "ai-status")
+    Send-ClassPilot @("--cmd", "ai-status")
     Start-Sleep -Milliseconds 700
     $line = Get-Content $logFile -Tail 60 | Select-String "AI 状态" | Select-Object -Last 1
     if (-not $line) { throw "日志里没有 AI 状态" }
     $report.Add("INFO  " + $line.Line.Trim())
 }
 Step "加载 0.5B 模型（隔离实例）" {
-    $model = Join-Path $env:APPDATA "Banji\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    $model = Join-Path $env:APPDATA "ClassPilot\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
     if (-not (Test-Path $model)) { throw "模型文件不存在: $model" }
-    Send-Banji @("--cmd", "ai-load", $model)
+    Send-ClassPilot @("--cmd", "ai-load", $model)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $ok = $false
     while ($sw.ElapsedMilliseconds -lt 120000) {
@@ -181,17 +181,17 @@ Step "加载 0.5B 模型（隔离实例）" {
     $report.Add("INFO  模型加载成功（耗时约 $([math]::Round($sw.Elapsed.TotalSeconds,1))s）")
 }
 Step "AI 聊天窗口" {
-    Send-Banji @("--cmd", "chat")
-    ShotWindow "和班机聊聊 - 班机" "09-chat.png" 1200
+    Send-ClassPilot @("--cmd", "chat")
+    ShotWindow "和ClassPilot聊聊 - ClassPilot" "09-chat.png" 1200
     Close-Windows
 }
 Step "AI 模型管理窗口" {
-    Send-Banji @("--cmd", "ai-models")
-    ShotWindow "AI 模型管理 - 班机" "10-ai-models.png" 1200
+    Send-ClassPilot @("--cmd", "ai-models")
+    ShotWindow "AI 模型管理 - ClassPilot" "10-ai-models.png" 1200
     Close-Windows
 }
 Step "AI 生成实测" {
-    Send-Banji @("--cmd", "ai-say", "你好，用一句话介绍你自己")
+    Send-ClassPilot @("--cmd", "ai-say", "你好，用一句话介绍你自己")
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $reply = $null
     while ($sw.ElapsedMilliseconds -lt 180000) {
@@ -205,62 +205,62 @@ Step "AI 生成实测" {
     Write-Host $reply
 }
 Step "AI 宠物台词实测" {
-    Send-Banji @("--cmd", "ai-quip")
+    Send-ClassPilot @("--cmd", "ai-quip")
     Start-Sleep -Seconds 6
     $tail = Get-Content $logFile -Tail 80 | Select-String "AI 台词: " | Select-Object -Last 1
     if (-not $tail) { throw "没有 AI 台词日志" }
     $report.Add("INFO  " + $tail.Line.Trim())
 }
 Step "设置窗口：宠物缩放/位置" {
-    Send-Banji @("--cmd", "settings", "pet")
-    ShotWindow "设置 - 班机" "11-settings-pet.png" 1300
+    Send-ClassPilot @("--cmd", "settings", "pet")
+    ShotWindow "设置 - ClassPilot" "11-settings-pet.png" 1300
     Close-Windows
 }
 Step "设置窗口：端侧 AI" {
-    Send-Banji @("--cmd", "settings", "ai")
-    ShotWindow "设置 - 班机" "12-settings-ai.png" 1300
+    Send-ClassPilot @("--cmd", "settings", "ai")
+    ShotWindow "设置 - ClassPilot" "12-settings-ai.png" 1300
     Close-Windows
 }
 Step "仪表盘（回归）" {
-    Send-Banji @("--cmd", "dashboard")
-    ShotWindow "仪表盘 - 班机" "13-dashboard.png"
+    Send-ClassPilot @("--cmd", "dashboard")
+    ShotWindow "仪表盘 - ClassPilot" "13-dashboard.png"
     Close-Windows
 }
 Step "花名册积分（回归）" {
-    Send-Banji @("--cmd", "rosters")
-    ShotWindow "花名册管理 - 班机" "14-rosters.png"
+    Send-ClassPilot @("--cmd", "rosters")
+    ShotWindow "花名册管理 - ClassPilot" "14-rosters.png"
     Close-Windows
 }
 Step "随机分组（回归）" {
-    Send-Banji @("--cmd", "grouping")
-    ShotWindow "随机分组 - 班机" "15-grouping.png"
+    Send-ClassPilot @("--cmd", "grouping")
+    ShotWindow "随机分组 - ClassPilot" "15-grouping.png"
     Close-Windows
 }
 Step "铃声校准（回归）" {
-    Send-Banji @("--cmd", "ring-calibration")
-    ShotWindow "铃声校准 — 班机" "16-ring-calibration.png"
+    Send-ClassPilot @("--cmd", "ring-calibration")
+    ShotWindow "铃声校准 — ClassPilot" "16-ring-calibration.png"
     Close-Windows
 }
 Step "上课提示自动关闭（回归，不截图避免拍桌面）" {
-    Send-Banji @("--cmd", "notice", "start")
+    Send-ClassPilot @("--cmd", "notice", "start")
     $secs = Measure-Window -Title "上课提示"
     $report.Add("INFO  上课提示停留 ${secs}s（自动关闭）")
     if ($secs -lt 2 -or $secs -gt 8) { throw "上课提示停留异常: ${secs}s" }
     Start-Sleep -Milliseconds 500
 }
 Step "计时器超时自动关闭（回归，不截图）" {
-    Send-Banji @("--cmd", "notice", "timeout")
+    Send-ClassPilot @("--cmd", "notice", "timeout")
     $secs = Measure-Window -Title "计时器超时" -TimeoutMs 30000
     $report.Add("INFO  计时器超时窗口停留 ${secs}s（自动关闭）")
     if ($secs -lt 3 -or $secs -gt 25) { throw "计时器超时停留异常: ${secs}s" }
 }
 Step "备份导出/检查/恢复（回归）" {
-    $backup = Join-Path $outDir "roundtrip.banji"
+    $backup = Join-Path $outDir "roundtrip.classpilot"
     if (Test-Path $backup) { Remove-Item $backup -Force }
-    Send-Banji @("--cmd", "backup-export", $backup)
+    Send-ClassPilot @("--cmd", "backup-export", $backup)
     Start-Sleep -Milliseconds 700
     if (-not (Test-Path $backup)) { throw "备份文件未生成" }
-    Send-Banji @("--cmd", "backup-inspect", $backup)
+    Send-ClassPilot @("--cmd", "backup-inspect", $backup)
     Start-Sleep -Milliseconds 700
 }
 Step "退出隔离实例" { Qa -Arguments @("stop") }

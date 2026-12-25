@@ -3,7 +3,7 @@
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Padding = 0,
     [int]$Inset = 10,
-    [string]$ProcessName = "Banji",
+    [string]$ProcessName = "ClassPilot",
     [switch]$Contains
 )
 

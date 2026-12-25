@@ -52,7 +52,7 @@
 - 使用旧版名称的内部文件/目录保持兼容，对外品牌统一为 ClassPilot
 
 ## 覆盖安装
-- 直接运行 `Banji-Setup-1.10.0.exe` 覆盖安装即可，原数据目录 `%APPDATA%\Banji` 保留
+- 直接运行 `ClassPilot-Setup-1.10.0.exe` 覆盖安装即可，原数据目录 `%APPDATA%\ClassPilot` 保留
 
 ## AI 生成声明
 本项目（代码、界面、文档、测试与打包脚本）由 AI 编程助手 **DeepSeek-V4.1-Flash**（运行于 DeepSeek Harness，模型标识 `deepseek-flash`）在用户需求、修改意见与验收下完成；用户负责需求、设计拍板、真机验收与发布。

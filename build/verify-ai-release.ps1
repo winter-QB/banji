@@ -4,10 +4,10 @@
     发布版 AI 验证（便携版解压 → 干净数据目录 → 加载本地 0.5B 模型 → 检查 VC++ 运行库预加载）。
 
 .DESCRIPTION
-    v1.4.0 起构建会把新版 msvcp140.dll（14.4x+）随包放在 Banji.exe 同目录。
-    本脚本用 dist\班机-便携版.zip 解压出一份“发布版”，在**全新的隔离数据目录**下：
+    v1.4.0 起构建会把新版 msvcp140.dll（14.4x+）随包放在 ClassPilot.exe 同目录。
+    本脚本用 dist\ClassPilot-便携版.zip 解压出一份“发布版”，在**全新的隔离数据目录**下：
       1) 检查 msvcp140.dll 存在且版本 >= 14.40；
-      2) 启动 Banji.exe（BANJI_INSTANCE_SUFFIX=pkgfinal，数据目录 %APPDATA%\Banji-qa-pkgfinal）；
+      2) 启动 ClassPilot.exe（CLASSPILOT_INSTANCE_SUFFIX=pkgfinal，数据目录 %APPDATA%\ClassPilot-qa-pkgfinal）；
       3) --cmd ai-load <0.5B 模型>；
       4) 断言日志出现「已预加载 VC++ 运行库 msvcp140 14.x」和「AI 模型加载完成」；
       5) 结束后只结束自己启动的进程，并清理临时解压目录。
@@ -27,13 +27,13 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if ([string]::IsNullOrWhiteSpace($PortableZip)) { $PortableZip = Join-Path $root "dist\班机-便携版.zip" }
+if ([string]::IsNullOrWhiteSpace($PortableZip)) { $PortableZip = Join-Path $root "dist\ClassPilot-便携版.zip" }
 $PortableZip = [System.IO.Path]::GetFullPath($PortableZip)
 if (-not (Test-Path -LiteralPath $PortableZip)) {
     throw "找不到便携版：$PortableZip（请先运行 build\build.ps1）"
 }
 if ([string]::IsNullOrWhiteSpace($ModelPath)) {
-    $ModelPath = Join-Path $env:APPDATA "Banji\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    $ModelPath = Join-Path $env:APPDATA "ClassPilot\models\qwen2.5-0.5b-instruct-q4_k_m.gguf"
 }
 $ModelPath = [System.IO.Path]::GetFullPath($ModelPath)
 if (-not (Test-Path -LiteralPath $ModelPath)) {
@@ -60,14 +60,14 @@ function Get-DllVersionOrNull([string]$Path) {
 }
 
 # ---- 解压便携版到临时目录 ---------------------------------------------------------
-$work = Join-Path $env:TEMP ("banji-ai-release-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$work = Join-Path $env:TEMP ("classpilot-ai-release-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $appProcess = $null
-$dataDir = Join-Path $env:APPDATA ("Banji-qa-" + $Suffix)
+$dataDir = Join-Path $env:APPDATA ("ClassPilot-qa-" + $Suffix)
 try {
     Write-Host ""
     Write-Host "  ============================================================" -ForegroundColor DarkYellow
-    Write-Host "     [班机] 发布版 AI 验证（干净数据目录 + 随包 VC++ 运行库）" -ForegroundColor Yellow
+    Write-Host "     [ClassPilot] 发布版 AI 验证（干净数据目录 + 随包 VC++ 运行库）" -ForegroundColor Yellow
     Write-Host "     便携版：$PortableZip" -ForegroundColor DarkGray
     Write-Host "     模型  ：$ModelPath" -ForegroundColor DarkGray
     Write-Host "     数据  ：$dataDir" -ForegroundColor DarkGray
@@ -76,8 +76,8 @@ try {
     Write-Host "`n== 1. 解压便携版并检查随包运行库 ==" -ForegroundColor Cyan
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($PortableZip, $work)
-    $exe = Join-Path $work "Banji.exe"
-    Assert-True (Test-Path -LiteralPath $exe) "便携版解压出 Banji.exe（$([math]::Round((Get-Item $exe).Length/1MB,1)) MB）"
+    $exe = Join-Path $work "ClassPilot.exe"
+    Assert-True (Test-Path -LiteralPath $exe) "便携版解压出 ClassPilot.exe（$([math]::Round((Get-Item $exe).Length/1MB,1)) MB）"
     $msvcp = Join-Path $work "msvcp140.dll"
     Assert-True (Test-Path -LiteralPath $msvcp) "便携版目录包含 msvcp140.dll"
     if (Test-Path -LiteralPath $msvcp) {
@@ -91,7 +91,7 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $dataDir)) "已清空隔离数据目录（模拟干净机器）"
 
     # ---- 启动隔离实例 -------------------------------------------------------------
-    $env:BANJI_INSTANCE_SUFFIX = $Suffix
+    $env:CLASSPILOT_INSTANCE_SUFFIX = $Suffix
     $appProcess = Start-Process -FilePath $exe -PassThru
     $logDir = Join-Path $dataDir "logs"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -151,7 +151,7 @@ try {
     if ($appProcess -and -not $appProcess.HasExited) {
         try { Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue } catch { }
     }
-    Remove-Item Env:\BANJI_INSTANCE_SUFFIX -ErrorAction SilentlyContinue
+    Remove-Item Env:\CLASSPILOT_INSTANCE_SUFFIX -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 300
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }

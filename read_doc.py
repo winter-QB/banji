@@ -1,6 +1,6 @@
 ﻿import sys
 from docx import Document
-p = r"C:\Users\qmy\Desktop\《班机》开发文档.docx"
+p = r"C:\Users\qmy\Desktop\《ClassPilot》开发文档.docx"
 d = Document(p)
 print("PARAS", len(d.paragraphs), "TABLES", len(d.tables), "SECTIONS", len(d.sections))
 for i, para in enumerate(d.paragraphs):
