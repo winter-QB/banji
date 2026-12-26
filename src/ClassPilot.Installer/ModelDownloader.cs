@@ -118,6 +118,8 @@ public static class ModelDownloader
     /// <summary>
     /// 下载模型到 %APPDATA%\ClassPilot\models。支持断点续传（.part + HTTP Range）与有限重试；
     /// 结束后校验文件大小与 GGUF 魔数。网络失败/用户取消时保留 .part，下次调用可续传。
+    /// 同名但无效的已有文件会先改名为 .old 备份：仅在新文件校验通过并原子改名后才删除；
+    /// 下载失败/取消时把 .old 移回原文件名（若正式文件名仍为空），避免丢失用户原文件。
     /// </summary>
     public static async Task<string> DownloadAsync(ModelFile model, IProgress<int>? progress = null, CancellationToken ct = default)
     {
@@ -125,53 +127,120 @@ public static class ModelDownloader
         var dir = ModelsDirectory();
         var path = Path.Combine(dir, model.FileName);
         var part = path + ".part";
+        var old = path + ".old";
 
         // 已有文件必须通过大小 + 魔数校验，而不是“大于 10MiB 就当真”。
         if (IsValidModelFile(path, model))
         {
             TryDelete(part);
+            TryDelete(old);
             progress?.Report(100);
             return path;
         }
-        TryDelete(path); // 同名但无效的残留：下载完成后会覆盖它
 
-        Exception? lastError = null;
-        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        // 上次失败/中断可能留下 .old 备份：若它本身是合法模型则优先恢复；无效的残留不占用备份名。
+        if (File.Exists(old))
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            if (IsValidModelFile(old, model))
             {
-                await DownloadAttemptAsync(model, part, progress, ct);
-                if (!IsValidModelFile(part, model))
+                TryDelete(part);
+                TryDelete(path); // 能走到这里说明 path 不存在或不是合法模型
+                try
                 {
-                    // 内容校验失败（大小不符 / 不是 GGUF）：丢弃 .part，避免下次把坏数据当作续传基础
-                    TryDelete(part);
-                    throw new InstallerException(
-                        $"模型文件校验失败：下载内容的大小或 GGUF 文件头与预期不符（{model.FileName}）。");
+                    File.Move(old, path);
                 }
-
-                File.Move(part, path, overwrite: true);
-                progress?.Report(100);
-                return path;
+                catch (Exception ex)
+                {
+                    InstallerLog.Warn($"恢复旧模型备份失败（保留 .old 继续下载）：{ex.Message}");
+                }
+                if (IsValidModelFile(path, model))
+                {
+                    progress?.Report(100);
+                    return path;
+                }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            else if (!File.Exists(path))
             {
-                // 用户取消：保留 .part，下次可从断点继续
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastError = ex;
-                if (attempt >= MaxAttempts || IsPermanentHttpError(ex)) break;
-                InstallerLog.Warn($"模型下载第 {attempt} 次尝试失败，将重试：{ex.Message}");
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
+                TryDelete(old);
             }
         }
 
-        throw new InstallerException(
-            $"模型下载失败：{lastError?.Message}\n" +
-            "网络中断时已下载的部分会保留（.part），可在应用内或重新运行安装器时继续下载。",
-            lastError);
+        // 同名但无效的已有模型：先重命名为 .old 备份，而不是直接删除。
+        // 只有新文件校验通过并原子改名到正式文件名后才删除 .old；失败/取消时在 finally 中恢复原文件名。
+        string? backupPath = null;
+        if (File.Exists(path))
+        {
+            TryDelete(old);
+            try
+            {
+                File.Move(path, old);
+            }
+            catch (Exception ex)
+            {
+                throw new InstallerException(
+                    $"无法备份将被替换的旧模型文件（可能正被其它程序占用）：{model.FileName}。请先关闭占用它的程序后重试。", ex);
+            }
+            backupPath = old;
+        }
+
+        var succeeded = false;
+        try
+        {
+            Exception? lastError = null;
+            for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await DownloadAttemptAsync(model, part, progress, ct);
+                    if (!IsValidModelFile(part, model))
+                    {
+                        // 内容校验失败（大小不符 / 不是 GGUF）：丢弃 .part，避免下次把坏数据当作续传基础
+                        TryDelete(part);
+                        throw new InstallerException(
+                            $"模型文件校验失败：下载内容的大小或 GGUF 文件头与预期不符（{model.FileName}）。");
+                    }
+
+                    File.Move(part, path, overwrite: true);
+                    succeeded = true;
+                    TryDelete(old); // 新模型已就位，旧备份不再需要
+                    progress?.Report(100);
+                    return path;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    // 用户取消：保留 .part，下次可从断点继续；旧模型备份在 finally 中恢复原文件名
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    if (attempt >= MaxAttempts || IsPermanentHttpError(ex)) break;
+                    InstallerLog.Warn($"模型下载第 {attempt} 次尝试失败，将重试：{ex.Message}");
+                    await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
+                }
+            }
+
+            throw new InstallerException(
+                $"模型下载失败：{lastError?.Message}\n" +
+                "网络中断时已下载的部分会保留（.part），可在应用内或重新运行安装器时继续下载。",
+                lastError);
+        }
+        finally
+        {
+            // 失败/取消：若正式文件名还空着，把旧模型从 .old 移回原文件名；移回失败则保留 .old，下次会优先恢复。
+            if (!succeeded && backupPath is not null && File.Exists(backupPath) && !File.Exists(path))
+            {
+                try
+                {
+                    File.Move(backupPath, path);
+                }
+                catch (Exception ex)
+                {
+                    InstallerLog.Warn($"恢复旧模型备份失败，已保留 {Path.GetFileName(backupPath)}：{ex.Message}");
+                }
+            }
+        }
     }
 
     private static async Task DownloadAttemptAsync(ModelFile model, string part, IProgress<int>? progress, CancellationToken ct)

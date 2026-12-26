@@ -143,6 +143,11 @@ public sealed class DutyCheckInItem
     public List<string> StudentIds { get; set; } = new();
     public int Points { get; set; }
     public DateTime At { get; set; } = DateTime.Now;
+    /// <summary>
+    /// 打卡时加分所用的花名册 Id（v1.15 起记录）。撤销打卡时按这个花名册扣回积分，
+    /// 即使之后切换了激活花名册也不会扣错人；旧数据为空时回退到当前激活花名册。
+    /// </summary>
+    public string RosterId { get; set; } = "";
 
     public DutyCheckInItem Clone()
     {

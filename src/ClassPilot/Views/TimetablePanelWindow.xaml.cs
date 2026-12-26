@@ -12,6 +12,7 @@ using ClassPilot.Core.Boot;
 using ClassPilot.Core.Infrastructure;
 using ClassPilot.Core.Models;
 using ClassPilot.Core.Quips;
+using ClassPilot.Core.Schedule;
 using ClassPilot.Core.Seating;
 
 namespace ClassPilot.Views;
@@ -1839,14 +1840,14 @@ public partial class TimetablePanelWindow : Window
         }
     }
 
-    /// <summary>v1.7.0：今天是否有“临时时间表”（PeriodsOverride 非空）——折叠卡显示小标记。</summary>
+    /// <summary>v1.7.0：今天是否有“临时时间表”——折叠卡显示小标记。</summary>
     private static bool HasTemporaryPeriodsToday(DateTime now)
     {
         try
         {
             var day = DateOnly.FromDateTime(now);
             var dayOverride = AppServices.Current.Timetable.GetOverride(day);
-            return dayOverride?.PeriodsOverride is { Count: > 0 };
+            return HasEffectiveTempPeriods(dayOverride);
         }
         catch (Exception ex)
         {
@@ -1854,6 +1855,15 @@ public partial class TimetablePanelWindow : Window
             return false;
         }
     }
+
+    /// <summary>
+    /// v1.15 审计 L2（D1 漏网点）：某天是否存在有效的临时时间表——
+    /// 有效时段覆盖（DayPeriodsResolver 归一化后非空，非法时段不算），或“PeriodsOverride 为空但 CancelledPeriodIndexes 非空”
+    /// （当天节次全部被取消也是有效临时时间表）。纯函数，便于单测。
+    /// </summary>
+    private static bool HasEffectiveTempPeriods(DayOverride? dayOverride)
+        => DayPeriodsResolver.HasPeriodsOverride(dayOverride)
+           || dayOverride?.CancelledPeriodIndexes is { Count: > 0 };
 
     // =========================================================================
     // 时钟预览 / 工具

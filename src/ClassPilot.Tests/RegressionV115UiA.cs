@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Windows.Media;
 using ClassPilot.Core.Infrastructure;
+using ClassPilot.Core.Models;
 
 namespace ClassPilot.Tests;
 
@@ -200,5 +201,54 @@ public static class RegressionV115UiA
         Assert.False(Call(true, true, 100.3, 200.2, 100, 200), "虽有夹取位移但夹取后与已保存一致（差值≤0.5）时不再重复写");
         Assert.True(Call(true, true, 100.3, 200.2, 100, null), "只保存过一半时也应补齐写回");
         Assert.False(Call(true, false, 100.5, 200.5, 100, 200), "差值正好 0.5 时按“>0.5 才写”不写回");
+    }
+
+    [ClassPilotTest]
+    public static void L2_折叠卡临时时间表标记_全部取消也识别为有效()
+    {
+        var type = TimetablePanelType();
+        var method = type.GetMethod("HasEffectiveTempPeriods", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method, "找不到 TimetablePanelWindow.HasEffectiveTempPeriods");
+
+        bool Call(DayOverride? dayOverride) => (bool)method!.Invoke(null, new object?[] { dayOverride })!;
+        ClassPeriod Period(int index, int startHour, int endHour) => new()
+        {
+            Index = index,
+            Name = $"第{index}节",
+            Start = new TimeSpan(startHour, 0, 0),
+            End = new TimeSpan(endHour, 0, 0)
+        };
+
+        Assert.False(Call(null), "没有当天覆盖 → 不显示临时时间表标记");
+        Assert.False(Call(new DayOverride()), "空覆盖（无时段、无取消）→ 不显示");
+        Assert.False(Call(new DayOverride
+        {
+            PeriodsOverride = new List<ClassPeriod>(),
+            CancelledPeriodIndexes = new HashSet<int>()
+        }), "新版保存且无取消（空列表 + 空集合）→ 不显示");
+        Assert.False(Call(new DayOverride
+        {
+            PeriodsOverride = new List<ClassPeriod> { Period(1, 9, 8) }
+        }), "只有非法时段（结束早于开始）→ 归一化后无效，不显示");
+
+        Assert.True(Call(new DayOverride
+        {
+            PeriodsOverride = new List<ClassPeriod>(),
+            CancelledPeriodIndexes = new HashSet<int> { 1, 2, 3, 4, 5 }
+        }), "D1 漏网点：PeriodsOverride 为空 + CancelledPeriodIndexes 非空（全部取消）也是有效临时时间表");
+        Assert.True(Call(new DayOverride
+        {
+            PeriodsOverride = null,
+            CancelledPeriodIndexes = new HashSet<int> { 2 }
+        }), "仅取消节次（PeriodsOverride 为空）→ 应显示");
+        Assert.True(Call(new DayOverride
+        {
+            PeriodsOverride = new List<ClassPeriod> { Period(1, 8, 9) }
+        }), "有效时段覆盖 → 应显示");
+        Assert.True(Call(new DayOverride
+        {
+            PeriodsOverride = new List<ClassPeriod> { Period(1, 8, 9) },
+            CancelledPeriodIndexes = new HashSet<int> { 2, 4 }
+        }), "有效时段覆盖 + 取消部分节次 → 应显示");
     }
 }

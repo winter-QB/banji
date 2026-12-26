@@ -208,7 +208,8 @@ public sealed class DutyService : IDutyService
     /// <summary>
     /// 撤销某天的值日打卡：删除打卡记录；若该次打卡加过积分，则给当时参与的学生扣回同样分值。
     /// 返回是否真的删除了记录（当天没有打卡时返回 false）。
-    /// 积分回滚使用当前激活花名册（与 CheckIn 加分时一致）；学生已不在花名册时跳过该学生并记日志。
+    /// 积分回滚使用打卡记录里保存的花名册（CheckIn 当时的激活花名册），打卡后切换激活花名册也不会扣错人；
+    /// 旧数据的 RosterId 为空时回退到当前激活花名册。学生已不在该花名册时跳过该学生并记日志。
     /// </summary>
     public bool UndoCheckIn(DateOnly date)
     {
@@ -222,7 +223,7 @@ public sealed class DutyService : IDutyService
         }
 
         if (removed.Points > 0 && removed.StudentIds.Count > 0)
-            AwardCheckInPoints(removed.StudentIds, -removed.Points);
+            AwardCheckInPoints(removed.RosterId, removed.StudentIds, -removed.Points, "撤销值日打卡积分");
         RaiseChanged();
         return true;
     }
@@ -231,6 +232,7 @@ public sealed class DutyService : IDutyService
     {
         var awardPoints = false;
         List<string> awardStudentIds = new();
+        var rosterId = "";
         var recorded = false;
 
         lock (_gate)
@@ -246,12 +248,15 @@ public sealed class DutyService : IDutyService
 
                 if (ids.Count > 0)
                 {
+                    // 记录本次加分所用的花名册（当前激活）；撤销时按它扣回
+                    rosterId = _rosters.Active?.Id ?? "";
                     _config.CheckIns.Add(new DutyCheckInItem
                     {
                         Date = date,
                         StudentIds = ids,
                         Points = _config.AwardPointsOnCheckIn ? 1 : 0,
-                        At = _now()
+                        At = _now(),
+                        RosterId = rosterId
                     });
                     recorded = true;
                     if (_config.AwardPointsOnCheckIn)
@@ -266,7 +271,7 @@ public sealed class DutyService : IDutyService
         }
 
         // 积分在锁外执行，避免花名册 Changed 事件回调里再访问 Duty 造成阻塞
-        if (awardPoints && awardStudentIds.Count > 0) AwardCheckInPoints(awardStudentIds, 1);
+        if (awardPoints && awardStudentIds.Count > 0) AwardCheckInPoints(rosterId, awardStudentIds, 1, "值日打卡积分");
         if (recorded) RaiseChanged();
     }
 
@@ -621,12 +626,22 @@ public sealed class DutyService : IDutyService
     // 打卡积分
     // =========================================================================
 
-    private void AwardCheckInPoints(IReadOnlyList<string> studentIds, int points)
+    /// <summary>
+    /// 给打卡参与学生加/扣积分。rosterId 为空（旧版打卡记录）时回退到当前激活花名册；
+    /// 指定的花名册已被删除时不做任何扣分（避免扣到别的班），并记日志。
+    /// </summary>
+    private void AwardCheckInPoints(string? rosterId, IReadOnlyList<string> studentIds, int points, string actionLabel)
     {
         try
         {
-            var roster = _rosters.Active;
-            if (roster is null) return;
+            var recordedId = (rosterId ?? "").Trim();
+            var roster = recordedId.Length == 0 ? _rosters.Active : _rosters.Get(recordedId);
+            if (roster is null)
+            {
+                if (recordedId.Length > 0)
+                    Log.Warn($"{actionLabel}：找不到打卡记录对应的花名册 {recordedId}（可能已被删除），已跳过积分回滚。");
+                return;
+            }
             foreach (var studentId in studentIds)
             {
                 try
@@ -635,13 +650,13 @@ public sealed class DutyService : IDutyService
                 }
                 catch (Exception ex)
                 {
-                    Log.Error($"值日打卡积分失败：{studentId}", ex);
+                    Log.Error($"{actionLabel}失败：{studentId}", ex);
                 }
             }
         }
         catch (Exception ex)
         {
-            Log.Error("值日打卡积分失败（花名册不可用）", ex);
+            Log.Error($"{actionLabel}失败（花名册不可用）", ex);
         }
     }
 
@@ -851,6 +866,7 @@ public sealed class DutyService : IDutyService
                 .ToList();
             if (item.StudentIds.Count == 0) continue;
             item.Points = Math.Clamp(item.Points, 0, 100);
+            item.RosterId = (item.RosterId ?? "").Trim();
             checkIns.Add(item);
         }
         config.CheckIns = checkIns

@@ -95,7 +95,7 @@ curl http://127.0.0.1:8090/               # 手机页面
 
 ## gy7 升级到 v1.15（尚未部署；由 lead 安排）
 1. 备份 gy7 上现有 `D:\classpilot-relay\server.js`。
-2. 用本仓库 v1.15 的 `relay/server.js` 覆盖，**保持原 NSSM 启动参数 `--token=...` 不变**（旧版单教室客户端仍能连）；新参数均有默认值，可不加：`--max-body-mb=8`（请求体上限，1–64）、`--room-reserve-hours=24`（房间离线占位期，1–720）、`--request-timeout-ms=25000`。
+2. 用本仓库 v1.15 的 `relay/server.js` 覆盖，**保持原 NSSM 启动参数 `--token=...` 不变**（旧版单教室客户端仍能连）；新参数均有默认值，可不加：`--max-body-mb=8`（请求体上限，1–64）、`--room-reserve-hours=24`（已验证房间的离线占位期，1–720）、`--shell-room-ttl-minutes=15`（未 hello 空壳房的短 TTL，>0–1440）、`--new-room-limit=10`（同一来源 IP 每 10 分钟最多新建/认领房间数，1–1000）、`--request-timeout-ms=25000`。
 3. `nssm restart ClassPilotRelay`（不要杀其他服务；不要改 tailscale funnel 的 `/banji` 配置）。
 4. 验证：`curl -s http://127.0.0.1:8090/health` 中 `classpilotVersions` 已是**数组**且响应文本不含任何房间码；`/health?format=text` 仍以 `ok rooms=.. agents=.. legacy=.. mode=multiroom` 开头；已连接的旧主端 4 秒内自动重连。
 5. 回滚：放回备份的 `server.js` 并 `nssm restart ClassPilotRelay`。
@@ -103,7 +103,8 @@ curl http://127.0.0.1:8090/               # 手机页面
 
 ## 协议与限制（v1.15）
 - **请求体上限**：默认 `8 MB`，可用 `--max-body-mb=<1..64>`（或环境变量 `CLASSPILOT_RELAY_MAX_BODY_MB`）调整；超限返回 `413 {"ok":false,"error":"请求体过大（上限 8 MB）"}`。手机网页与 Windows 远端仍按 400KB 原始数据分块上传（base64 后约 534KB），远小于该上限；不要靠调大上限来放大单次内存占用（gy7 只有约 3.9GB 内存）。
-- **错误响应统一为 JSON**：`503`（房间/ClassPilot 未连接）、`504`（ClassPilot 响应超时）、`413`（请求体过大）、`429`（尝试过于频繁）、`400`（地址格式错误）、`500`（中继内部错误）都返回 `{"ok":false,"error":"中文说明"}`，`Content-Type: application/json; charset=utf-8`；成功响应（手机页面、主端 API 的 JSON/附件）原样透传。
+- **错误响应统一为 JSON**：`503`（房间/ClassPilot 未连接）、`504`（ClassPilot 响应超时）、`413`（请求体过大）、`429`（尝试过于频繁）、`400`（地址格式错误）、`500`（中继内部错误）都返回 `{"ok":false,"error":"中文说明"}`，`Content-Type: application/json; charset=utf-8`。
+- **成功响应**：只**原样透传响应正文**（手机页面、主端 API 的 JSON/附件）；**响应头不是全部原样透传**，中继只保留下一节列出的 4 个白名单响应头（`Content-Type`、`Content-Disposition`、`Cache-Control`、`Set-Cookie`），其余头（如 `Content-Length`、`X-*`、`Server`、hop-by-hop 头）一律丢弃并由中继按实际正文重算必要的长度/连接头。
 - **WebSocket 帧**：
   - 主端 → 中继：`{"type":"hello","name":"ClassPilot","version":"1.15.0"}`；`{"type":"res","id":N,"status":200,"contentType":"...","headers":{...},"body":"<base64>"}`。
   - 中继 → 主端：`{"type":"req","id":N,"method":"GET|POST|PUT|DELETE|HEAD|PATCH","path":"/api/...","token":"...","contentType":"...","headers":{...},"forwardedFor":"<客户端 IP>","body":"<base64>"}`。
@@ -111,14 +112,17 @@ curl http://127.0.0.1:8090/               # 手机页面
 - **请求头白名单**（中继 → 主端）：`Authorization`、`X-ClassPilot-Token`、`Content-Type`、`Accept`、`Range`、`If-Range`、`If-None-Match`、`If-Modified-Since`、`Cache-Control`；不转发 `Cookie`、`Host`、`Origin`、`Referer` 等。
 - **响应头白名单**（主端 → 中继 → 手机）：`Content-Type`、`Content-Disposition`、`Cache-Control`、`Set-Cookie`（多条时为数组）；不转发 `Content-Length` 等 hop-by-hop 头，由中继按实际正文重算。
 - **HTTP 方法**：`GET/POST/PUT/DELETE/HEAD/PATCH` 原样透传到主端本机服务（旧版客户端只认 POST/GET，其余按 GET 处理；建议中继与主端一起升级）。
-- `forwardedFor`：中继从 `X-Forwarded-For` 首跳（Tailscale Funnel 反代时）或 socket 地址取得真实客户端 IP，随 `req` 帧传给主端；主端用它在会话列表显示真实 IP，并对经中继的请求标注“经中继 · ip”。
+- `forwardedFor`：中继从 `X-Forwarded-For` 最后一项（由 Tailscale Funnel 等最近的反代追加；缺失时用 socket 地址）取得真实客户端 IP，随 `req` 帧传给主端；主端用它在会话列表显示真实 IP，并对经中继的请求标注“经中继 · ip”。
 
-## 房间占位与密钥绑定（v1.15）
-- 房间首次被某台ClassPilot用 `secret` 创建后，**即使 agent 离线也会保留 24 小时占位期**（`lastSeen` 取最近一次 agent 连接/断开或手机访问时间）；可用 `--room-reserve-hours=<小时>` 调整（默认 24，范围 1–720）。
-- 占位期内：同名房间只有**原 secret** 能重连；别人用新 secret 连 `/<room>/agent?secret=...` 会得到 `403 Forbidden`。这是为了堵住“空房 15 分钟清理后，别人用新 secret 抢占老师发出去的房间码/邀请链接”。
-- 占位期满且无 agent 在线时，房间才会被清理；之后同名房间可被新 secret 重新认领。
+## 房间占位与密钥绑定（v1.15，含 M1 审计修正）
+- **两类房间状态**（按房间是否收到过 agent 的 `hello` 区分）：
+  - **已验证占位房**：`/<room>/agent?secret=...` 连上后至少收到过一次 `hello`（ClassPilot 主端连接后立即发送）。在线期间永不清理；agent 离线后保留 **24 小时**占位期（`--room-reserve-hours`，默认 24，范围 1–720；`lastSeen` 取最近一次 agent 连接/断开或手机访问时间）。占位期内同名房间只有**原 secret** 能重连，别人用新 secret 会得到 `403 Forbidden`——堵住“空房清理后别人用新 secret 抢占老师发出去的房间码/邀请链接”。
+  - **空壳房**：只完成了 WebSocket upgrade、**从未收到 hello** 的房间条目（例如有人拿着房间码随手发起一次连接就断开）。它只保留 **短 TTL（默认 15 分钟，`--shell-room-ttl-minutes`，>0–1440）**，不会占用 24 小时；而且**空壳房不锁 secret**：在它 hello 之前，任何用其它 secret 连上同一房间码的连接都可以直接接管该房间（旧空壳连接被关闭，新 secret 成为房间密钥）。因此既不能靠“先连一下”把老师的房间码长期锁住，也不能靠空壳房长期占位。
+- 已验证占位期满且无 agent 在线时房间才会被清理；之后同名房间可被新 secret 重新认领（重新认领按“新建房间”计数并受限流约束）。空壳房在短 TTL 到期后同样被清理。
 - agent 在线时，同一 room + 同一 secret 的新连接仍会顶掉旧连接（ClassPilot 重启/换机场景）。
-- 因此：**换教室电脑/重装后若仍在 24 小时内，需要沿用原 `RemoteRelaySecret`，或换一个新的房间码**；在ClassPilot端重新点“生成房间 → 保存并连接”使用新房间码即可。
+- **`MAX_ROOMS`（默认 200）满时**：新房间不再一律 429，而是先淘汰**最老的离线占位房**——优先淘汰空壳房，其次按 `lastSeen` 最早淘汰已验证的离线占位房；**在线房间永不被驱逐**；只有全部房间都在线时才返回 `429`。被淘汰的离线房间原 secret 失效，需要重新连接/认领。
+- **按 IP 限制新建房间速率**：同一来源 IP 每 10 分钟最多新建/认领 `--new-room-limit`（默认 10，1–1000）个房间条目（含接管空壳房）；重连已有房间不计数。超限返回 `429`。来源 IP 取 `X-Forwarded-For` 的**最后一项**（由最近的反代追加，客户端自填的前缀不可信，防伪造 IP 绕过限流；没有该头时用 socket 地址）。
+- 因此：**换教室电脑/重装后若原已验证房间仍在 24 小时占位期内，需要沿用原 `RemoteRelaySecret`，或换一个新的房间码**；在ClassPilot端重新点“生成房间 → 保存并连接”使用新房间码即可。
 - 中继与主端都对配对尝试做了限流：同一来源 IP 每分钟超过 10 次配对/错 secret 尝试会被拒绝（中继/主端返回 `429`）。
 
 ## 安全与注意
@@ -137,4 +141,3 @@ tailscale serve --set-path=/banji off
 nssm stop ClassPilotRelay
 nssm remove ClassPilotRelay confirm
 ```
-

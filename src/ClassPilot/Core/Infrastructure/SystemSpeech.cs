@@ -145,23 +145,30 @@ public static class SystemSpeech
                     try { p.WaitForExit(5000); } catch { /* 仅尽量回收进程 */ }
                     Log.Warn("Piper 朗读超时（90 秒），已终止合成进程");
                 }
-                var err = errTask.GetAwaiter().GetResult();
-                _ = outTask.GetAwaiter().GetResult(); // 排空标准输出，避免管道写满卡住子进程
 
                 if (timedOut)
                 {
-                    // v1.15：超时后进程状态不可靠，不再读取 p.ExitCode（未退出时访问会抛 InvalidOperationException）。
+                    // v1.15（L5）：超时后子进程可能仍持有输出管道，不能无超时等待 ReadToEndAsync；
+                    // 最多再等 2 秒让流任务收尾，之后不再强求排空，直接走 finally 的 done() 恢复系统音量。
+                    WaitForOutputStreamsBounded(errTask, outTask, 2000);
+                    // 超时后进程状态不可靠，不再读取 p.ExitCode（未退出时访问会抛 InvalidOperationException）。
                     Log.Warn("Piper 朗读失败：合成超时，本次不播放");
-                }
-                else if (p.ExitCode == 0 && File.Exists(wav))
-                {
-                    lock (Gate) { if (ReferenceEquals(_piperProcess, p)) _piperProcess = null; }
-                    PlaySound(wav, IntPtr.Zero, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
-                    Log.Info("传旨语音朗读完成（Piper 本地自然语音）");
                 }
                 else
                 {
-                    Log.Warn($"Piper 朗读失败（exit={p.ExitCode}）：" + err);
+                    // 正常退出路径保持读取输出（排空 stdout/stderr，避免管道写满卡住子进程）。
+                    var err = errTask.GetAwaiter().GetResult();
+                    _ = outTask.GetAwaiter().GetResult();
+                    if (p.ExitCode == 0 && File.Exists(wav))
+                    {
+                        lock (Gate) { if (ReferenceEquals(_piperProcess, p)) _piperProcess = null; }
+                        PlaySound(wav, IntPtr.Zero, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+                        Log.Info("传旨语音朗读完成（Piper 本地自然语音）");
+                    }
+                    else
+                    {
+                        Log.Warn($"Piper 朗读失败（exit={p.ExitCode}）：" + err);
+                    }
                 }
             }
             catch (Exception ex)
@@ -191,6 +198,22 @@ public static class SystemSpeech
             Log.Warn("启动 Piper 朗读线程失败：" + ex.Message);
             done();
             return false;
+        }
+    }
+
+    /// <summary>
+    /// v1.15（L5）：带时限等待输出流任务收尾。超时后子进程可能仍持有 stdout/stderr 管道，
+    /// 这里最多等 <paramref name="timeoutMs"/>（或流任务先完成）就返回，绝不无限阻塞 finally 里的音量恢复回调。
+    /// </summary>
+    private static void WaitForOutputStreamsBounded(Task errTask, Task outTask, int timeoutMs)
+    {
+        try
+        {
+            _ = Task.WhenAny(Task.WhenAll(errTask, outTask), Task.Delay(Math.Max(0, timeoutMs))).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // 流任务自身异常不影响收尾；调用方超时路径本来就不会使用输出内容。
         }
     }
 

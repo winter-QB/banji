@@ -656,12 +656,15 @@ public static class RegressionV115Domain
         File.WriteAllText(csv,
             "学号,姓名,成绩\r\n" +
             "20260101,王浩然,95\r\n" +
-            "20260101,王浩然,95\r\n" +   // 学号重复 → 跳过
+            "20260101,王浩然,95\r\n" +   // 学号重复 → 跳过（1）
             "20260102,李思远,88\r\n" +
-            ",王浩然,60\r\n" +           // 同名（王浩然已出现）→ 跳过
+            ",王浩然,60\r\n" +           // 无学号，是第一条无学号的“王浩然” → 保留（旧逻辑 N:王浩然）
             "20260103,,70\r\n" +         // 只有学号也保留
-            ",王浩然,66\r\n" +           // 同名 → 跳过
-            ",赵六,77\r\n",              // 缺学号（有姓名）→ 保留并提示
+            ",王浩然,66\r\n" +           // 无学号且同名 → 跳过（1）
+            ",赵六,77\r\n" +             // 缺学号（有姓名）→ 保留并提示
+            ",孙七,50\r\n" +             // 都无学号且同名：先出现者保留
+            ",孙七,51\r\n" +             // 都无学号且同名：第二人跳过（2）
+            "20260104,王浩然,99\r\n",    // 双胞胎：同名不同学号 → 必须保留，只提示“发现同名”
             new UTF8Encoding(false));
 
         var preview = svc.PreviewImport(csv);
@@ -673,19 +676,26 @@ public static class RegressionV115Domain
             ScoreColumn = preview.SuggestedScoreColumn
         });
 
-        Assert.Equal(4, roster.Students.Count, "重复学号与同名都应去重，缺学号但有姓名的保留");
+        Assert.Equal(7, roster.Students.Count,
+            "去重只针对重复学号、以及“都没有学号”的同名行；同名不同学号（双胞胎）必须保留");
         Assert.Equal(1, roster.Students.Count(s => s.Id == "20260101"));
-        Assert.Equal(1, roster.Students.Count(s => s.Name == "王浩然"), "同名只保留先出现的一行");
+        Assert.Equal(1, roster.Students.Count(s => s.Id == "20260104"), "同名不同学号的双胞胎第二人不能被丢弃");
+        Assert.Equal(3, roster.Students.Count(s => s.Name == "王浩然"), "20260101、20260104 与无学号的王浩然都应保留");
         Assert.True(roster.Students.Any(s => s.Id == "20260103"));
         Assert.True(roster.Students.Any(s => s.Name == "赵六" && s.Id == ""));
+        Assert.True(roster.Students.Any(s => s.Name == "王浩然" && s.Id == ""), "无学号但与有学号者同名：旧逻辑按 N:姓名 保留");
+        Assert.Equal(1, roster.Students.Count(s => s.Name == "孙七"), "都无学号的同名行只保留先出现的一条");
 
         Assert.True(svc.LastImportWarnings.Any(w => w.Contains("重复学号") && w.Contains("1")), "应提示跳过 1 行重复学号");
-        Assert.True(svc.LastImportWarnings.Any(w => w.Contains("同名学生") && w.Contains("2")), "应提示跳过 2 行同名学生");
-        Assert.True(svc.LastImportWarnings.Any(w => w.Contains("缺少学号") && w.Contains("1")), "应提示 1 名学生缺少学号");
+        Assert.True(svc.LastImportWarnings.Any(w => w.Contains("同名且无学号") && w.Contains("2")), "应提示跳过 2 行“同名且无学号”的学生");
+        Assert.True(svc.LastImportWarnings.Any(w => w.Contains("同名但学号不同") && w.Contains("1")), "同名不同学号应只提示、不删除");
+        Assert.True(svc.LastImportWarnings.Any(w => w.Contains("缺少学号") && w.Contains("3")), "应提示 3 名学生缺少学号");
+        Assert.False(svc.LastImportWarnings.Any(w => w.Contains("跳过") && w.Contains("同名但学号不同")), "同名不同学号绝不能计入“跳过”");
 
         // 重新加载花名册数据也保持去重结果
         var reloaded = new RosterService(settings, ws.File("rosters.json"), () => FixedNow);
-        Assert.Equal(4, reloaded.Get(roster.Id)!.Students.Count);
+        Assert.Equal(7, reloaded.Get(roster.Id)!.Students.Count);
+        Assert.True(reloaded.Get(roster.Id)!.Students.Any(s => s.Id == "20260104" && s.Name == "王浩然"));
     }
 
     [ClassPilotTest]
@@ -1076,6 +1086,60 @@ public static class RegressionV115Domain
         var reloaded = new DutyService(settings, rosters, ws.File("duty.json"), () => FixedNow);
         Assert.Equal(0, reloaded.Config.CheckIns.Count, "撤销后的打卡记录不应在重启后复活");
         Assert.Equal(0, rosters.Get(roster.Id)!.Students.Sum(s => s.Points));
+    }
+
+    [ClassPilotTest]
+    public static void 值日打卡_打卡后切换激活花名册_撤销仍扣原花名册_旧记录回退当前激活()
+    {
+        using var ws = new TempWorkspace();
+        var (rosters, rosterA, settings) = MakeDutyEnv(ws);
+        // 第二个班：学号与甲班相同但积分独立，用于验证撤销不会扣到“当前激活”的它
+        var rosterB = rosters.CreateManual("第二个班", new[]
+        {
+            new Student { Id = "20260101", Name = "乙班甲同学" },
+            new Student { Id = "20260102", Name = "乙班乙同学" },
+            new Student { Id = "20260111", Name = "乙班丙同学" },
+            new Student { Id = "20260112", Name = "乙班丁同学" }
+        });
+        rosters.SetActive(rosterA.Id);
+
+        var duty = new DutyService(settings, rosters, ws.File("duty.json"), () => FixedNow);
+        var config = MakeDutyConfig(DutyAnchor, DutyMode.Weekly, groupCount: 2, membersPerGroup: 2, awardPoints: true);
+        duty.Save(config);
+
+        // 打卡时激活的是甲班：甲班参与学生 +1，打卡记录保存甲班 Id
+        duty.CheckIn(DutyAnchor);
+        var checkIn = duty.Config.CheckIns.Single();
+        Assert.Equal(rosterA.Id, checkIn.RosterId, "打卡记录应保存打卡当时的花名册 Id");
+        Assert.Equal(1, rosters.Get(rosterA.Id)!.Students.First(s => s.Id == "20260101").Points);
+
+        // 打卡后切换激活花名册到乙班，并给乙班同号学生预置 5 分
+        rosters.SetActive(rosterB.Id);
+        rosters.AddPoints(rosterB.Id, "20260101", 5);
+        Assert.Equal(rosterB.Id, rosters.Active!.Id);
+
+        // 撤销：必须扣甲班的积分；乙班同号学生的 5 分不能被动
+        Assert.True(duty.UndoCheckIn(DutyAnchor));
+        Assert.Equal(0, rosters.Get(rosterA.Id)!.Students.First(s => s.Id == "20260101").Points, "应按记录的花名册（甲班）扣回积分");
+        Assert.Equal(0, rosters.Get(rosterA.Id)!.Students.First(s => s.Id == "20260102").Points);
+        Assert.Equal(5, rosters.Get(rosterB.Id)!.Students.First(s => s.Id == "20260101").Points, "当前激活的乙班同号学生不能被误扣");
+        Assert.Equal(5, rosters.Get(rosterB.Id)!.Students.Sum(s => s.Points));
+
+        // 旧数据兼容：打卡记录没有 RosterId（空）时回退到当前激活花名册
+        var legacyConfig = MakeDutyConfig(DutyAnchor, DutyMode.Weekly, groupCount: 2, membersPerGroup: 2, awardPoints: false);
+        legacyConfig.CheckIns.Add(new DutyCheckInItem
+        {
+            Date = DutyAnchor,
+            StudentIds = new List<string> { "20260111" }, // 乙班（当前激活）里的学生
+            Points = 1,
+            RosterId = "" // 旧版记录没有 RosterId
+        });
+        duty.Save(legacyConfig);
+        rosters.AddPoints(rosterB.Id, "20260111", 2); // 乙班该学生先有 2 分，加 5 分已在上面的乙班丙同学？这里同号 20260111 是乙班丙同学
+        var before = rosters.Get(rosterB.Id)!.Students.First(s => s.Id == "20260111").Points;
+        Assert.True(duty.UndoCheckIn(DutyAnchor));
+        Assert.Equal(before - 1, rosters.Get(rosterB.Id)!.Students.First(s => s.Id == "20260111").Points, "旧记录 RosterId 为空时回退当前激活花名册扣回");
+        Assert.Equal(0, rosters.Get(rosterA.Id)!.Students.Sum(s => s.Points), "旧记录回退时不应动甲班");
     }
 
     // =========================================================================

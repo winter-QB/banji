@@ -1036,4 +1036,79 @@ public static class RegressionV115Schedule
         Assert.Equal(firstSchoolDay.AddHours(8).AddMinutes(45), list[1].Time);
         Assert.Equal(ClassBoundaryKind.ClassEnd, list[1].Kind);
     }
+
+    // =========================================================================
+    // L1（集成审计追加）：今日收尾“明日预告”识别 CancelledPeriodIndexes，全部取消时不得回退周课表
+    // =========================================================================
+
+    [ClassPilotTest(Name = "v1.15.1 L1 明日预告：全部节次取消→空；取消中间一节→不再显示；换课/单双周/临时时间表口径一致")]
+    public static void L1_明日预告识别时段取消与空集合()
+    {
+        var week = FivePeriodWeek();
+        var monday = DayOfWeek.Monday;
+
+        // 1) 全部节次被“临时时间表取消”（D1 的显式集合），PeriodsOverride 为空集合 → 必须为空，不能回退周课表显示全部课程
+        var allCancelled = new DayOverride
+        {
+            Date = MondayDate,
+            PeriodsOverride = new List<ClassPeriod>(),
+            CancelledPeriodIndexes = new HashSet<int> { 1, 2, 3, 4, 5 }
+        };
+        var empty = EndOfDayWindow.BuildTomorrowLines(week, allCancelled, monday, WeekParity.Odd, parityEnabled: false);
+        Assert.Equal(0, empty.Count, "全部节次取消时明日预告应为空（不能回退周课表）：" + string.Join(" | ", empty));
+        // 即使 PeriodsOverride 只保留 1..5 的列表但同时全部取消（防御性），也应为空
+        allCancelled.PeriodsOverride = week.Periods.Select(p => p.Clone()).ToList();
+        Assert.Equal(0, EndOfDayWindow.BuildTomorrowLines(week, allCancelled, monday, WeekParity.Odd, false).Count);
+
+        // 2) 只取消中间第 3 节（显式集合，未改时间）→ 第 3 节不再显示，其余 4 节按开始时间顺序显示
+        var cancelMiddle = new DayOverride { Date = MondayDate, CancelledPeriodIndexes = new HashSet<int> { 3 } };
+        var mid = EndOfDayWindow.BuildTomorrowLines(week, cancelMiddle, monday, WeekParity.Odd, parityEnabled: false);
+        Assert.Equal(4, mid.Count);
+        Assert.Equal("第 1 节  语文    08:00-08:45", mid[0]);
+        Assert.Equal("第 2 节  数学    08:50-09:35", mid[1]);
+        Assert.Equal("第 4 节  物理    10:30-11:15", mid[2]);
+        Assert.Equal("第 5 节  化学    11:20-12:05", mid[3]);
+        Assert.False(mid.Any(l => l.StartsWith("第 3 节")), "被取消的第 3 节不应出现在明日预告");
+
+        // 3) 临时换课面板取消 CancelledPeriods + 时段取消 CancelledPeriodIndexes 同时生效；换课优先；替换为空/null 不回退周课表
+        var mixed = new DayOverride
+        {
+            Date = MondayDate,
+            CancelledPeriods = { 1 },
+            CancelledPeriodIndexes = new HashSet<int> { 3 },
+            CourseReplacements = { [2] = "数学竞赛", [4] = null, [5] = "" }
+        };
+        var mixedLines = EndOfDayWindow.BuildTomorrowLines(week, mixed, monday, WeekParity.Odd, parityEnabled: false);
+        Assert.Equal(1, mixedLines.Count, string.Join(" | ", mixedLines));
+        Assert.Equal("第 2 节  数学竞赛    08:50-09:35", mixedLines[0]);
+
+        // 4) 临时时间表（PeriodsOverride 保留原始 Index 3、5 并缩短）→ 使用覆盖后的时段；取消 4 → 只显示 3、5
+        var shortened = new DayOverride
+        {
+            Date = MondayDate,
+            PeriodsOverride = new List<ClassPeriod>
+            {
+                new() { Index = 3, Name = "第二节", Start = new TimeSpan(9, 0, 0), End = new TimeSpan(9, 30, 0) },
+                new() { Index = 5, Name = "第四节", Start = new TimeSpan(9, 40, 0), End = new TimeSpan(10, 10, 0) }
+            },
+            CancelledPeriodIndexes = new HashSet<int>()
+        };
+        var shortLines = EndOfDayWindow.BuildTomorrowLines(week, shortened, monday, WeekParity.Odd, parityEnabled: false);
+        Assert.Equal(2, shortLines.Count);
+        Assert.Equal("第 3 节  英语    09:00-09:30", shortLines[0]);
+        Assert.Equal("第 5 节  化学    09:40-10:10", shortLines[1]);
+
+        // 5) 单双周口径与 ScheduleService 一致：开启时按 parity 解析专用条目，关闭时只看通用
+        week.Days[DayOfWeek.Monday].Add(new TimetableEntry { PeriodIndex = 5, Course = "单周化学实验", Weeks = WeekType.Odd });
+        var oddLines = EndOfDayWindow.BuildTomorrowLines(week, null, monday, WeekParity.Odd, parityEnabled: true);
+        Assert.Equal("第 5 节  单周化学实验    11:20-12:05", oddLines[4]);
+        var evenLines = EndOfDayWindow.BuildTomorrowLines(week, null, monday, WeekParity.Even, parityEnabled: true);
+        Assert.Equal("第 5 节  化学    11:20-12:05", evenLines[4], "双周没有专用条目 → 回退通用课程");
+        var parityOff = EndOfDayWindow.BuildTomorrowLines(week, null, monday, WeekParity.Odd, parityEnabled: false);
+        Assert.Equal("第 5 节  化学    11:20-12:05", parityOff[4], "关闭单双周时忽略专用条目");
+
+        // 6) 空 PeriodsOverride 且无取消 = 无覆盖（按契约回退周课表）
+        var emptyNoCancel = new DayOverride { Date = MondayDate, PeriodsOverride = new List<ClassPeriod>(), CancelledPeriodIndexes = new HashSet<int>() };
+        Assert.Equal(5, EndOfDayWindow.BuildTomorrowLines(week, emptyNoCancel, monday, WeekParity.Odd, false).Count);
+    }
 }

@@ -346,9 +346,13 @@ public sealed class RosterService : IRosterService
 
         var students = new List<Student>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var seenNames = new HashSet<string>(StringComparer.Ordinal);
+        // 只有“都没有学号”的同名行才算重复；有学号的行之间按学号区分，同名不同学号（双胞胎等）必须全部保留
+        var seenNoIdNames = new HashSet<string>(StringComparer.Ordinal);
+        // 已保留学生的姓名（仅用于“发现同名”提示，绝不据此丢弃有学号的行）
+        var keptNames = new HashSet<string>(StringComparer.Ordinal);
         var duplicateIdRows = 0;
         var duplicateNameRows = 0;
+        var sameNameRows = 0;
         var noIdRows = 0;
         for (var r = startRow; r < sheet.RowCount; r++)
         {
@@ -359,18 +363,27 @@ public sealed class RosterService : IRosterService
             var name = ReadCell(row, options.NameColumn);
             if (id.Length == 0 && name.Length == 0) continue; // 姓名和学号都空的行直接忽略
 
-            // 去重：同一学号只保留先出现的一行；同名（无论学号是否相同）也视作同一人只保留先出现的一行
+            // 去重：
+            // ① 同一学号只保留先出现的一行；
+            // ② 只有“两行都没有学号”时才按姓名去重（保留先出现的一行）；
+            // ③ 学号不同一律保留——同名不同学号（双胞胎/同名同姓）不是重复人员，只给出“发现同名”提示。
             if (id.Length > 0 && !seenIds.Add(id))
             {
                 duplicateIdRows++;
                 continue;
             }
-            if (name.Length > 0 && !seenNames.Add(name))
+            if (id.Length == 0 && name.Length > 0 && !seenNoIdNames.Add(name))
             {
                 duplicateNameRows++;
                 continue;
             }
+            if (id.Length > 0 && name.Length > 0 && keptNames.Contains(name))
+            {
+                // 同名但学号不同（或此前已有同名的无学号学生）：保留，仅统计提示
+                sameNameRows++;
+            }
             if (id.Length == 0 && options.IdColumn is not null) noIdRows++;
+            if (name.Length > 0) keptNames.Add(name);
 
             students.Add(new Student
             {
@@ -386,7 +399,8 @@ public sealed class RosterService : IRosterService
         // 把“跳过了多少重复/缺学号”明确告诉调用方（日志 + UI 成功提示）
         var warnings = new List<string>();
         if (duplicateIdRows > 0) warnings.Add($"跳过 {duplicateIdRows} 行重复学号（保留先出现的一行）");
-        if (duplicateNameRows > 0) warnings.Add($"跳过 {duplicateNameRows} 行同名学生（保留先出现的一行）");
+        if (duplicateNameRows > 0) warnings.Add($"跳过 {duplicateNameRows} 行同名且无学号的学生（保留先出现的一行）");
+        if (sameNameRows > 0) warnings.Add($"发现 {sameNameRows} 行与前面学生同名但学号不同，均已保留（请确认不是重复人员）");
         if (noIdRows > 0) warnings.Add($"{noIdRows} 名学生缺少学号（仅按姓名导入）");
         LastImportWarnings = warnings;
         foreach (var warning in warnings) Log.Warn("花名册导入提示：" + warning);

@@ -245,6 +245,24 @@ public static class RegressionV115UiB
         Assert.True(primary.Contains("Brush.BrandPressed", StringComparison.Ordinal), "Button.Form 按下应为品牌深色");
     }
 
+    [ClassPilotTest(Name = "v1.15 集成审计补充 设置危险按钮独立模板（浅红底红字，不继承蓝底触发器）")]
+    public static void U2b_设置危险按钮独立模板()
+    {
+        var settings = ReadSource("Views", "SettingsWindow.xaml");
+        var danger = Slice(settings, "x:Key=\"SettingDangerButton\"", "</Style>");
+        Assert.False(danger.Contains("BasedOn=", StringComparison.Ordinal), "SettingDangerButton 不应再继承 Button.Form");
+        Assert.False(danger.Contains("Brush.Brand", StringComparison.Ordinal), "危险按钮不应引用品牌蓝底/蓝字");
+        Assert.True(danger.Contains("ControlTemplate TargetType=\"Button\"", StringComparison.Ordinal), "危险按钮应有独立模板");
+        Assert.True(danger.Contains("Brush.Accent", StringComparison.Ordinal), "危险按钮应为红色文字");
+        Assert.True(danger.Contains("#FFF1F1", StringComparison.Ordinal), "危险按钮常态应为浅红底");
+        Assert.True(danger.Contains("#FFE0E0", StringComparison.Ordinal), "危险按钮悬浮应为略深浅红");
+        Assert.True(danger.Contains("#FFCCCC", StringComparison.Ordinal), "危险按钮按下应为更深浅红");
+
+        // “恢复默认/清零养成数据”等危险按钮仍使用该样式语义。
+        var sections = ReadSource("Views", "SettingsWindow.Sections.cs");
+        Assert.True(sections.Contains("StyleRes(\"SettingDangerButton\")", StringComparison.Ordinal), "设置分区应继续使用危险按钮样式");
+    }
+
     [ClassPilotTest(Name = "v1.15 U3 两处提示条改为白底深字")]
     public static void U3_提示条对比度()
     {

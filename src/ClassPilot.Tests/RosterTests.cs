@@ -340,7 +340,10 @@ public static class RosterTests
             "20260101,王浩然,95\r\n" +   // 学号重复 -> 跳过
             "20260102,李思远,80\r\n" +
             "20260103,,70\r\n" +         // 只有学号也保留
-            ",王浩然,60\r\n",            // 同名且无学号 -> v1.15 起按姓名去重跳过（保留先出现的一行）
+            ",王浩然,60\r\n" +           // 同名但无学号（旧逻辑 key=N:王浩然）-> 保留
+            "20260104,王浩然,88\r\n" +   // 双胞胎：同名不同学号 -> 必须保留（v1.15 集成审计 H1）
+            ",李四,70\r\n" +             // 都无学号且同名：先出现者保留
+            ",李四,71\r\n",              // 都无学号且同名：第二人跳过
             new UTF8Encoding(false));
 
         var preview = svc.PreviewImport(csv);
@@ -352,9 +355,11 @@ public static class RosterTests
             ScoreColumn = 2
         });
 
-        Assert.Equal(3, roster.Students.Count, "空行过滤 + 重复学号/同名学生去重");
+        Assert.Equal(6, roster.Students.Count, "空行过滤 + 重复学号去重 + 都无学号同名去重；同名不同学号（双胞胎）必须保留");
         Assert.Equal(1, roster.Students.Count(s => s.Id == "20260101"));
-        Assert.Equal(1, roster.Students.Count(s => s.Name == "王浩然"));
+        Assert.Equal(1, roster.Students.Count(s => s.Id == "20260104"), "同名不同学号的双胞胎第二人不能被丢弃");
+        Assert.Equal(3, roster.Students.Count(s => s.Name == "王浩然"), "有学号的两位王浩然 + 无名无学号的一位都应保留");
+        Assert.Equal(1, roster.Students.Count(s => s.Name == "李四"), "都无学号的同名行只保留先出现的一条");
     }
 
     [ClassPilotTest]

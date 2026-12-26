@@ -57,6 +57,21 @@ const ROOM_RESERVED_HOURS = (() => {
   return Number.isFinite(n) && n > 0 ? Math.min(n, 24 * 30) : 24;
 })();
 const ROOM_RESERVED_MS = Math.round(ROOM_RESERVED_HOURS * 60 * 60 * 1000);
+// v1.15-M1：空壳房（只完成 WS upgrade、从未收到 hello 的新房间）不再占用 24 小时占位期，
+// 只保留短 TTL（默认 15 分钟，可用 --shell-room-ttl-minutes 调整）。收到 hello 后才升级为“已验证占位房”。
+// 空壳房也不会锁死 secret：在 hello 之前，持有其它 secret 的连接可以接管该房间（见 upgrade 处理）。
+const SHELL_ROOM_TTL_MINUTES = (() => {
+  const n = parseFloat(arg('shell-room-ttl-minutes', process.env.CLASSPILOT_RELAY_SHELL_ROOM_TTL_MINUTES || '15'));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 24 * 60) : 15;
+})();
+const SHELL_ROOM_TTL_MS = Math.round(SHELL_ROOM_TTL_MINUTES * 60 * 1000);
+// v1.15-M1：限制同一来源 IP 在窗口内新建房间的数量（防批量刷房间码占满 MAX_ROOMS）。
+// 只统计“新建房间条目”（含认领已过期房间），重连已有房间不计数。默认 10 次 / 10 分钟。
+const NEW_ROOM_LIMIT = (() => {
+  const n = parseInt(arg('new-room-limit', process.env.CLASSPILOT_RELAY_NEW_ROOM_LIMIT || '10'), 10);
+  return Number.isFinite(n) ? Math.min(1000, Math.max(1, n)) : 10;
+})();
+const NEW_ROOM_WINDOW_MS = 10 * 60 * 1000;
 
 // v1.15：配对 / 错 secret 尝试限流（内存滑动窗口，按来源 IP）。
 // 说明：6 位数字码只有 90 万种组合，必须靠限流 + 一次性短有效期防暴力猜测。
@@ -64,12 +79,15 @@ const AUTH_ATTEMPTS_PER_MINUTE = 10;
 const AUTH_WINDOW_MS = 60 * 1000;
 const pairAttempts = new Map();   // ip -> 最近一分钟配对 POST 时间戳
 const wsAuthFailures = new Map(); // ip -> 最近一分钟 agent 认证失败时间戳
+const newRoomCreates = new Map(); // ip -> 最近 10 分钟新建房间的时间戳
 
 if (!LEGACY_TOKEN) {
   console.warn(new Date().toISOString(), '[classpilot-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
 }
 
-// room -> { secret, agent: WsConn|null, lastSeen, classpilotVersion }
+// room -> { secret, agent: WsConn|null, verified: boolean, lastSeen, classpilotVersion }
+// verified=true：该房间曾收到过 agent 的 hello（或曾完成过一次 agent 会话），离线后保留 ROOM_RESERVED_MS（默认 24h）；
+// verified=false：空壳房（仅 upgrade、尚未 hello），离线后只保留 SHELL_ROOM_TTL_MS（默认 15 分钟），且不锁 secret。
 const rooms = new Map();
 let legacyAgent = null;
 // ClassPilot在 hello 里上报的版本；旧版单教室模式单独存一份。
@@ -96,34 +114,41 @@ function sendJsonError(res, status, message, extraHeaders) {
   } catch (e) { /* 连接已断开：忽略 */ }
 }
 
-// 取来源 IP：中继在本机 127.0.0.1 上由 tailscale funnel 反代，真实客户端在 X-Forwarded-For 首跳。
+// 取来源 IP：中继在本机 127.0.0.1 上由 tailscale funnel 反代，真实客户端在 X-Forwarded-For 里。
+// v1.15-M1：取 X-Forwarded-For 的**最后一项**——反代（Go ReverseProxy/Tailscale）会把真实远端地址追加到末尾，
+// 而客户端自带的 XFF 前缀可以随意伪造；取首项会让攻击者换着伪造 IP 绕过新建房间/配对限流。
 // 仅用于内存限流与转发给主端标注，不写日志、不返回给公网。
 function clientIpOf(req) {
   const xff = req && req.headers && req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
-    const first = xff.split(',')[0].trim();
-    if (/^[0-9a-fA-F:.]{2,45}$/.test(first)) return first;
+    const parts = xff.split(',');
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const candidate = parts[i].trim();
+      if (/^[0-9a-fA-F:.]{2,45}$/.test(candidate)) return candidate;
+    }
   }
   const addr = (req && req.socket && req.socket.remoteAddress) || '';
   return addr.replace(/^::ffff:/, '') || 'unknown';
 }
 
-function rateLimitExceeded(map, key, limit, now) {
+function rateLimitExceeded(map, key, limit, now, windowMs) {
+  const win = windowMs || AUTH_WINDOW_MS;
   const list = map.get(key);
   if (!list) return false;
-  while (list.length && now - list[0] >= AUTH_WINDOW_MS) list.shift();
+  while (list.length && now - list[0] >= win) list.shift();
   if (!list.length) { map.delete(key); return false; }
   return list.length >= limit;
 }
 
-function recordRateLimit(map, key, now) {
+function recordRateLimit(map, key, now, windowMs) {
+  const win = windowMs || AUTH_WINDOW_MS;
   let list = map.get(key);
   if (!list) { list = []; map.set(key, list); }
   list.push(now);
   // 防止大量伪造 IP 使限流表无限增长：超过 5000 个键时清掉窗口外的旧键。
   if (map.size > 5000) {
     for (const [k, v] of map) {
-      if (!v.length || now - v[v.length - 1] >= AUTH_WINDOW_MS) map.delete(k);
+      if (!v.length || now - v[v.length - 1] >= win) map.delete(k);
     }
   }
 }
@@ -282,14 +307,41 @@ function sendJson(conn, obj) {
   return true;
 }
 
-// 清理“占位期已过”的空房间；agent 在线期间永不清理。
-// 注意：离线保留期内不删除房间，这样同名房间仍绑定原 secret，新 secret 会被 403 拒绝。
+function roomIsOffline(room) {
+  return !room.agent || room.agent.closed;
+}
+
+// 已验证占位房离线保留 24h（ROOM_RESERVED_MS）；空壳房（从未 hello）只有短 TTL（SHELL_ROOM_TTL_MS）。
+function roomReserveMs(room) {
+  return room.verified ? ROOM_RESERVED_MS : SHELL_ROOM_TTL_MS;
+}
+
+// 清理“占位期已过”的离线房间；agent 在线期间永不清理。
+// 注意：离线保留期内不删除房间，这样已验证房间仍绑定原 secret，新 secret 会被 403 拒绝；
+// 空壳房不锁 secret，且短 TTL 后即释放，不能长期占用房间码。
 function cleanupRooms() {
   const now = Date.now();
   for (const [id, room] of rooms) {
-    const offline = !room.agent || room.agent.closed;
-    if (offline && now - room.lastSeen > ROOM_RESERVED_MS) rooms.delete(id);
+    if (roomIsOffline(room) && now - room.lastSeen > roomReserveMs(room)) rooms.delete(id);
   }
+}
+
+// v1.15-M1：MAX_ROOMS 满时挑选要淘汰的离线占位房（在线房间永不驱逐）。
+// 优先淘汰空壳房（未验证、保留价值最低）；同类里淘汰最久没活动的（lastSeen 最早）。
+function pickEvictionCandidate() {
+  let bestId = null;
+  let bestShellRank = 2;
+  let bestLastSeen = 0;
+  for (const [id, room] of rooms) {
+    if (!roomIsOffline(room)) continue; // 在线房间不驱逐
+    const shellRank = room.verified ? 1 : 0;
+    if (bestId === null || shellRank < bestShellRank || (shellRank === bestShellRank && room.lastSeen < bestLastSeen)) {
+      bestId = id;
+      bestShellRank = shellRank;
+      bestLastSeen = room.lastSeen;
+    }
+  }
+  return bestId;
 }
 
 // secret 比较使用常量时间，避免通过网络时序逐字节猜测房间密钥。
@@ -510,27 +562,46 @@ server.on('upgrade', (req, socket) => {
         rejectAuth('401', 'Unauthorized');
         return;
       }
-      const existing = rooms.get(roomId);
-      if (existing && !secretEquals(existing.secret, secret)) {
-        // 占位期内（agent 离线也保留）只有原 secret 能重连，新 secret 一律 403。
+      let existing = rooms.get(roomId);
+      // v1.15-M1：已验证占位房（曾收到 hello）保留 secret 绑定：占位期内新 secret 一律 403。
+      // 空壳房（只 upgrade、未 hello）不锁 secret：别人用新 secret 可接管，避免抢注者把房间码/邀请锁住。
+      if (existing && existing.verified && !secretEquals(existing.secret, secret)) {
         rejectAuth('403', 'Forbidden');
         return;
       }
-      if (!existing && rooms.size >= MAX_ROOMS) {
-        socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
-      }
-      if (existing && existing.agent && !existing.agent.closed) {
-        // 同一房间的新连接顶掉旧连接（ClassPilot重启/换机），前提是 secret 已校验一致。
-        try { existing.agent.close(); } catch (e) {}
-      }
-      if (existing) {
-        // 复用原房间对象：保留 secret 绑定与上次上报的版本，等新连接 hello 再覆盖。
-        existing.agent = null;
-        existing.lastSeen = Date.now();
+      const takingOverShell = !!existing && !existing.verified && !secretEquals(existing.secret, secret);
+      if (!existing || takingOverShell) {
+        // 新建房间条目（含接管空壳房 / 认领已过期房间）：按来源 IP 限流，防批量刷房间码占满 MAX_ROOMS。
+        if (rateLimitExceeded(newRoomCreates, authIp, NEW_ROOM_LIMIT, authNow, NEW_ROOM_WINDOW_MS)) {
+          socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        recordRateLimit(newRoomCreates, authIp, authNow, NEW_ROOM_WINDOW_MS);
+        // MAX_ROOMS 满时先淘汰最老的离线占位房（空壳优先），而不是一律 429；在线房间永不驱逐，全是在线才 429。
+        if (rooms.size >= MAX_ROOMS) {
+          const victim = pickEvictionCandidate();
+          if (victim === null) {
+            socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+          rooms.delete(victim);
+          console.log(new Date().toISOString(), `[classpilot-relay] MAX_ROOMS 已满，淘汰最老的离线占位房 ${victim}`);
+        }
+        if (existing && existing.agent && !existing.agent.closed) {
+          try { existing.agent.close(); } catch (e) {}
+        }
+        rooms.set(roomId, { secret, agent: null, verified: false, lastSeen: authNow, classpilotVersion: null });
+        existing = rooms.get(roomId);
       } else {
-        rooms.set(roomId, { secret, agent: null, lastSeen: Date.now(), classpilotVersion: null });
+        // 同 secret：复用原房间对象（保留 verified 与上次上报的版本）；
+        // 同一房间的新连接顶掉旧连接（ClassPilot 重启/换机），前提是 secret 已校验一致。
+        if (existing.agent && !existing.agent.closed) {
+          try { existing.agent.close(); } catch (e) {}
+        }
+        existing.agent = null;
+        existing.lastSeen = authNow;
       }
     }
 
@@ -563,7 +634,12 @@ server.on('upgrade', (req, socket) => {
           legacyVersion = version || null;
         } else {
           const room = rooms.get(roomId);
-          if (room) room.classpilotVersion = version || null;
+          // 只有当前连接仍是该房间的 agent 时才把房间升级为“已验证占位房”（收到 hello 才享 24h 占位）。
+          if (room && room.agent === conn) {
+            room.verified = true;
+            room.lastSeen = Date.now();
+            room.classpilotVersion = version || null;
+          }
         }
         console.log('[classpilot-relay] agent hello:', msg.name || 'classpilot', version ? `v${version}` : '(未上报 version)');
       }
@@ -588,5 +664,5 @@ server.on('upgrade', (req, socket) => {
 });
 
 server.listen(PORT, BIND, () => {
-  console.log(new Date().toISOString(), `[classpilot-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}）`);
+  console.log(new Date().toISOString(), `[classpilot-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}；已验证房离线占位=${ROOM_RESERVED_HOURS}h；空壳房 TTL=${SHELL_ROOM_TTL_MINUTES}min；每 IP 新建房间上限=${NEW_ROOM_LIMIT}/${NEW_ROOM_WINDOW_MS / 60000}min；请求体上限=${MAX_BODY_MB}MB）`);
 });

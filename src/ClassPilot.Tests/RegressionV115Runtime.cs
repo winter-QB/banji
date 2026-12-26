@@ -749,6 +749,34 @@ public static class RegressionV115Runtime
         Assert.False(SystemSpeech.SpeakAsync("", () => throw new InvalidOperationException("boom")));
     }
 
+    [ClassPilotTest]
+    public static void 语音_超时后等待输出流有上限不会无限阻塞()
+    {
+        var method = typeof(SystemSpeech).GetMethod("WaitForOutputStreamsBounded",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(method, "找不到 SystemSpeech.WaitForOutputStreamsBounded");
+
+        // 永不完成的输出流（模拟子进程 Kill 后仍持有管道）：应在约 150ms 后返回，不会卡住 finally 的 done() 恢复音量
+        var never1 = new TaskCompletionSource<string>().Task;
+        var never2 = new TaskCompletionSource<string>().Task;
+        var sw = Stopwatch.StartNew();
+        method!.Invoke(null, new object[] { never1, never2, 150 });
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds >= 100, "应等待给定时限：" + sw.ElapsedMilliseconds + "ms");
+        Assert.True(sw.ElapsedMilliseconds < 1500,
+            "流任务永不完成时也必须在时限附近返回（不能无限阻塞 done()）：" + sw.ElapsedMilliseconds + "ms");
+
+        // 输出流先完成：立即返回
+        var sw2 = Stopwatch.StartNew();
+        method.Invoke(null, new object[] { Task.FromResult("err"), Task.FromResult("out"), 5000 });
+        sw2.Stop();
+        Assert.True(sw2.ElapsedMilliseconds < 1000, "输出流已完成时应立即返回：" + sw2.ElapsedMilliseconds + "ms");
+
+        // 流任务异常也不应向外抛出
+        var faulted = Task.FromException<string>(new IOException("pipe closed"));
+        method.Invoke(null, new object[] { faulted, never2, 50 });
+    }
+
     // =========================================================================
     // S8：SystemVolume COM 接口
     // =========================================================================
