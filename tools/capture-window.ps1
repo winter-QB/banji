@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)][string]$Title,
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Padding = 0,
@@ -81,6 +81,6 @@ if ([System.IO.Path]::IsPathRooted($Out)) { $full = [System.IO.Path]::GetFullPat
 $dir = [System.IO.Path]::GetDirectoryName($full)
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 $bmp.Save($full, [System.Drawing.Imaging.ImageFormat]::Png)
-[WinCap]::SetWindowPos($hwnd, $notTopmost, 0, 0, 0, 0, $flags) | Out-Null
+[WinCap]::SetWindowPos($hwnd, $notTopmost, 0, 0, 0, 0, $topFlags) | Out-Null
 $g.Dispose(); $bmp.Dispose()
 Write-Host "saved window [$Title] -> $full (${cw}x${ch})"

@@ -30,6 +30,14 @@ public partial class RemoteMessagesWindow : Window
         _timer.Tick += (_, _) => RefreshAll();
         Loaded += (_, _) => { RefreshAll(); _timer.Start(); };
         Closed += (_, _) => _timer.Stop();
+        MessageList.SelectionChanged += (_, _) => UpdateReceiveButton();
+    }
+
+    private void UpdateReceiveButton()
+    {
+        if (ReceiveAttachmentButton is null) return;
+        var msg = (MessageList.SelectedItem as TextBlock)?.Tag as RemoteMessage;
+        ReceiveAttachmentButton.IsEnabled = msg is not null && !string.IsNullOrEmpty(msg.AttachmentId);
     }
 
     private RemoteMessageStore? Store => AppServices.Current.RemoteControl?.Messages;
@@ -157,10 +165,47 @@ public partial class RemoteMessagesWindow : Window
             {
                 Text = head + "\n" + m.Text + attach,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(2)
+                Margin = new Thickness(2),
+                Tag = m
             });
         }
         if (list.Count > 0) MessageList.ScrollIntoView(MessageList.Items[^1]);
+        UpdateReceiveButton();
+    }
+
+    private void OnReceiveAttachmentClick(object sender, RoutedEventArgs e)
+    {
+        var store = Store;
+        var msg = (MessageList.SelectedItem as TextBlock)?.Tag as RemoteMessage;
+        if (store is null || msg is null || string.IsNullOrEmpty(msg.AttachmentId))
+        {
+            MessageBox.Show(this, "请先在消息列表里选中一条带附件的消息。", "确认接收附件");
+            return;
+        }
+        var name = string.IsNullOrWhiteSpace(msg.AttachmentName) ? "attachment.bin" : System.IO.Path.GetFileName(msg.AttachmentName);
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        if (name.Length == 0) name = "attachment.bin";
+        var dlg = new SaveFileDialog
+        {
+            Title = "确认接收文件 - ClassPilot",
+            FileName = name,
+            Filter = "所有文件|*.*",
+            OverwritePrompt = true
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            if (!store.TryCopyAttachmentTo(msg.AttachmentId, dlg.FileName))
+            {
+                MessageBox.Show(this, "接收失败：附件可能已被清理或不存在。", "确认接收附件", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            MessageBox.Show(this, "附件已保存到：\n" + dlg.FileName, "确认接收附件", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "接收失败：" + ex.Message, "确认接收附件", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private static string TargetLabel(RemoteMessage m)

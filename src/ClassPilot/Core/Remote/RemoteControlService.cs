@@ -223,7 +223,7 @@ public sealed class RemoteControlService : IDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private void RevokeSessionsForKey(string keyId)
+    public void RevokeSessionsForKey(string keyId)
     {
         lock (_gate)
         {
@@ -391,6 +391,7 @@ public sealed class RemoteControlService : IDisposable
                 }
                 if (string.IsNullOrWhiteSpace(uploadId)) { await WriteJsonAsync(stream, 400, new { ok = false, error = "缺少 uploadId" }); return; }
                 var received = Messages.AppendChunk(uploadId, data);
+                if (received < 0) { await WriteJsonAsync(stream, 400, new { ok = false, error = "上传任务不存在或已过期" }); return; }
                 await WriteJsonAsync(stream, 200, new { ok = true, received });
                 return;
             }

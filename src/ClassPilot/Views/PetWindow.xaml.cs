@@ -1003,9 +1003,11 @@ public partial class PetWindow : Window
 
     private void UpdateTriangleStates()
     {
-        var folded = _timetablePanel?.IsFolded == true;
-        TimetableTriangleRotation.Angle = folded ? 180 : 0;
+        UpdateTimetableTriangle(_timetablePanel?.IsFolded == true);
     }
+
+    /// <summary>课表窗在任何路径下折叠/展开（含空闲折叠、菜单折叠）时同步宠物头顶三角的朝向。</summary>
+    public void UpdateTimetableTriangle(bool folded) => TimetableTriangleRotation.Angle = folded ? 180 : 0;
 
     // =========================================================================
     // 服务事件
@@ -1199,5 +1201,4 @@ public partial class PetWindow : Window
         catch { return fallback; }
     }
 }
-
 

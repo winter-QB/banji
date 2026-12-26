@@ -84,6 +84,8 @@ public partial class RemoteControlWindow : Window
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             Service?.PermanentKeys.Delete(key.Id);
+            // 本地删除永久密钥后，同时吊销用它登录的现有会话；否则远端最多还能继续使用 12 小时。
+            Service?.RevokeSessionsForKey(key.Id);
             PermanentCodeText.Text = "";
             RefreshPermanentList();
         }

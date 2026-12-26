@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>ClassPilotRemote</AssemblyName>
     <RootNamespace>ClassPilot.Remote</RootNamespace>
-    <Version>1.14.0</Version>
+    <Version>1.14.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\ClassPilot\Assets\Audio\decree-alert.wav" LogicalName="ClassPilot.Remote.Assets.decree-alert.wav" />

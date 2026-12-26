@@ -658,11 +658,14 @@ public partial class MainWindow : Window
         var picked = active is not null ? dlg.ShowDialog(active) == true : dlg.ShowDialog() == true;
         if (!picked) return null;
         var targetPath = dlg.FileName;
+        // 先下载到同目录临时文件，成功后再替换目标；失败/取消只删临时文件，绝不截断或删除用户原有的同名文件。
+        var partPath = targetPath + ".classpilot-part";
         _downloadBusy = true;
         DownloadButton.IsEnabled = false;
         try
         {
-            await using var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+            try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+            await using var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             long offset = 0, total = 0;
             while (true)
             {
@@ -681,12 +684,14 @@ public partial class MainWindow : Window
                 if (root.GetProperty("eof").GetBoolean() || data.Length == 0) break;
             }
             await fs.FlushAsync();
+            await fs.DisposeAsync();
+            File.Move(partPath, targetPath, overwrite: true);
             TransferText.Text = "已接收并保存：" + targetPath;
             return targetPath;
         }
         catch
         {
-            try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { }
+            try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
             throw;
         }
         finally

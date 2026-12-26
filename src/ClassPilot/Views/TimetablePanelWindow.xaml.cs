@@ -151,6 +151,7 @@ public partial class TimetablePanelWindow : Window
         if (_folded == folded) return;
         _folded = folded;
         TouchActivity();
+        try { AppServices.Current.PetWindow?.UpdateTimetableTriangle(folded); } catch { /* 退出过程中可能已不可用 */ }
         ApplyPanelMode();
         RefreshFoldedCard(force: true);
         Log.Info(folded ? "课表已折叠（独立窗口）" : "课表已展开（独立窗口）");
@@ -1781,6 +1782,5 @@ public partial class TimetablePanelWindow : Window
         catch { return fallback; }
     }
 }
-
 
 

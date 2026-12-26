@@ -111,6 +111,8 @@ public partial class PeriodSettingsWindow : Window
 
         var row = new PeriodEditRow
         {
+            // 新增节次的索引必须唯一且大于现有索引：用“行数+1”在删过中间节次后会与保留的原索引撞车。
+            OriginalIndex = _periods.Count == 0 ? 1 : Math.Max(_periods.Max(r => r.OriginalIndex), _periods.Count) + 1,
             Name = $"第{_periods.Count + 1}节",
             StartText = FormatTime(start),
             EndText = FormatTime(end)

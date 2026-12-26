@@ -116,6 +116,8 @@ public sealed class AiCommandService
             else if (text.Contains("倒计时")) args["kind"] = "countdown";
             var m = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)\s*分钟");
             if (m.Success) args["minutes"] = m.Groups[1].Value;
+            var s = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)\s*秒");
+            if (s.Success) args["seconds"] = s.Groups[1].Value;
         }
 
         // 动作与用户原话完全不相关时，拒绝执行（防止 0.5B 把“我今天有点累”识别成取消计时）。
@@ -288,7 +290,11 @@ public sealed class AiCommandService
         "show_notice" => $"显示气泡通知：{Arg(plan, "message", "")}",
         "rotate_seats" => $"轮换座位（column={Arg(plan, "column", "none")}, row={Arg(plan, "row", "none")}, direction={Arg(plan, "direction", "backward")}）",
         "set_seat_reminder" => $"设置换座位提醒（enabled={Arg(plan, "enabled", "false")}, mode={Arg(plan, "mode", "off")}, weekday={Arg(plan, "weekday", "monday")}, interval={Arg(plan, "interval", "2")}）",
-        "start_timer" => Arg(plan, "kind", "countdown") == "stopwatch" ? "开始正计时" : $"开始 {Arg(plan, "minutes", "5")} 分钟倒计时",
+        "start_timer" => Arg(plan, "kind", "countdown") == "stopwatch"
+            ? "开始正计时"
+            : (plan.Args.ContainsKey("seconds")
+                ? $"开始 {Arg(plan, "minutes", "0")} 分 {Arg(plan, "seconds", "0")} 秒倒计时"
+                : $"开始 {Arg(plan, "minutes", "5")} 分钟倒计时"),
         "cancel_timer" => "取消当前计时",
         "set_course" => $"把 {Arg(plan, "day", "monday")} 第 {Arg(plan, "period", "1")} 节改成 {Arg(plan, "course", "")}",
         _ => "暂时无法理解"
@@ -376,9 +382,12 @@ public sealed class AiCommandService
                 if (!int.TryParse(Arg(plan, "delta", "1"), out var delta) || delta == 0) return "积分变化量不正确。";
                 var target = roster.Students.FirstOrDefault(s => string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase) || string.Equals(s.Id, who, StringComparison.OrdinalIgnoreCase));
                 if (target is null) return $"没有在“{roster.Name}”里找到“{who}”。";
-                target.Points += delta;
-                _svc.Rosters.Update(roster);
-                return $"已给 {target.DisplayName} {(delta > 0 ? "加" : "扣")} {Math.Abs(delta)} 分，当前 {target.Points} 分。";
+                var before = target.Points;
+                // 走 RosterService.AddPoints：会做单次 ±1000 与总分上下限夹取并广播 Changed，避免绕过积分边界。
+                _svc.Rosters.AddPoints(roster.Id, target.Key, delta);
+                var after = _svc.Rosters.Get(roster.Id)?.Students.FirstOrDefault(s => string.Equals(s.Key, target.Key, StringComparison.Ordinal))?.Points ?? target.Points;
+                var applied = after - before;
+                return $"已给 {target.DisplayName} {(applied >= 0 ? "加" : "扣")} {Math.Abs(applied)} 分，当前 {after} 分。";
             }
             case "rotate_seats":
             {
@@ -422,10 +431,16 @@ public sealed class AiCommandService
                     _svc.Timers.StartStopwatch();
                     return "正计时已开始。";
                 }
-                if (!int.TryParse(Arg(plan, "minutes", "5"), out var minutes)) minutes = 5;
-                minutes = Math.Clamp(minutes, 1, 180);
-                _svc.Timers.StartCountdown(TimeSpan.FromMinutes(minutes));
-                return $"已开始 {minutes} 分钟倒计时。";
+                var hasMinutes = int.TryParse(Arg(plan, "minutes", ""), out var minutes);
+                var hasSeconds = int.TryParse(Arg(plan, "seconds", ""), out var seconds);
+                if (!hasMinutes && !hasSeconds) minutes = 5;
+                var totalSeconds = Math.Clamp(minutes * 60 + seconds, 1, 180 * 60);
+                _svc.Timers.StartCountdown(TimeSpan.FromSeconds(totalSeconds));
+                var mm = totalSeconds / 60;
+                var ss = totalSeconds % 60;
+                if (mm > 0 && ss > 0) return $"已开始 {mm} 分 {ss} 秒倒计时。";
+                if (mm > 0) return $"已开始 {mm} 分钟倒计时。";
+                return $"已开始 {ss} 秒倒计时。";
             }
             case "cancel_timer":
                 _svc.Timers.Cancel();

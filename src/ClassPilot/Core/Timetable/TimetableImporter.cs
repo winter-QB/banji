@@ -817,7 +817,7 @@ public static class TimetableImporter
                 var existing = list.FirstOrDefault(e => e.PeriodIndex == newIndex && e.Weeks == weeks);
                 if (existing is null)
                     list.Add(new TimetableEntry { PeriodIndex = newIndex, Course = entry.Course.Trim(), Weeks = weeks });
-                else if (string.IsNullOrWhiteSpace(existing.Course))
+                else
                     existing.Course = entry.Course.Trim();
             }
             if (list.Count > 0)

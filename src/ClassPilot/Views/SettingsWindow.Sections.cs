@@ -1469,6 +1469,7 @@ public partial class SettingsWindow
                     {
                         var confirm = MessageBox.Show("确定立即重启ClassPilot吗？", "重启ClassPilot",
                             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                        // RestorePending 时 RestartApplication 会自动跳过保存，不会用旧内存数据覆盖刚恢复的文件。
                         if (confirm == MessageBoxResult.Yes) AppServices.Current.RestartApplication();
                     }))
             ),
@@ -1644,6 +1645,8 @@ public partial class SettingsWindow
             try
             {
                 svc.Backup.RestoreFrom(dialog.FileName);
+                // 从这一刻起禁止任何保存路径（防抖计时器、关窗保存、托盘退出、立即重启）写回旧内存数据。
+                AppServices.MarkRestorePending();
             }
             catch (Exception ex)
             {
@@ -1652,11 +1655,11 @@ public partial class SettingsWindow
                 return;
             }
 
-            var restart = MessageBox.Show(
-                "恢复成功！重启ClassPilot后生效。\n\n是否现在重启ClassPilot？（重启不会把当前内存里的旧数据写回磁盘，避免覆盖刚恢复的备份）",
-                "恢复成功", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
-            if (restart == MessageBoxResult.Yes)
-                svc.RestartApplication(saveBeforeRestart: false);
+            // 恢复后继续运行旧内存数据会与刚恢复的文件不一致，因此强制以“不保存旧数据”的方式立即重启。
+            MessageBox.Show(
+                "恢复成功！ClassPilot 将立即重启，以新恢复的配置与数据运行。",
+                "恢复成功", MessageBoxButton.OK, MessageBoxImage.Information);
+            svc.RestartApplication(saveBeforeRestart: false);
         });
     }
 

@@ -62,7 +62,25 @@ public sealed class RemoteMessageStore
         _uploadsDir = Path.Combine(_filesDir, "uploads");
         Directory.CreateDirectory(_filesDir);
         Directory.CreateDirectory(_uploadsDir);
+        CleanupStaleUploads();
         Load();
+    }
+
+    /// <summary>清理上次运行遗留的分片上传文件（超过 24 小时），避免 uploads 目录无限增长。</summary>
+    private void CleanupStaleUploads()
+    {
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddHours(-24);
+            foreach (var part in Directory.EnumerateFiles(_uploadsDir, "*.part"))
+            {
+                if (File.GetLastWriteTimeUtc(part) < cutoff)
+                {
+                    try { File.Delete(part); } catch { /* 占用则下次再清 */ }
+                }
+            }
+        }
+        catch (Exception ex) { Log.Warn("清理过期上传分片失败：" + ex.Message); }
     }
 
     private void Load()
@@ -188,7 +206,13 @@ public sealed class RemoteMessageStore
     public string BeginUpload(string name, long size)
     {
         var id = Guid.NewGuid().ToString("N");
-        lock (_gate) _uploads[id] = new UploadInfo { Name = name ?? "file", Size = Math.Max(0, size) };
+        lock (_gate)
+        {
+            _uploads[id] = new UploadInfo { Name = name ?? "file", Size = Math.Max(0, size) };
+            // 先创建空的 .part：0 字节文件不会发送任何 chunk，FinishUpload 仍能把它作为空附件归档。
+            try { using var _ = new FileStream(Path.Combine(_uploadsDir, id + ".part"), FileMode.Create, FileAccess.Write, FileShare.None); }
+            catch (Exception ex) { Log.Warn("创建上传临时文件失败：" + ex.Message); }
+        }
         return id;
     }
 

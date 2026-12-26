@@ -30,11 +30,20 @@ public partial class EndOfDayWindow : Window
         {
             var tt = svc.Timetable.Current;
             var parity = svc.WeekParity.GetParity(tomorrow);
-            var periods = tt.Periods.OrderBy(p => p.Index).ToList();
+            var ov = svc.Timetable.GetOverride(tomorrow);
+            // 明日若已预先设置临时时间表/换课/取消，收尾页必须与 ScheduleService 看到的一致。
+            var basePeriods = ov?.PeriodsOverride is { Count: > 0 } ? ov.PeriodsOverride : tt.Periods;
+            var periods = basePeriods.OrderBy(p => p.Index).ToList();
+            var parityEnabled = svc.Settings.Current.EnableWeekParity;
             var any = false;
             foreach (var p in periods)
             {
-                var course = tt.CourseAt(tomorrow.DayOfWeek, p.Index, parity);
+                if (ov is not null && ov.CancelledPeriods.Contains(p.Index)) continue;
+                string? course;
+                if (ov is not null && ov.CourseReplacements.TryGetValue(p.Index, out var replaced))
+                    course = replaced; // 替换成空字符串/null = 当天这节课改为空课，不再回退周课表
+                else
+                    course = parityEnabled ? tt.CourseAt(tomorrow.DayOfWeek, p.Index, parity) : tt.CourseAt(tomorrow.DayOfWeek, p.Index);
                 if (string.IsNullOrWhiteSpace(course)) continue;
                 any = true;
                 TomorrowPanel.Children.Add(new TextBlock

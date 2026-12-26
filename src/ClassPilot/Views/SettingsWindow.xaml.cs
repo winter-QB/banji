@@ -81,6 +81,13 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        try
+        {
+            var v = typeof(SettingsWindow).Assembly.GetName().Version;
+            if (v is not null)
+                VersionFooterText.Text = $"ClassPilot v{v.Major}.{v.Minor}.{Math.Max(0, v.Build)} · 设置会自动保存";
+        }
+        catch { /* 读取版本失败时保留 XAML 默认文案 */ }
         Loaded += OnLoaded;
         Closed += OnClosed;
         NavList.SelectionChanged += OnNavSelectionChanged;
@@ -184,7 +191,12 @@ public partial class SettingsWindow : Window
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (NavList.SelectedItem is ListBoxItem { Tag: string key }) ShowSection(key);
+        if (NavList.SelectedItem is ListBoxItem { Tag: string key })
+        {
+            // 左键点击导航时与 SelectSection 保持同一状态，否则 RebuildSection / OnDutyChanged 会认为当前仍是旧分区。
+            _currentSection = NormalizeSectionKey(key);
+            ShowSection(_currentSection);
+        }
     }
 
     private void SelectSection(string? key)

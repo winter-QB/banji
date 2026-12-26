@@ -220,7 +220,7 @@
                 </StackPanel>
 
                 <!-- 版本文字先固定到底部；列表占剩余高度并滚动，避免第 14 项被裁掉 -->
-                <TextBlock DockPanel.Dock="Bottom" Text="ClassPilot v1.9.6 · 设置会自动保存"
+                <TextBlock x:Name="VersionFooterText" DockPanel.Dock="Bottom" Text="ClassPilot · 设置会自动保存"
                            FontFamily="{StaticResource Font.Regular}" FontSize="11"
                            Foreground="{StaticResource Brush.TextTertiary}" Margin="8,0,0,0" />
 

@@ -36,6 +36,14 @@ public sealed class AppServices
     public static AppServices Current => _current ?? throw new InvalidOperationException("AppServices 尚未初始化");
     public static bool IsInitialized => _current is not null;
 
+    /// <summary>
+    /// 恢复备份成功、但新进程尚未接管时置位：此后禁止任何退出/重启路径把旧内存数据写回磁盘，
+    /// 否则会覆盖刚恢复的 settings/rosters/timetable 等文件。
+    /// </summary>
+    public static bool RestorePending { get; private set; }
+
+    public static void MarkRestorePending() => RestorePending = true;
+
     public ISettingsService Settings { get; }
     public IRosterService Rosters { get; }
     public IPickService Picker { get; }
@@ -308,9 +316,12 @@ public sealed class AppServices
         try
         {
             Clock.Stop();
-            Settings.Save();
-            Rosters.Save();
-            Timetable.Save();
+            if (!RestorePending)
+            {
+                Settings.Save();
+                Rosters.Save();
+                Timetable.Save();
+            }
             var exe = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exe))
                 Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
@@ -331,7 +342,7 @@ public sealed class AppServices
         try
         {
             Clock.Stop();
-            if (saveBeforeRestart)
+            if (saveBeforeRestart && !RestorePending)
             {
                 Settings.Save();
                 Rosters.Save();
@@ -369,7 +380,7 @@ public sealed class AppServices
         try
         {
             Clock.Stop();
-            if (saveData)
+            if (saveData && !RestorePending)
             {
                 Settings.Save();
                 Rosters.Save();

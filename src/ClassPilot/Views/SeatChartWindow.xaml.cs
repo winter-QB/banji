@@ -126,8 +126,22 @@ public partial class SeatChartWindow : Window
     private void OnRosterChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
+        var previousRosterId = _cfg.RosterId;
         _roster = RosterCombo.SelectedItem as Roster;
         _cfg.RosterId = _roster?.Id ?? "";
+        if (!string.Equals(previousRosterId, _cfg.RosterId, StringComparison.Ordinal) &&
+            (_cfg.Seats.Count > 0 || _cfg.GuardianSeats.Count > 0))
+        {
+            // 旧座位记录的是旧花名册学生的 Key/姓名；换名单后必须重填或清空，不能继续显示旧名单的人。
+            PushUndo();
+            var refill = _roster is not null && MessageBox.Show(
+                "已切换花名册。是否用新花名册的学生重新填入座位？\n\n选“是”按新名单重排（可撤销）；选“否”清空现有座位，改为手动安排。",
+                "切换花名册", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes) == MessageBoxResult.Yes;
+            _cfg.GuardianSeats.Clear();
+            _cfg.Seats.Clear();
+            _selectedTag = null;
+            if (refill && _roster is not null) FillRoster();
+        }
         _cfg.Normalize();
         RefreshStudentCombo();
         Persist();
@@ -166,6 +180,7 @@ public partial class SeatChartWindow : Window
             return;
         }
         PushUndo();
+        _cfg.GuardianSeats.Clear();
         FillRoster();
         Persist();
         _selectedTag = null;

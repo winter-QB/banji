@@ -57,6 +57,8 @@
             <Button x:Name="AttachButton" Grid.Column="2" Content="发送文件…" Margin="8,0,0,0" Padding="12,6" Click="OnAttachClick" />
         </Grid>
         <DockPanel Grid.Row="4" Margin="4,8,0,0" LastChildFill="True">
+            <Button x:Name="ReceiveAttachmentButton" DockPanel.Dock="Left" Content="确认接收附件…" Padding="10,3" FontSize="12" Margin="0,0,10,0"
+                    IsEnabled="False" Click="OnReceiveAttachmentClick" ToolTip="先在上方消息列表选中一条带附件的消息，再选择保存位置确认接收" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="保留最近" FontSize="11" Foreground="#7A879B" VerticalAlignment="Center" />
                 <ComboBox x:Name="RetentionBox" Width="76" Margin="6,0" FontSize="11" SelectionChanged="OnRetentionChanged" />

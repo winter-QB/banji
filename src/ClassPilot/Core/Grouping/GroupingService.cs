@@ -107,6 +107,8 @@ public sealed class GroupingService : IGroupingService
         foreach (var student in ordered)
         {
             groups[index].Add(student);
+            // 偶数个组时严格蛇形会让两端组少收一半人；这里在端点组“停一拍”再反向，
+            // 换取人数差 ≤1（人数均衡优先，均分再由 OptimizeAverage 优化）。
             if (direction > 0)
             {
                 if (index >= count - 1) direction = -1;

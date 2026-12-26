@@ -240,7 +240,12 @@ public partial class AiModelDialog : Window
 
             if (_closed) return;
             if (ok)
-                FooterStatusText.Text = $"下载完成并已加载：{option.Name}";
+            {
+                var downloadedPath = Path.Combine(_ai.ModelDirectory, option.FileName);
+                FooterStatusText.Text = _ai.IsModelLoaded && string.Equals(_ai.LoadedModelPath, downloadedPath, StringComparison.OrdinalIgnoreCase)
+                    ? $"下载完成并已加载：{option.Name}"
+                    : $"下载完成，但自动加载失败：{option.Name}，请在卡片上点「加载」重试";
+            }
             else if (!token.IsCancellationRequested)
                 FooterStatusText.Text = string.IsNullOrEmpty(FooterStatusText.Text) || FooterStatusText.Text.StartsWith("开始")
                     ? "下载失败，请检查网络后重试"
@@ -339,8 +344,21 @@ public partial class AiModelDialog : Window
             return;
         }
 
+        // 只允许删除程序模型目录里的文件；“选择本地 GGUF 文件”可能指向仓库外/用户自己的原始模型，绝不能替用户删除。
+        var modelDir = Path.GetFullPath(_ai.ModelDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var fullPath = Path.GetFullPath(path);
+        if (!fullPath.StartsWith(modelDir, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(_ai.LoadedModelPath, path, StringComparison.OrdinalIgnoreCase)) _ai.Unload();
+            MessageBox.Show(this,
+                "这个模型来自外部路径，ClassPilot 不会删除外部文件（只卸载模型）。\n\n如需删除，请在资源管理器中自行处理：\n" + path,
+                "删除模型", MessageBoxButton.OK, MessageBoxImage.Information);
+            RefreshAll();
+            return;
+        }
+
         var result = MessageBox.Show(this,
-            $"确定删除模型文件吗？\n\n{path}\n\n删除后需要重新下载（会释放磁盘空间）。",
+            $"确定删除程序模型目录里的模型文件吗？\n\n{path}\n\n删除后需要重新下载（会释放磁盘空间）。",
             "删除模型", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (result != MessageBoxResult.Yes) return;
 

@@ -37,6 +37,7 @@ public sealed class AiService : IAiService, IDisposable
     private readonly SemaphoreSlim _loadLock = new(1, 1);
     private readonly SemaphoreSlim _generateLock = new(1, 1);
     private readonly SemaphoreSlim _downloadLock = new(1, 1);
+    private int _unloadEpoch;
     private readonly Queue<string> _quipCache = new();
     /// <summary>v1.4：值日场景专用台词缓存（优先给“放学后/值日提醒”场景）。</summary>
     private readonly Queue<string> _dutyQuipCache = new();
@@ -153,7 +154,7 @@ public sealed class AiService : IAiService, IDisposable
         if (string.IsNullOrWhiteSpace(modelPath))
         {
             Log.Warn("AI 模型加载失败：没有指定模型路径");
-            SetStatus(AiModelStatus.Failed);
+            if (_weights is null) SetStatus(AiModelStatus.Failed);
             return false;
         }
 
@@ -165,14 +166,15 @@ public sealed class AiService : IAiService, IDisposable
         catch (Exception ex)
         {
             Log.Warn("AI 模型加载失败：路径不合法 :: " + ex.Message);
-            SetStatus(AiModelStatus.Failed);
+            if (_weights is null) SetStatus(AiModelStatus.Failed);
             return false;
         }
 
         if (!AiModelCatalog.ValidateGgufFile(fullPath, out var reason))
         {
             Log.Warn($"AI 模型加载失败：{reason}（{fullPath}）");
-            SetStatus(AiModelStatus.Failed);
+            // 已有一个可用模型时，选错路径不应把当前模型打成 Failed/不可用。
+            if (_weights is null) SetStatus(AiModelStatus.Failed);
             return false;
         }
 
@@ -187,9 +189,11 @@ public sealed class AiService : IAiService, IDisposable
         }
 
         var weights = default(LLamaWeights);
+        var loadEpoch = 0;
         try
         {
             if (_disposed) return false;
+            loadEpoch = _unloadEpoch;
 
             var ai = _settings.Current.Ai;
             var threads = AiHardware.ResolveThreads(ai.Threads);
@@ -239,17 +243,33 @@ public sealed class AiService : IAiService, IDisposable
             }
 
             LLamaWeights? old;
+            var stale = false;
             lock (_gate)
             {
-                old = _weights;
-                _weights = weights;
-                _modelParams = parameters;
-                _loadedName = fileName;
-                _loadedPath = fullPath;
-                _status = AiModelStatus.Ready;
-                _lastLoadMilliseconds = sw.ElapsedMilliseconds;
-                _lastTokensPerSecond = 0;
-                _lastGeneratedTokens = 0;
+                if (_disposed || loadEpoch != _unloadEpoch)
+                {
+                    // 加载期间用户调用了 Unload：丢弃这次加载结果，不能再把模型装回去。
+                    old = null;
+                    stale = true;
+                }
+                else
+                {
+                    old = _weights;
+                    _weights = weights;
+                    _modelParams = parameters;
+                    _loadedName = fileName;
+                    _loadedPath = fullPath;
+                    _status = AiModelStatus.Ready;
+                    _lastLoadMilliseconds = sw.ElapsedMilliseconds;
+                    _lastTokensPerSecond = 0;
+                    _lastGeneratedTokens = 0;
+                }
+            }
+            if (stale)
+            {
+                try { weights.Dispose(); } catch { /* ignore */ }
+                weights = null;
+                return false;
             }
             ClearQuipCache();
 
@@ -294,6 +314,7 @@ public sealed class AiService : IAiService, IDisposable
         LLamaWeights? old;
         lock (_gate)
         {
+            _unloadEpoch++;
             old = _weights;
             _weights = null;
             _modelParams = null;
@@ -311,24 +332,23 @@ public sealed class AiService : IAiService, IDisposable
         }
         else
         {
-            // 若正好在推理，等它结束再释放，避免访问已释放的原生句柄
-            if (_generateLock.Wait(TimeSpan.FromSeconds(5)))
+            // 若正好在推理，必须等推理真正结束再释放，避免访问已释放的原生句柄（不能超时后强行 Dispose）。
+            if (_generateLock.Wait(0))
             {
                 try { old.Dispose(); } catch (Exception ex) { Log.Warn("释放 AI 模型失败：" + ex.Message); }
                 finally { _generateLock.Release(); }
             }
             else
             {
-                _ = Task.Run(() =>
+                _ = Task.Run(async () =>
                 {
-                    var got = false;
                     try
                     {
-                        got = _generateLock.Wait(TimeSpan.FromSeconds(30));
-                        old.Dispose();
+                        await _generateLock.WaitAsync().ConfigureAwait(false);
+                        try { old.Dispose(); } catch (Exception ex) { Log.Warn("后台释放 AI 模型失败：" + ex.Message); }
+                        finally { _generateLock.Release(); }
                     }
-                    catch (Exception ex) { Log.Warn("后台释放 AI 模型失败：" + ex.Message); }
-                    finally { if (got) _generateLock.Release(); }
+                    catch (Exception ex) { Log.Warn("后台等待生成锁失败：" + ex.Message); }
                 });
             }
             Log.Info("AI 模型已卸载，内存已释放");
@@ -1261,7 +1281,6 @@ public sealed class AiService : IAiService, IDisposable
         Unload();
     }
 }
-
 
 
 

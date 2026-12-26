@@ -91,6 +91,19 @@ public static class NoticeToastText
         };
     }
 
+    /// <summary>午休气泡：标题“午休”，正文“下节 14:00 数学”或“午休时间，休息一下”。</summary>
+    public static NoticeToast LunchBreak(CourseOccurrence? next, int holdMilliseconds)
+    {
+        var message = next is not null ? NextText(next) : "午休时间，休息一下";
+        return new NoticeToast
+        {
+            Title = "午休",
+            Message = message,
+            Kind = NoticeToastKind.ClassEnd,
+            HoldMilliseconds = holdMilliseconds
+        };
+    }
+
     /// <summary>放学气泡：标题“放学”，正文“今天 17:30 放学 · 共 8 节课”。</summary>
     public static NoticeToast SchoolEnd(DateTime? schoolEnd, int periodCount, int holdMilliseconds)
     {
@@ -127,6 +140,8 @@ public static class NoticeToastText
                 return ClassStart(transition.Current ?? transition.Next, holdMilliseconds);
 
             case ClassTransitionKind.BreakStarted:
+                if (snapshot?.Phase == SchedulePhase.LunchBreak)
+                    return LunchBreak(transition.Next, holdMilliseconds);
                 return BigBreak(transition.Next, holdMilliseconds);
 
             case ClassTransitionKind.SchoolEnded:

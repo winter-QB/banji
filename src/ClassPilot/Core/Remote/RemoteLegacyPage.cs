@@ -94,8 +94,8 @@ internal static class RemoteLegacyPage
         <button class="primary" onclick="act('pick')">抽签</button>
         <button onclick="act('timer.stopwatch')">开始正计时</button>
         <button class="ghost" onclick="act('timer.cancel')">取消计时</button>
-        <button class="ghost" onclick="act('pet.toggle')">显示/隐藏宠物</button>
-        <button class="ghost" onclick="act('table.toggle')">显示/隐藏课表</button>
+        <button class="ghost" onclick="togglePet()">显示/隐藏宠物</button>
+        <button class="ghost" onclick="toggleTable()">显示/隐藏课表</button>
         <button class="ghost" onclick="startTimer()">开始倒计时</button>
       </div>
       <div class="row" style="margin-top:9px">
@@ -400,6 +400,8 @@ function deleteMyKey() {
     else showToast((data && data.error) || "删除失败");
   });
 }
+function togglePet() { act(state && state.hidePet ? "pet.show" : "pet.hide"); }
+function toggleTable() { act(state && state.showTable ? "table.hide" : "table.show"); }
 function deleteKeyById(id) {
   if (!confirm("确定删除这个永久授权密码？")) return;
   act("auth.delete-key", { id: id });

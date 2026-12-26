@@ -34,6 +34,11 @@ public partial class GroupScoreWindow : Window
         GroupCountCombo.SelectedIndex = _cfg.Groups.Count switch { 4 => 0, 8 => 2, _ => 1 };
         if (_cfg.Groups.Count == 0) GenerateGroups();
         RefreshCards();
+        if (_cfg.Groups.Count > 0)
+        {
+            var roster = Svc.Rosters.Get(_cfg.RosterId) ?? Svc.Rosters.Active ?? Svc.Rosters.Rosters.FirstOrDefault();
+            Subtitle.Text = roster is null ? $"已保存的 {_cfg.Groups.Count} 个小组" : $"{roster.Name} · {_cfg.Groups.Count} 个小组";
+        }
     }
 
     private void GenerateGroups()

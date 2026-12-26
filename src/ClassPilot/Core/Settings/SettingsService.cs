@@ -101,6 +101,8 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
     public void Save()
     {
+        // 恢复备份后到重启完成前：禁止把内存中的旧设置写回，避免覆盖刚恢复的 settings.json。
+        if (ClassPilot.Core.Boot.AppServices.RestorePending) return;
         AppSettings snapshot;
         lock (_gate)
         {

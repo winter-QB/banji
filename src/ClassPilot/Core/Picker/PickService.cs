@@ -222,8 +222,11 @@ public sealed class PickService : IPickService
 
     private static HashSet<string> RecentStudentKeys(IReadOnlyList<PickRecord> records)
     {
+        // 规则是“最近 4 次抽取涉及的人”，不是最近 4 个不同学生：
+        // 取最近 4 条记录的学生键；被排除者上次被抽必定在这 4 次之内，因此两次之间至少隔着 4 次其他人的抽取。
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = records.Count - 1; i >= 0 && keys.Count < MinGapBetweenSameStudent; i--)
+        var start = Math.Max(0, records.Count - MinGapBetweenSameStudent);
+        for (var i = start; i < records.Count; i++)
             keys.Add(records[i].StudentKey);
         return keys;
     }

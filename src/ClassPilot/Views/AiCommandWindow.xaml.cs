@@ -72,7 +72,7 @@ public partial class AiCommandWindow : Window
         try
         {
             ResultText.Text = await _commands.ExecuteAsync(_plan);
-            FooterText.Text = "已执行。操作是确定性的；如结果不对，可手动修改或撤销。";
+            FooterText.Text = "已执行。操作是确定性的，不提供自动撤销；如结果不符合预期，需要手动改回。";
         }
         catch (Exception ex)
         {
