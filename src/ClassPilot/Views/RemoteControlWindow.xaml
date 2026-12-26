@@ -104,6 +104,13 @@
                     <TextBlock Text="旧版单教室密钥（兼容；生成房间后可留空）" FontSize="11" Foreground="#8A94A6" Margin="2,8,0,0" />
                     <TextBox x:Name="RelayTokenBox" Padding="10,8" Margin="0,4,0,0"
                              FontFamily="{StaticResource Font.Regular}" FontSize="12" />
+                    <TextBlock Text="接入密钥（agent-key，可选，防抢注；须与中继 --agent-key 一致）" FontSize="11" Foreground="#8A94A6"
+                               Margin="2,8,0,0" TextWrapping="Wrap" />
+                    <PasswordBox x:Name="RelayAgentKeyBox" Padding="10,8" Margin="0,4,0,0"
+                                 FontFamily="{StaticResource Font.Regular}" FontSize="12"
+                                 ToolTip="中继设置了 --agent-key / CLASSPILOT_RELAY_AGENT_KEY 时，在这里填写同一个密钥；中继未设置时留空。房间模式与旧版单教室模式都会携带。" />
+                    <TextBlock Text="中继未设置 agent-key 时可留空；公网部署建议两边设置同一个随机长密钥（见 relay/README.md），否则知道房间码的人可能抢注。" FontSize="11" Foreground="#8A94A6"
+                               Margin="2,3,0,0" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                         <Button Content="生成中转密钥" Padding="14,7" Margin="0,0,8,0" Click="OnGenerateRelayToken"
                                 Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />

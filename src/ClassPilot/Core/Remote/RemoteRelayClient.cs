@@ -31,6 +31,8 @@ public sealed class RemoteRelayClient : IDisposable
     private string _url = "";
     private string _token = "";
     private string _credentialParam = "token";
+    // v1.15.0：中继接入密钥（agent-key，可选，防抢注）。非空时在 WebSocket URL 追加 &agent=<编码后的值>。
+    private string _agentKey = "";
 
     // v1.15（R7）：中继默认请求体上限 8MB；WS 文本帧是 base64 后的正文（约 4/3 倍）+ JSON 包装，
     // 这里与 relay/server.js 的 MAX_WS_MESSAGE 对齐，避免大附件分块/回包被误判为“中转消息过大”。
@@ -51,7 +53,7 @@ public sealed class RemoteRelayClient : IDisposable
     public bool IsConnected => _socket?.State == WebSocketState.Open;
     public event EventHandler? Changed;
 
-    public void Start(string url, string token, string localBase, string credentialParam = "token")
+    public void Start(string url, string token, string localBase, string credentialParam = "token", string agentKey = "")
     {
         Stop();
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(token))
@@ -64,8 +66,24 @@ public sealed class RemoteRelayClient : IDisposable
         _token = token.Trim();
         _localBase = localBase.TrimEnd('/');
         _credentialParam = string.IsNullOrWhiteSpace(credentialParam) ? "token" : credentialParam;
+        _agentKey = (agentKey ?? "").Trim();
         _cts = new CancellationTokenSource();
         _loop = Task.Run(() => LoopAsync(_cts.Token));
+    }
+
+    /// <summary>
+    /// v1.15.0：拼出 agent 的 WebSocket 地址。凭据参数（房间模式 secret / 旧单教室 token）照旧，
+    /// 只有 agentKey 非空时才追加 `&amp;agent=&lt;Uri.EscapeDataString(agentKey)&gt;`（空则完全不加，兼容未设置 agent-key 的旧中继）。
+    /// 纯函数便于单测。
+    /// </summary>
+    public static string BuildAgentUri(string url, string credentialParam, string token, string? agentKey)
+    {
+        var baseUrl = (url ?? "").Trim();
+        var param = string.IsNullOrWhiteSpace(credentialParam) ? "token" : credentialParam.Trim();
+        var uri = baseUrl + (baseUrl.Contains('?') ? "&" : "?") + param + "=" + Uri.EscapeDataString(token ?? "");
+        var key = (agentKey ?? "").Trim();
+        if (key.Length > 0) uri += "&agent=" + Uri.EscapeDataString(key);
+        return uri;
     }
 
     public void Stop()
@@ -96,7 +114,8 @@ public sealed class RemoteRelayClient : IDisposable
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
                 // 走系统代理时访问 Tailscale Funnel 会失败；远程中转直连，不经过本机代理
                 try { socket.Options.Proxy = null; } catch { /* 旧运行时忽略 */ }
-                var uri = new Uri(_url + (_url.Contains('?') ? "&" : "?") + _credentialParam + "=" + Uri.EscapeDataString(_token));
+                // v1.15.0：如有 agent-key 会一并追加 &agent=...；为空则与旧版 URL 完全一致。
+                var uri = new Uri(BuildAgentUri(_url, _credentialParam, _token, _agentKey));
                 Status = "连接中…";
                 Changed?.Invoke(this, EventArgs.Empty);
                 await socket.ConnectAsync(uri, token);

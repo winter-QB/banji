@@ -61,7 +61,8 @@ public sealed class RemoteControlService : IDisposable
 
     public string RelayStatus => Relay?.Status ?? "未启用";
 
-    public bool StartRelay(string url, string token, string credentialParam = "token")
+    /// <summary>启动公网中转（v1.15.0：agentKey 为可选的中继接入密钥，非空时随 WebSocket 地址以 &amp;agent= 发送）。</summary>
+    public bool StartRelay(string url, string token, string credentialParam = "token", string agentKey = "")
     {
         if (!IsRunning) return false;
         try
@@ -71,7 +72,7 @@ public sealed class RemoteControlService : IDisposable
                 Relay = new RemoteRelayClient();
                 Relay.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
             }
-            Relay.Start(url, token, $"http://127.0.0.1:{Port}", credentialParam);
+            Relay.Start(url, token, $"http://127.0.0.1:{Port}", credentialParam, agentKey);
             Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }

@@ -266,11 +266,12 @@ public sealed class AppServices
                         RemoteControl.StartRelay(
                             RelayUrls.RoomAgentUrl(relay.RemoteRelayUrl, relay.RemoteRelayRoom),
                             relay.RemoteRelaySecret,
-                            "secret");
+                            "secret",
+                            relay.RemoteRelayAgentKey);
                     }
                     else if (!string.IsNullOrWhiteSpace(relay.RemoteRelayToken))
                     {
-                        RemoteControl.StartRelay(relay.RemoteRelayUrl, relay.RemoteRelayToken);
+                        RemoteControl.StartRelay(relay.RemoteRelayUrl, relay.RemoteRelayToken, "token", relay.RemoteRelayAgentKey);
                     }
                 }
             }

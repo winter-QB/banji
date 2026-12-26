@@ -103,6 +103,9 @@ public sealed class AppSettings
     public string RemoteRelayRoom { get; set; } = "";
     /// <summary>v1.9.0：房间密钥（仅ClassPilot与中继使用，手机上不需要）。</summary>
     public string RemoteRelaySecret { get; set; } = "";
+    /// <summary>v1.15.0：中继接入密钥（agent-key，可选，防抢注）。填写后必须与 gy7 中继的 --agent-key / CLASSPILOT_RELAY_AGENT_KEY 一致；
+    /// 房间模式与旧版单教室模式都会在 WebSocket 地址追加 &amp;agent=...；留空则不加（兼容未设置 agent-key 的旧中继）。</summary>
+    public string RemoteRelayAgentKey { get; set; } = "";
     /// <summary>v1.13.0：对话记录最多保留多少条，超出后自动顶掉最早的记录及其附件。</summary>
     public int RemoteMessageHistoryLimit { get; set; } = 500;
 
@@ -219,6 +222,8 @@ public sealed class AppSettings
         FocusNoteBlurRadius = Math.Clamp(FocusNoteBlurRadius, 0, 24);
         RemoteControlPort = Math.Clamp(RemoteControlPort, 1024, 65535);
         RemoteMessageHistoryLimit = Math.Clamp(RemoteMessageHistoryLimit, 20, 10000);
+        // v1.15.0：agent-key 去除首尾空白（空字符串 = 不携带；不让空白字符被当成密钥）。
+        RemoteRelayAgentKey = (RemoteRelayAgentKey ?? "").Trim();
         ClassDurationMinutes = Math.Clamp(ClassDurationMinutes, SettingsRanges.ClassDurationMinutesMin, SettingsRanges.ClassDurationMinutesMax);
         BellOffsetSeconds = Math.Clamp(BellOffsetSeconds, -60, 60);
         NoticeDurationSeconds = Math.Clamp(NoticeDurationSeconds, SettingsRanges.NoticeDurationSecondsMin, SettingsRanges.NoticeDurationSecondsMax);

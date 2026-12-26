@@ -34,7 +34,19 @@ function arg(name, fallback) {
 const PORT = parseInt(arg('port', process.env.CLASSPILOT_RELAY_PORT || '8090'), 10);
 const BIND = arg('bind', process.env.CLASSPILOT_RELAY_BIND || '127.0.0.1');
 const LEGACY_TOKEN = arg('token', process.env.CLASSPILOT_RELAY_TOKEN || '');
+// v1.15.0-M1b：中继接入密钥（agent-key）。设置后，所有 agent 的 WebSocket 连接（多教室房间模式与旧版单教室模式）
+// 都必须在 URL 里带 `agent=<接入密钥>`，否则在创建/认领任何房间、顶掉任何旧连接之前返回 401。
+// 手机/网页端走 HTTP 代理，不需要 agent-key。为空 = 兼容旧行为，但启动时会 WARN（hello 没有凭据，知道房间码即可抢注）。
+// 密钥绝不写入 /health、日志或任何响应；只在内存里做常量时间比较。
+const AGENT_KEY = arg('agent-key', process.env.CLASSPILOT_RELAY_AGENT_KEY || '').trim();
 const MAX_ROOMS = parseInt(arg('max-rooms', process.env.CLASSPILOT_RELAY_MAX_ROOMS || '200'), 10);
+// v1.15.0-M1b：同一个来源 IP 最多同时拥有多少个“在线/占位”的 agent 房间（按创建/接管时的来源 IP 记 ownerIp）。
+// 默认 20，范围 1–200；0 = 不限制。达到上限时该 IP 再新建房间返回 429（不驱逐在线房）；无 agent-key 时同样生效。
+const MAX_ROOMS_PER_IP = (() => {
+  const n = parseInt(arg('max-rooms-per-ip', process.env.CLASSPILOT_RELAY_MAX_ROOMS_PER_IP || '20'), 10);
+  if (!Number.isFinite(n) || n < 0) return 20;
+  return Math.min(n, 200);
+})();
 // 等待主端通过 WebSocket 回包的超时；默认 25 秒，测试/特殊部署可用 --request-timeout-ms 调小（1000..120000）。
 const REQUEST_TIMEOUT = (() => {
   const n = parseInt(arg('request-timeout-ms', process.env.CLASSPILOT_RELAY_REQUEST_TIMEOUT_MS || '25000'), 10);
@@ -84,10 +96,14 @@ const newRoomCreates = new Map(); // ip -> 最近 10 分钟新建房间的时间
 if (!LEGACY_TOKEN) {
   console.warn(new Date().toISOString(), '[classpilot-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
 }
+if (!AGENT_KEY) {
+  console.warn(new Date().toISOString(), '[classpilot-relay] 未设置 agent-key，任何知道房间码的人都可抢注（hello 无凭据）。公网部署请用 --agent-key=<随机长密钥> 或环境变量 CLASSPILOT_RELAY_AGENT_KEY 设置，并在ClassPilot主端「手机遥控 → 中继」填写同一接入密钥');
+}
 
-// room -> { secret, agent: WsConn|null, verified: boolean, lastSeen, classpilotVersion }
+// room -> { secret, ownerIp, agent: WsConn|null, verified: boolean, lastSeen, classpilotVersion }
 // verified=true：该房间曾收到过 agent 的 hello（或曾完成过一次 agent 会话），离线后保留 ROOM_RESERVED_MS（默认 24h）；
 // verified=false：空壳房（仅 upgrade、尚未 hello），离线后只保留 SHELL_ROOM_TTL_MS（默认 15 分钟），且不锁 secret。
+// ownerIp：创建/接管该房间的 agent 来源 IP（用于 --max-rooms-per-ip 的按 IP 房间数上限）。
 const rooms = new Map();
 let legacyAgent = null;
 // ClassPilot在 hello 里上报的版本；旧版单教室模式单独存一份。
@@ -326,6 +342,16 @@ function cleanupRooms() {
   }
 }
 
+// v1.15.0-M1b：统计某来源 IP 当前拥有（创建/接管）的房间条目数——map 里的房间都已由 cleanupRooms 清理过，
+// 所以它们要么在线、要么仍在占位期内，正好对应“在线/占位”的房间数。
+function countRoomsForIp(ip) {
+  let count = 0;
+  for (const room of rooms.values()) {
+    if (room.ownerIp === ip) count++;
+  }
+  return count;
+}
+
 // v1.15-M1：MAX_ROOMS 满时挑选要淘汰的离线占位房（在线房间永不驱逐）。
 // 优先淘汰空壳房（未验证、保留价值最低）；同类里淘汰最久没活动的（lastSeen 最早）。
 function pickEvictionCandidate() {
@@ -535,7 +561,7 @@ server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
 
-    // v1.15：按来源 IP 限制 agent 认证失败（错 secret / 错 token）次数，超限 429。
+    // v1.15：按来源 IP 限制 agent 认证失败（错 secret / 错 token / 错 agent-key）次数，超限 429。
     const authIp = clientIpOf(req);
     const authNow = Date.now();
     const rejectAuth = (status, reason) => {
@@ -549,9 +575,20 @@ server.on('upgrade', (req, socket) => {
       return;
     }
 
+    // v1.15.0-M1b：接入密钥校验。必须在任何房间查询/创建/认领/顶掉旧连接之前完成：
+    // 设置 agent-key 后，缺 `agent` 或值不符的 agent 连接一律 401，不会创建房间、不会占位、也不会顶掉在线主端。
+    // 常量时间比较；密钥本身绝不写日志/响应。房间模式与旧版单教室模式都适用；手机/网页的 HTTP 代理不校验它。
+    if (AGENT_KEY) {
+      const providedAgent = url.searchParams.get('agent') || '';
+      if (!secretEquals(AGENT_KEY, providedAgent)) {
+        rejectAuth('401', 'Unauthorized');
+        return;
+      }
+    }
+
     let roomId = null;
     if (isLegacyAgent) {
-      if (!LEGACY_TOKEN || url.searchParams.get('token') !== LEGACY_TOKEN) {
+      if (!LEGACY_TOKEN || !secretEquals(LEGACY_TOKEN, url.searchParams.get('token') || '')) {
         rejectAuth('401', 'Unauthorized');
         return;
       }
@@ -571,6 +608,17 @@ server.on('upgrade', (req, socket) => {
       }
       const takingOverShell = !!existing && !existing.verified && !secretEquals(existing.secret, secret);
       if (!existing || takingOverShell) {
+        // v1.15.0-M1b：同一来源 IP 的“在线/占位”agent 房间数上限（--max-rooms-per-ip，默认 20，0=不限）。
+        // 达到上限时该 IP 再新建/接管房间返回 429；不驱逐任何在线房，也不影响其它 IP。
+        // 同 secret 重连已有房间不走这里，不计数；接管自己名下的空壳房不重复计数。
+        if (MAX_ROOMS_PER_IP > 0) {
+          const owned = countRoomsForIp(authIp) - (existing && existing.ownerIp === authIp ? 1 : 0);
+          if (owned >= MAX_ROOMS_PER_IP) {
+            socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+        }
         // 新建房间条目（含接管空壳房 / 认领已过期房间）：按来源 IP 限流，防批量刷房间码占满 MAX_ROOMS。
         if (rateLimitExceeded(newRoomCreates, authIp, NEW_ROOM_LIMIT, authNow, NEW_ROOM_WINDOW_MS)) {
           socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
@@ -592,7 +640,8 @@ server.on('upgrade', (req, socket) => {
         if (existing && existing.agent && !existing.agent.closed) {
           try { existing.agent.close(); } catch (e) {}
         }
-        rooms.set(roomId, { secret, agent: null, verified: false, lastSeen: authNow, classpilotVersion: null });
+        // ownerIp：创建/接管该房间的 agent 来源 IP（用 XFF 最后一项，已由 clientIpOf 处理），供按 IP 房间数上限统计。
+        rooms.set(roomId, { secret, ownerIp: authIp, agent: null, verified: false, lastSeen: authNow, classpilotVersion: null });
         existing = rooms.get(roomId);
       } else {
         // 同 secret：复用原房间对象（保留 verified 与上次上报的版本）；
@@ -664,5 +713,6 @@ server.on('upgrade', (req, socket) => {
 });
 
 server.listen(PORT, BIND, () => {
-  console.log(new Date().toISOString(), `[classpilot-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；maxRooms=${MAX_ROOMS}；已验证房离线占位=${ROOM_RESERVED_HOURS}h；空壳房 TTL=${SHELL_ROOM_TTL_MINUTES}min；每 IP 新建房间上限=${NEW_ROOM_LIMIT}/${NEW_ROOM_WINDOW_MS / 60000}min；请求体上限=${MAX_BODY_MB}MB）`);
+  // 注意：只打印“已设置/未设置”，绝不打印 agent-key 本身。
+  console.log(new Date().toISOString(), `[classpilot-relay] 监听 ${BIND}:${PORT}（多教室房间模式；旧版单教室=${LEGACY_TOKEN ? '已启用' : '未配置 token'}；agent-key=${AGENT_KEY ? '已设置（不显示）' : '未设置（WARN）'}；maxRooms=${MAX_ROOMS}；每 IP 房间上限=${MAX_ROOMS_PER_IP > 0 ? MAX_ROOMS_PER_IP : '不限'}；已验证房离线占位=${ROOM_RESERVED_HOURS}h；空壳房 TTL=${SHELL_ROOM_TTL_MINUTES}min；每 IP 新建房间上限=${NEW_ROOM_LIMIT}/${NEW_ROOM_WINDOW_MS / 60000}min；请求体上限=${MAX_BODY_MB}MB）`);
 });

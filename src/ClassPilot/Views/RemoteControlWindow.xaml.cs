@@ -175,6 +175,7 @@ public partial class RemoteControlWindow : Window
                 RelayUrlBox.Text = settings.RemoteRelayUrl;
                 RelayRoomBox.Text = settings.RemoteRelayRoom;
                 RelayTokenBox.Text = settings.RemoteRelayToken;
+                RelayAgentKeyBox.Password = settings.RemoteRelayAgentKey; // v1.15.0：中继接入密钥（agent-key，可为空）
                 UpdateRelayPhoneUrl();
             }
             RelayStatusText.Text = running
@@ -207,6 +208,8 @@ public partial class RemoteControlWindow : Window
             var urlInput = RelayUrlBox.Text.Trim();
             var room = RelayRoomBox.Text.Trim();
             var token = RelayTokenBox.Text.Trim();
+            // v1.15.0：接入密钥（agent-key，可选，防抢注）。房间模式与旧版单教室模式都随 WebSocket 地址以 &agent= 发送。
+            var agentKey = (RelayAgentKeyBox.Password ?? "").Trim();
             if (string.IsNullOrWhiteSpace(urlInput))
             {
                 MessageBox.Show("请填写中转地址。", "远程中转", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -269,11 +272,12 @@ public partial class RemoteControlWindow : Window
                 s.RemoteRelayUrl = baseUrl;
                 s.RemoteRelayToken = token;
                 s.RemoteRelayRoom = room;
+                s.RemoteRelayAgentKey = agentKey;
                 if (newSecretForRoom is not null) s.RemoteRelaySecret = newSecretForRoom;
             });
             if (enabled)
             {
-                if (service.StartRelay(agentUrl, credential, credentialParam))
+                if (service.StartRelay(agentUrl, credential, credentialParam, agentKey))
                 {
                     MessageBox.Show(string.IsNullOrWhiteSpace(room)
                         ? "已开始连接远程中转（旧版单教室模式）。"

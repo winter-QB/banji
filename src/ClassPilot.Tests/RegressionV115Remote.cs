@@ -306,4 +306,67 @@ public static class RegressionV115Remote
         }
         finally { Cleanup(root); }
     }
+
+    [ClassPilotTest(Name = "v1.15.0 M1b 中继 agent-key：为空不追加 agent 参数，非空 Trim 后正确编码追加 &agent=")]
+    public static void M1b接入密钥地址拼接()
+    {
+        // 空 key（或 null / 纯空白）：URL 与旧版完全一致，不追加 agent 参数（兼容未设置 agent-key 的中继）。
+        Assert.Equal("wss://gy7.example/banji/ROOM2345/agent?secret=s3cr3t",
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/ROOM2345/agent", "secret", "s3cr3t", ""));
+        Assert.Equal("wss://gy7.example/banji/ROOM2345/agent?secret=s3cr3t",
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/ROOM2345/agent", "secret", "s3cr3t", null));
+        Assert.Equal("wss://gy7.example/banji/ROOM2345/agent?secret=s3cr3t",
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/ROOM2345/agent", "secret", "s3cr3t", "   "));
+        Assert.False(RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/ROOM2345/agent", "secret", "s3cr3t", "  ").Contains("agent="),
+            "空 agent-key 不应出现 agent= 参数");
+
+        // 非空 key：Trim 后以 &agent=<Uri.EscapeDataString> 追加；房间模式（secret）与旧版单教室（token）都携带。
+        const string key = "  k3y with+space/中文=?&  ";
+        var encoded = Uri.EscapeDataString(key.Trim());
+        Assert.Equal("k3y%20with%2Bspace%2F%E4%B8%AD%E6%96%87%3D%3F%26", encoded); // 确认转义：空格/+///中文/=/?/& 都被编码
+        Assert.Equal("wss://gy7.example/banji/ROOM2345/agent?secret=s3cr3t&agent=" + encoded,
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/ROOM2345/agent", "secret", "s3cr3t", key));
+        Assert.Equal("wss://gy7.example/banji/agent?token=legacy-token&agent=AbC123",
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/agent", "token", "legacy-token", "AbC123"),
+            "旧版单教室模式同样追加 agent 参数");
+        // 凭证本身也会编码；URL 已有查询串时用 & 连接；credentialParam 为空时回退 token。
+        Assert.Equal("wss://gy7.example/banji/agent?x=1&token=a%20b&agent=K",
+            RemoteRelayClient.BuildAgentUri("wss://gy7.example/banji/agent?x=1", "", "a b", "K"));
+        // 64 位十六进制随机密钥原样保留（无需转义）。
+        var hexKey = new string('a', 63) + 'f';
+        Assert.Equal("wss://h/r/agent?secret=s&agent=" + hexKey,
+            RemoteRelayClient.BuildAgentUri("wss://h/r/agent", "secret", "s", hexKey));
+    }
+
+    [ClassPilotTest(Name = "v1.15.0 M1b 设置：RemoteRelayAgentKey 默认空字符串，Normalize 去除首尾空白，null 变空串")]
+    public static void M1b接入密钥设置默认值与规范化()
+    {
+        var s = new ClassPilot.Core.Settings.AppSettings();
+        Assert.Equal("", s.RemoteRelayAgentKey, "默认应为空字符串（不携带 agent 参数）");
+        // 其余中继字段默认值不受影响。
+        Assert.Equal("", s.RemoteRelayToken);
+        Assert.Equal("", s.RemoteRelayRoom);
+        Assert.Equal("", s.RemoteRelaySecret);
+        Assert.False(s.RemoteRelayEnabled);
+
+        s.RemoteRelayAgentKey = "  abcDEF0123  ";
+        s.Normalize();
+        Assert.Equal("abcDEF0123", s.RemoteRelayAgentKey, "Normalize 应 Trim 首尾空白");
+
+        s.RemoteRelayAgentKey = "   ";
+        s.Normalize();
+        Assert.Equal("", s.RemoteRelayAgentKey, "纯空白应规范化为空串");
+
+        s.RemoteRelayAgentKey = null!;
+        s.Normalize();
+        Assert.Equal("", s.RemoteRelayAgentKey, "null 应规范化为空串");
+
+        // JSON 往返：字段名 remoteRelayAgentKey 能被持久化/还原（设置文件保存依赖 System.Text.Json）。
+        s.RemoteRelayAgentKey = "roundTripKey-123";
+        var json = JsonSerializer.Serialize(s, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.True(json.Contains("\"remoteRelayAgentKey\":\"roundTripKey-123\""), "设置 JSON 应包含 remoteRelayAgentKey");
+        var back = JsonSerializer.Deserialize<ClassPilot.Core.Settings.AppSettings>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.NotNull(back);
+        Assert.Equal("roundTripKey-123", back!.RemoteRelayAgentKey);
+    }
 }
