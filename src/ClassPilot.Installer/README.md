@@ -62,7 +62,7 @@ payload.zip
 7. 把安装器自身复制为安装目录里的 `卸载ClassPilot.exe`（同盘时用硬链接，不额外占空间）；
 8. 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPilot` 卸载项
    （DisplayName/DisplayVersion/Publisher/DisplayIcon/InstallLocation/UninstallString/QuietUninstallString 等）；
-9. 以上关键步骤全部成功后，才清理旧 Banji 快捷方式并把旧 `Banji` 开机自启项迁移为 `ClassPilot`（这最后一步不可回滚，失败只记日志）；随后删除本次备份目录；
+9. 以上关键步骤全部成功后，才清理旧 Banji 快捷方式并把旧 `Banji` 开机自启项迁移为 `ClassPilot`（这最后一步不可回滚，失败只记日志）；随后校正 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `ClassPilot` 值：**只有该值原本已存在时**才改写为本次安装的 `ClassPilot.exe` 带引号完整路径（即使旧值指向已不存在的旧安装目录也会修正，保留用户“开机自启开启”的意图）；值不存在时不新建（保持默认不开启），只读写值名 `ClassPilot`，不触碰其它程序的 Run 值；最后删除本次备份目录；
 10. 任何一步失败都会回滚：删除本次新建的文件、恢复被覆盖的旧文件/旧字体/旧快捷方式、还原字体注册表与新建的注册表项，并给出中文错误提示。安装进度 2%→10%→72%（解压结束）→76%→84%→93%→97%→100% 只增不减。
 
 > AI 模型（GGUF）**不随安装包分发**：安装在 `%APPDATA%\ClassPilot\models`，由用户在“设置 → 端侧 AI → 打开模型管理”里下载或选择本地文件；卸载安装版不会删除该目录。
@@ -78,7 +78,8 @@ payload.zip
 
 ## 卸载时做了什么
 
-删除快捷方式 → 移除用户字体文件和字体注册 → 删除卸载信息 → 删除安装目录（卸载程序自己在目录里时，退出后由一条延迟 cmd 命令删除整个目录）。
+删除快捷方式 → 移除用户字体文件和字体注册 → 删除卸载信息/应用注册表 → 清理 `Run\ClassPilot` → 删除安装目录（卸载程序自己在目录里时，退出后由一条延迟 cmd 命令删除整个目录）。
+`Run\ClassPilot` 只在它指向本次卸载的安装目录、或指向已不存在的路径时删除；若指向另一份存活的 ClassPilot 安装则保留，且不会改动其它程序的 Run 值。
 **不会删除** `%APPDATA%\ClassPilot` 里的花名册、课表、设置和抽签历史。
 
 ## 文件说明

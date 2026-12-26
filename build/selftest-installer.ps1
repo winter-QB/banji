@@ -13,7 +13,8 @@
       - 检测到本机存在真实安装（%LOCALAPPDATA%\Programs\ClassPilot\ClassPilot.exe 或
         HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPilot）时，默认拒绝运行；
       - 确需在这台机器上自测，必须显式加 -Force；脚本会先把 HKCU 相关键、字体注册表值与字体列表、
-        快捷方式和用户字体文件备份到 logs\selftest-backup-<时间>\，结束后自动恢复测试前状态；
+        快捷方式、用户字体文件，以及 HKCU\...\Run 的 ClassPilot / Banji 两个值备份到
+        logs\selftest-backup-<时间>\，结束后（含失败清理后）自动恢复测试前状态；
       - 测试安装目录不能是真实安装目录、不能是仓库根目录或其上级，避免误删真实数据；
       - 只管理自己启动的进程和测试目录里的 ClassPilot 进程，不再按进程名批量结束安装器；
       - try/finally：自测失败时自动静默卸载/清理测试安装，并恢复测试前的快捷方式、字体和注册表。
@@ -53,6 +54,8 @@ $script:FailedItems = @()
 $script:InstallerPids = @()
 $script:BackupDir = $null
 $script:TestStillInstalled = $false
+$script:RunClassPilotBefore = $null
+$script:RunBanjiBefore = $null
 
 function Write-Title([string]$Text) {
     Write-Host ""
@@ -102,6 +105,7 @@ function Test-IsSameOrChild([string]$Path, [string]$Dir) {
 
 $UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPilot"
 $AppKey = "HKCU:\Software\ClassPilot"
+$RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $FontKey = "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts"
 $UserFontsDir = Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts"
 $DesktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "ClassPilot.lnk"
@@ -205,6 +209,16 @@ function Backup-PreTestState {
         Copy-Item -LiteralPath $StartMenuFolder -Destination (Join-Path $dir "shortcuts\ClassPilot") -Recurse -Force
     }
 
+    # HKCU Run 的 ClassPilot / Banji 值（只备份这两个值名，不动其它程序的 Run 值）
+    $runClassPilot = Get-RegValue $RunKey "ClassPilot"
+    $runBanji = Get-RegValue $RunKey "Banji"
+    $script:RunClassPilotBefore = if ($null -eq $runClassPilot) { $null } else { [string]$runClassPilot }
+    $script:RunBanjiBefore = if ($null -eq $runBanji) { $null } else { [string]$runBanji }
+    Set-Content -LiteralPath (Join-Path $dir "run-values.txt") -Value @(
+        ("Run\ClassPilot = " + $(if ($null -eq $runClassPilot) { "<不存在>" } else { [string]$runClassPilot })),
+        ("Run\Banji = " + $(if ($null -eq $runBanji) { "<不存在>" } else { [string]$runBanji }))
+    ) -Encoding UTF8
+
     $state = @{
         createdAt = (Get-Date).ToString("o")
         testInstallDir = $installFull
@@ -213,6 +227,8 @@ function Backup-PreTestState {
         appKeyExisted = [bool](Test-Path -LiteralPath $AppKey)
         fontRegistry = $fontRegistry
         fontFilesExisted = $fontFilesExisted
+        runClassPilot = $script:RunClassPilotBefore
+        runBanji = $script:RunBanjiBefore
     }
     $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dir "state.json") -Encoding UTF8
     Write-Host ("   已备份测试前状态 → {0}" -f $dir) -ForegroundColor Yellow
@@ -274,6 +290,30 @@ function Restore-PreTestState {
             $null = & reg.exe import $regFile 2>$null
         } elseif (-not $item.Existed -and (Test-Path -LiteralPath $item.Key)) {
             Remove-Item -Path $item.Key -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    # 5) HKCU Run 的 ClassPilot / Banji 值：测试前有就写回原值，测试前没有就删除测试期间产生的值。
+    #    只处理这两个值名，不触碰 Run 下其它程序；旧版备份（state.json 没有这两个字段）时跳过，避免误删。
+    if ($state) {
+        $stateProps = @($state.PSObject.Properties | ForEach-Object { $_.Name })
+        if ($stateProps -contains "runClassPilot") {
+            $v = $state.runClassPilot
+            if ($null -ne $v -and ([string]$v).Length -gt 0) {
+                if (-not (Test-Path -LiteralPath $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
+                Set-ItemProperty -Path $RunKey -Name "ClassPilot" -Value ([string]$v) -ErrorAction SilentlyContinue
+            } else {
+                Remove-ItemProperty -Path $RunKey -Name "ClassPilot" -ErrorAction SilentlyContinue
+            }
+        }
+        if ($stateProps -contains "runBanji") {
+            $v = $state.runBanji
+            if ($null -ne $v -and ([string]$v).Length -gt 0) {
+                if (-not (Test-Path -LiteralPath $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
+                Set-ItemProperty -Path $RunKey -Name "Banji" -Value ([string]$v) -ErrorAction SilentlyContinue
+            } else {
+                Remove-ItemProperty -Path $RunKey -Name "Banji" -ErrorAction SilentlyContinue
+            }
         }
     }
 }
@@ -428,6 +468,30 @@ try {
     Assert-True ($uninstallString -like "*卸载ClassPilot.exe*") "卸载信息 UninstallString（实际：$uninstallString）"
     Assert-RegValue $AppKey "InstallPath" $installFull "HKCU\Software\ClassPilot 记录安装路径"
 
+    # v1.15.0：Run\ClassPilot 校正语义
+    # - 测试前已有 Run\ClassPilot（任意值，包括断路径）→ 安装后应改写为测试安装的 exe（带引号完整路径）；
+    # - 测试前没有 Run\ClassPilot 但有指向 Banji.exe 的旧 Run\Banji → 迁移后应存在并指向测试安装；
+    # - 两者都没有 → 不应新建 Run\ClassPilot（保持默认不开启）。
+    Write-Title "3b. 校验开机自启 Run 值（安装校正）"
+    $legacyBanjiMigrated = ($null -ne $script:RunBanjiBefore) -and ([string]$script:RunBanjiBefore).IndexOf("Banji.exe", [StringComparison]::OrdinalIgnoreCase) -ge 0
+    $expectRunValue = $null
+    if ($null -ne $script:RunClassPilotBefore) {
+        $expectRunValue = '"' + (Join-Path $installFull "ClassPilot.exe") + '"'
+    } elseif ($legacyBanjiMigrated) {
+        $expectRunValue = '"' + (Join-Path $installFull "ClassPilot.exe") + '"'
+    }
+    $actualRunValue = Get-RegValue $RunKey "ClassPilot"
+    if ($null -eq $expectRunValue) {
+        Assert-True ($null -eq $actualRunValue) "测试前没有开机自启项时，安装不新建 Run\ClassPilot（实际：$actualRunValue）"
+    } else {
+        Assert-True ($actualRunValue -eq $expectRunValue) "Run\ClassPilot 已校正为测试安装的 exe（期望：$expectRunValue，实际：$actualRunValue）"
+    }
+    if ($legacyBanjiMigrated) {
+        Assert-True ($null -eq (Get-RegValue $RunKey "Banji")) "旧 Run\Banji 已迁移到 ClassPilot 并删除"
+    } else {
+        Assert-True ((Get-RegValue $RunKey "Banji") -eq $script:RunBanjiBefore) "不改写无关的 Run\Banji（实际：$(Get-RegValue $RunKey "Banji")）"
+    }
+
     # -----------------------------------------------------------------------
     Write-Title "4. 校验快捷方式"
     Assert-Exists $DesktopLnk "桌面快捷方式 ClassPilot.lnk"
@@ -503,6 +567,7 @@ try {
         Assert-Missing $StartMenuFolder "开始菜单文件夹已删除"
         Assert-True ($null -eq (Get-RegValue $UninstallKey "DisplayName")) "卸载信息注册表已删除"
         Assert-True ($null -eq (Get-RegValue $AppKey "InstallPath")) "应用注册表已删除"
+        Assert-True ($null -eq (Get-RegValue $RunKey "ClassPilot")) "卸载后 Run\ClassPilot 已清理（测试安装目录）"
         foreach ($f in $FontFiles) {
             Assert-Missing (Join-Path $UserFontsDir $f) "用户字体文件已删除：$f"
         }

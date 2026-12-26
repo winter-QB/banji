@@ -505,8 +505,8 @@ public partial class SettingsWindow : Window
         return grid;
     }
 
-    /// <summary>占满整行宽度的设置块（预览区等）。</summary>
-    private FrameworkElement FullRow(string title, string? description, FrameworkElement content)
+    /// <summary>占满整行宽度的设置块（预览区等）。content 允许为空：为空时只显示标题/描述，不解引用。</summary>
+    private FrameworkElement FullRow(string title, string? description, FrameworkElement? content)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 9, 0, 9) };
         stack.Children.Add(new TextBlock
@@ -529,8 +529,12 @@ public partial class SettingsWindow : Window
                 Margin = new Thickness(0, 3, 0, 0)
             });
         }
-        content.Margin = new Thickness(0, 10, 0, 0);
-        stack.Children.Add(content);
+        // v1.15.0 实机冒烟修复：允许 content 为 null（例如“开源精神”只有说明文字），避免空引用导致整个分区构建失败。
+        if (content is not null)
+        {
+            content.Margin = new Thickness(0, 10, 0, 0);
+            stack.Children.Add(content);
+        }
         return stack;
     }
 

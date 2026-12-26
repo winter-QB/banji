@@ -4,17 +4,31 @@
 > 每个班在ClassPilot端「生成房间」，手机访问 `https://gy7.tail98ac9d.ts.net/banji/<房间码>/`；
 > 每个房间独立 agent，配对码/连接不会串班。旧版单教室 token 模式继续兼容。
 
-## gy7 升级（DSH 执行，2026-12-09）
-1. 用新 `relay/server.js` 覆盖 `D:\classpilot-relay\server.js`（保留原 `--token` 配置，旧客户端仍能连）。
-2. `nssm restart ClassPilotRelay`
-3. 验证：
-   - `curl http://127.0.0.1:8090/health` 应含 `mode=multiroom`
-   - 旧版ClassPilot（1.8.0）约 4 秒内自动重连，`legacy=1`
-   - 手机/房建：ClassPilot v1.9.0 生成房间后，访问 `https://gy7.tail98ac9d.ts.net/banji/<房间码>/`
-4. **不要**改 `tailscale funnel` 的 `/banji` 配置；房间路径会自动复用同一入口。
-5. 旧版单教室入口 `https://gy7.tail98ac9d.ts.net/banji/` 继续可用。
+## gy7 线上实际部署信息（2026-12-26 实测）
 
-回滚：把旧 server.js 放回并 `nssm restart ClassPilotRelay` 即可；旧客户端兼容。
+> **线上实际服务名为 `BanjiRelay`、目录为 `D:\banji-relay`；`/banji` 前缀与 `/hall` 不要动。**
+> （历史交接文档里写的 `D:\classpilot-relay` 与 `ClassPilotRelay` 在 gy7 上并不存在，请勿照抄。）
+
+| 项目 | gy7 实际值 |
+|---|---|
+| 服务名（NSSM） | `BanjiRelay`（显示名 `Banji Remote Relay`） |
+| 部署目录 | `D:\banji-relay` |
+| 中继脚本 | `D:\banji-relay\server.js` |
+| NSSM 程序 | `D:\banji-relay\nssm.exe` |
+| Node 程序 | `D:\Program\workshop\chinese-board-games\node.exe` |
+| 启动参数（AppParameters） | `D:\banji-relay\server.js --port=8090 --token=<中转密钥>`（保留原 `--token`；**不加** `--agent-key`） |
+| 接入密钥 | NSSM `AppEnvironmentExtra` 中的 `CLASSPILOT_RELAY_AGENT_KEY=<key>`（环境变量方式） |
+| 日志 | `D:\banji-relay\logs\relay.log`、`D:\banji-relay\logs\relay.err.log` |
+| 监听 / 反代 | `127.0.0.1:8090`，由 Tailscale Funnel `/banji` 反代（**不要改 tailscale serve/funnel 配置**） |
+
+升级步骤（在 gy7 上以管理员执行，或经 WMI 远程执行）：
+1. 备份现有 `D:\banji-relay\server.js` 为 `D:\banji-relay\server.js.bak-<yyyyMMdd-HHmm>`（例如 `server.js.bak-20261226-1653`），核对备份与原文件 SHA256 一致；不要删除任何旧备份。
+2. 用新 `relay/server.js` 覆盖 `D:\banji-relay\server.js`，核对 SHA256 与仓库文件逐字节一致。
+3. 保留原启动参数不变（`D:\banji-relay\nssm.exe get BanjiRelay AppParameters` 可查看，token 不要外泄），执行 `D:\banji-relay\nssm.exe restart BanjiRelay`。
+4. 验证：`https://gy7.tail98ac9d.ts.net/banji/health` 的 `ok:true`、`relaySha` 等于新 `server.js` 的 SHA256、`relayBytes` 等于新文件字节数；`relay.log` 有新启动行、`relay.err.log` 无新错误；**不要**改 tailscale 的 `/banji` 配置，也**不要**动 `/hall`。
+5. 旧版单教室入口 `https://gy7.tail98ac9d.ts.net/banji/` 继续可用（需保留原 `--token`）。
+
+回滚：把 `server.js.bak-<时间>` 放回 `D:\banji-relay\server.js`，再 `D:\banji-relay\nssm.exe restart BanjiRelay`；若本次新增了 agent-key，按文末「回滚」重置环境变量。旧客户端兼容。
 # ClassPilot远程中继（gy7 / Node 24 · 零依赖）
 
 > 目标：让**不在教室 Wi-Fi** 的老师/同学用手机访问ClassPilot（https://gy7.tail98ac9d.ts.net/banji/）。
@@ -26,27 +40,31 @@
 - ClassPilot端：「手机遥控」窗口 →「公网远程中转」卡片，填地址与中转密钥后连接。
 - gy7：`tailscale serve --bg --set-path=/banji http://127.0.0.1:8090`（前缀会被剥离，中继只认 `/`、`/api/*`、`/agent`）。
 
-## 部署到 gy7（需在 gy7 上执行；建议先备份现有 serve 配置）
-```powershell
-# 0) 备份现有反代状态
-tailscale serve status --json > D:\backup\tailscale-serve-20261208.json
+## 部署到 gy7（gy7 上已按此方式部署；重装/迁移时参考）
 
-# 1) 复制 relay 目录到 D:\classpilot-relay（server.js）
+> 线上实际服务名 `BanjiRelay`、目录 `D:\banji-relay`；nssm 为 `D:\banji-relay\nssm.exe`，node 为 `D:\Program\workshop\chinese-board-games\node.exe`。**`/banji` 前缀与 `/hall` 不要动。** 以下为全新注册服务的参考步骤；gy7 上服务已存在，升级只需覆盖 `server.js` 并 `restart`，**不要重复 `install`**。
+
+```powershell
+# 0) 升级前备份现有 server.js（并留档 NSSM 启动参数，注意其中含中转密钥、不要外泄）
+Copy-Item D:\banji-relay\server.js D:\banji-relay\server.js.bak-<yyyyMMdd-HHmm>
+D:\banji-relay\nssm.exe get BanjiRelay AppParameters > D:\backup\classpilot-relay-params.txt
+
+# 1) 复制新 relay/server.js 到 D:\banji-relay\server.js，并核对 SHA256
 # 2) 生成中转密钥（与ClassPilot窗口里填的必须一致；不要外泄）
 $token = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })
 
-# 3) 用 NSSM 注册常驻服务（路径是 gy7 上的 node.exe）
-nssm install ClassPilotRelay "C:\path\to\node.exe" "D:\classpilot-relay\server.js --port=8090 --token=$token"
-nssm set ClassPilotRelay AppDirectory D:\classpilot-relay
-nssm set ClassPilotRelay Start SERVICE_AUTO_START
-nssm set ClassPilotRelay AppExit Default Restart
-nssm set ClassPilotRelay AppThrottle 5000
-nssm set ClassPilotRelay AppStdout D:\classpilot-relay\logs\relay.log
-nssm set ClassPilotRelay AppStderr D:\classpilot-relay\logs\relay.err.log
-nssm start ClassPilotRelay
+# 3) 用 NSSM 注册常驻服务（仅在服务不存在时需要；已存在则跳过 install/set，升级只 restart）
+D:\banji-relay\nssm.exe install BanjiRelay "D:\Program\workshop\chinese-board-games\node.exe" "D:\banji-relay\server.js --port=8090 --token=$token"
+D:\banji-relay\nssm.exe set BanjiRelay AppDirectory D:\banji-relay
+D:\banji-relay\nssm.exe set BanjiRelay Start SERVICE_AUTO_START
+D:\banji-relay\nssm.exe set BanjiRelay AppExit Default Restart
+D:\banji-relay\nssm.exe set BanjiRelay AppThrottle 5000
+D:\banji-relay\nssm.exe set BanjiRelay AppStdout D:\banji-relay\logs\relay.log
+D:\banji-relay\nssm.exe set BanjiRelay AppStderr D:\banji-relay\logs\relay.err.log
+D:\banji-relay\nssm.exe start BanjiRelay
 
-# 4) 挂到 Funnel 的 /banji 路径（不动现有 /、/hall、/wall）
-tailscale serve --bg --set-path=/banji http://127.0.0.1:8090
+# 4) Funnel /banji 已由 gy7 现有配置挂到 http://127.0.0.1:8090；不要改 /banji 前缀、不要动 /hall
+# tailscale serve --bg --set-path=/banji http://127.0.0.1:8090   # 仅在全新机器上按需执行
 
 # 5) 验证
 curl.exe -s https://gy7.tail98ac9d.ts.net/banji/health
@@ -79,10 +97,10 @@ curl http://127.0.0.1:8090/               # 手机页面
 {
   "ok": true, "service": "classpilot-relay",
   "mode": "multiroom", "rooms": 1, "agents": 1, "legacy": 0,
-  "relaySha": "<中继自身文件的 sha256>", "relayBytes": 15588,
+  "relaySha": "<中继自身文件的 sha256>", "relayBytes": 33411,
   "startedAt": 1797174893738, "uptimeSeconds": 3600,
   "classpilotVersion": null,
-  "classpilotVersions": ["1.9.6"]
+  "classpilotVersions": ["1.15.0"]
 }
 ```
 
@@ -104,25 +122,33 @@ curl http://127.0.0.1:8090/               # 手机页面
   # 32 字节随机数 → 64 位十六进制
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   ```
-- **部署（NSSM，二选一；推荐环境变量，避免出现在命令行/进程列表）**：
+- **部署（NSSM，二选一；推荐环境变量，避免出现在命令行/进程列表；gy7 线上用方式 A）**：
   ```powershell
-  # 方式 A：环境变量（推荐）
-  nssm set ClassPilotRelay AppEnvironmentExtra "CLASSPILOT_RELAY_AGENT_KEY=<刚生成的随机密钥>"
-  nssm restart ClassPilotRelay
-  # 方式 B：启动参数 —— 把 --agent-key=<刚生成的随机密钥> 追加到 NSSM 的启动参数里（与 --token 等并列）
+  # 方式 A：环境变量（推荐；gy7 线上实际采用）
+  # AppParameters 保持原 --port=8090 --token=... 不变，不加 --agent-key。
+  # AppEnvironmentExtra 是 REG_MULTI_SZ：若已有其他条目必须先读出并保留，再追加/更新本键，不要整段覆盖丢掉旧值。
+  D:\banji-relay\nssm.exe get BanjiRelay AppEnvironmentExtra      # 先查看现有值（无输出=当前未设置）
+  D:\banji-relay\nssm.exe set BanjiRelay AppEnvironmentExtra "CLASSPILOT_RELAY_AGENT_KEY=<刚生成的随机密钥>"
+  D:\banji-relay\nssm.exe restart BanjiRelay
+  # 方式 B：启动参数 —— 仅在无法使用环境变量时，把 --agent-key=<刚生成的随机密钥> 追加到 AppParameters 末尾（保留原 --port/--token，不要重复/覆盖）
+  # D:\banji-relay\nssm.exe set BanjiRelay AppParameters "D:\banji-relay\server.js --port=8090 --token=<原token> --agent-key=<刚生成的随机密钥>"
   ```
+- 说明：实际服务名是 `BanjiRelay`（不是 `ClassPilotRelay`），目录 `D:\banji-relay`；不要误碰 `DshChatRelay`、`WristNotifyRelay` 等其他服务，也不要改 tailscale 的 `/banji` 前缀或 `/hall`。
 - **在ClassPilot主端填写**：打开「手机遥控」窗口 →「公网远程中转」卡片 → 在“接入密钥（agent-key，可选，防抢注）”里填入**同一个**密钥 → 点「保存并连接」。房间模式与旧版单教室模式都会自动在 WebSocket 地址追加 `&agent=...`。中继与主端必须一致；不一致时中继侧表现为 401（并计入该 IP 的认证失败限流），主端状态停在“重连中…”。
 - **未设置时**：中继保持旧行为（不要求 `agent` 参数）以便过渡，但启动日志会输出 `WARN ... 未设置 agent-key，任何知道房间码的人都可抢注（hello 无凭据）...`。公网/共享中继不应长期这样运行。
 - **兼容性**：v1.15.0 之前的主端不会带 `agent` 参数。**中继一旦设置 agent-key，旧主端会收到 401 且无法连接**——请先升级主端（或两端同时升级）；手机网页、Windows 远端、永久授权不受影响。反过来，新主端连接未设置 agent-key 的中继没有问题（中继忽略该参数）。
 - **密钥保密**：中继不会在 `/health`、启动日志、连接日志或任何响应里输出 agent-key（启动日志只打印“已设置/未设置”）；本仓库不保存真实密钥。agent-key 会出现在 WebSocket 握手 URL 的查询串里，必须走 `wss://`（Funnel 提供 TLS），并避免把带参数的完整 URL 贴到公开日志。
 - 建议同时保留缺省 `--max-rooms-per-ip=20` 与 `--new-room-limit=10`：即使 agent-key 尚未设置，也能限制单个 IP 的占房数量。
 
-## gy7 升级到 v1.15.0（尚未部署；由 lead 安排）
-1. 备份 gy7 上现有 `D:\classpilot-relay\server.js`。
+## gy7 升级到 v1.15.0（已于 2026-12-26 部署）
+
+> **线上实际服务名为 `BanjiRelay`、目录为 `D:\banji-relay`；`/banji` 前缀与 `/hall` 不要动。** 不要照抄历史文档里的 `D:\classpilot-relay` / `ClassPilotRelay`。
+
+1. 备份 gy7 上现有 `D:\banji-relay\server.js` 为 `D:\banji-relay\server.js.bak-<yyyyMMdd-HHmm>`（示例：`server.js.bak-20261226-1653`），记录备份 SHA256；不要删除任何旧备份。
 2. 用本仓库 v1.15.0 的 `relay/server.js` 覆盖，**保持原 NSSM 启动参数 `--token=...` 不变**；新参数均有默认值：`--agent-key=<随机长密钥>`（**公网强烈建议设置**，也可用环境变量 `CLASSPILOT_RELAY_AGENT_KEY`；不设会启动 WARN，且知道房间码的人可抢注）、`--max-rooms-per-ip=20`（同一来源 IP 的在线/占位房间数上限，1–200，0=不限）、`--max-rooms=200`、`--new-room-limit=10`（同一来源 IP 每 10 分钟最多新建/认领房间数，1–1000）、`--max-body-mb=8`（请求体上限，1–64）、`--room-reserve-hours=24`（已验证房间的离线占位期，1–720）、`--shell-room-ttl-minutes=15`（未 hello 空壳房的短 TTL，>0–1440）、`--request-timeout-ms=25000`。推荐部署参数：`--token=<原中转密钥> --agent-key=<随机密钥> --max-rooms=200 --max-rooms-per-ip=20 --new-room-limit=10 --max-body-mb=8 --room-reserve-hours=24 --shell-room-ttl-minutes=15`（或 agent-key 用环境变量提供）。
-3. `nssm restart ClassPilotRelay`（不要杀其他服务；不要改 tailscale funnel 的 `/banji` 配置）。
-4. 验证：`curl -s http://127.0.0.1:8090/health` 中 `classpilotVersions` 已是**数组**，响应文本不含任何房间码、secret、token 或 agent-key；`/health?format=text` 仍以 `ok rooms=.. agents=.. legacy=.. mode=multiroom` 开头；启动日志含 `agent-key=已设置（不显示）`、**不含**“未设置 agent-key”WARN，也**不含密钥本身**；主端 v1.15.0 填好同一 agent-key 后 4 秒内显示“已连接中转”。（若暂未设置 agent-key：日志会有 WARN，旧主端 4 秒内自动重连，但存在被抢注风险。）
-5. 回滚：放回备份的 `server.js` 并 `nssm restart ClassPilotRelay`。
+3. 启用 agent-key（gy7 线上实际方式）：先 `D:\banji-relay\nssm.exe get BanjiRelay AppEnvironmentExtra` 查看现有值（无输出=未设置；有旧值须保留后追加/更新），再执行 `D:\banji-relay\nssm.exe set BanjiRelay AppEnvironmentExtra "CLASSPILOT_RELAY_AGENT_KEY=<key>"`，最后 `D:\banji-relay\nssm.exe restart BanjiRelay`（不要杀其他服务，不要误操作 `DshChatRelay`/`WristNotifyRelay`；不要改 tailscale serve/funnel 的 `/banji` 配置，也不要动 `/hall`）。
+4. 验证：`curl.exe -s https://gy7.tail98ac9d.ts.net/banji/health`：`ok:true`、`service:"classpilot-relay"`，`relaySha` 应等于新 `D:\banji-relay\server.js` 的 SHA256（v1.15.0 为 `271f8db9966f230b1273fe709cb8f2cac29a6f05cb283c0371b7ed683ffd4cd9`），`relayBytes` 应为 33411；`classpilotVersions` 已是**数组**且 `/health` 响应文本不含任何房间码、secret、token 或 agent-key；`/health?format=text` 仍以 `ok rooms=.. agents=.. legacy=.. mode=multiroom` 开头；启动日志含 `agent-key=已设置（不显示）`、**不含**“未设置 agent-key”WARN，也**不含密钥本身**；`relay.err.log` 无新错误；主端 v1.15.0 填好同一 agent-key 后 4 秒内显示“已连接中转”。（若暂未设置 agent-key：日志会有 WARN，旧主端 4 秒内自动重连，但存在被抢注风险。）
+5. 回滚：把 `D:\banji-relay\server.js.bak-<时间>` 放回 `D:\banji-relay\server.js`，再 `D:\banji-relay\nssm.exe restart BanjiRelay`；若本次新增了 agent-key，执行 `D:\banji-relay\nssm.exe reset BanjiRelay AppEnvironmentExtra`（或还原旧的 env 值）；回滚后 `/health` 的 `relaySha`/`relayBytes` 应回到旧值。
 6. 兼容性：未设置 agent-key 时，新中继兼容旧版 ClassPilot 主端（仍读 `token`/`contentType`，忽略 `headers`/`forwardedFor`/`agent`）；**设置 agent-key 后，v1.15.0 之前的主端（不传 `agent` 参数）会被 401 拒绝，必须先升级主端**。方法透传（PUT/PATCH/HEAD 等）、真实 IP、“主端明确拒绝永久码”的 `reason=pair_invalid` 需要主端/Windows 远端同步升级到 v1.15 才完整生效；旧的 v1.14.1 主端在配对失败时返回的仍是旧文案“配对码无效或已过期…”，新版远端可按旧文案识别明确拒绝。
 
 ## 协议与限制（v1.15）
@@ -163,7 +189,16 @@ curl http://127.0.0.1:8090/               # 手机页面
 
 ## 回滚
 ```powershell
-tailscale serve --set-path=/banji off
-nssm stop ClassPilotRelay
-nssm remove ClassPilotRelay confirm
+# 推荐：只回滚 server.js 到上一版（保留服务与 /banji 配置，不动 /hall）
+Copy-Item D:\banji-relay\server.js.bak-<yyyyMMdd-HHmm> D:\banji-relay\server.js -Force
+# 若本次新增过 agent-key（部署前没有 AppEnvironmentExtra 值）：重置环境变量；若原来已有旧 env 值则还原旧值
+D:\banji-relay\nssm.exe reset BanjiRelay AppEnvironmentExtra
+D:\banji-relay\nssm.exe restart BanjiRelay
+# 验证
+curl.exe -s https://gy7.tail98ac9d.ts.net/banji/health
+
+# 仅当明确要彻底下线 /banji 时才移除服务（会中断入口；不要动 /hall）
+# tailscale serve --set-path=/banji off
+# D:\banji-relay\nssm.exe stop BanjiRelay
+# D:\banji-relay\nssm.exe remove BanjiRelay confirm
 ```

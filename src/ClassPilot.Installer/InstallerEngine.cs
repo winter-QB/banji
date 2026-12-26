@@ -34,6 +34,9 @@ public sealed class InstallerEngine
     public const string FontRegistryPath = @"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
     public const string UninstallRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassPilot";
     public const string AppRegistryPath = @"Software\ClassPilot";
+    public const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "ClassPilot";
+    private const string LegacyRunValueName = "Banji";
 
     /// <summary>字体文件 → Windows 字体注册表显示名（与字体内部 Full Name 一致）。</summary>
     private static readonly (string FileName, string DisplayName)[] FontSpecs =
@@ -140,6 +143,9 @@ public sealed class InstallerEngine
             // 这一步不可回滚，但放在 Commit 之前：它自身失败只记日志，不会再触发对已成功安装的回滚。
             CleanupLegacyInstallArtifacts(targetDir);
             journal.Commit();
+            // v1.15.0：若 Run\ClassPilot 已存在（例如旧版卸载残留或指向旧安装目录的断路径），
+            // 更新为本次安装的 exe 完整路径，保留用户“开机自启开启”的意图；不存在则保持默认不开启。
+            ReconcileAutoStartRunValue(targetDir);
 
             Report(100, "安装完成");
             InstallerLog.Info($"安装成功：{targetDir}（字体 {fonts.Count} 个，版本 {VersionText}）");
@@ -480,7 +486,7 @@ public sealed class InstallerEngine
         RemoveFonts();
 
         Report(50, "正在清理注册表信息…");
-        DeleteRegistryKeys();
+        DeleteRegistryKeys(installDir);
 
         Report(62, "正在删除程序文件…");
         var selfPath = Environment.ProcessPath;
@@ -548,7 +554,7 @@ public sealed class InstallerEngine
         }
     }
 
-    private static void DeleteRegistryKeys()
+    private static void DeleteRegistryKeys(string installDir)
     {
         try
         {
@@ -566,6 +572,10 @@ public sealed class InstallerEngine
         {
             InstallerLog.Warn("删除应用注册表失败：" + ex.Message);
         }
+
+        // v1.15.0：只清理指向本次卸载目录（或指向已不存在路径）的 Run\ClassPilot，
+        // 若该值指向另一份存活的 ClassPilot 安装则保留。
+        RemoveOwnedAutoStartRunValue(installDir);
     }
 
     private static void DeleteDirectoryContentsExcept(string directory, string keepPath)
@@ -674,14 +684,14 @@ public sealed class InstallerEngine
                 }
             }
 
-            using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+            using var run = Registry.CurrentUser.OpenSubKey(RunRegistryPath, true);
             if (run is not null)
             {
-                var legacy = run.GetValue("Banji") as string;
+                var legacy = run.GetValue(LegacyRunValueName) as string;
                 if (!string.IsNullOrEmpty(legacy) && legacy.IndexOf("Banji.exe", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    run.DeleteValue("Banji", false);
-                    run.SetValue("ClassPilot", $"\"{Path.Combine(targetDir, AppExeName)}\"");
+                    run.DeleteValue(LegacyRunValueName, false);
+                    run.SetValue(RunValueName, $"\"{Path.Combine(targetDir, AppExeName)}\"", RegistryValueKind.String);
                 }
             }
         }
@@ -689,6 +699,125 @@ public sealed class InstallerEngine
         {
             InstallerLog.Warn($"清理旧版快捷方式/自启项失败：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// v1.15.0：安装成功后校正开机自启项 Run\ClassPilot。
+    /// 只有该值已经存在（无论指向旧安装目录、不存在的路径还是当前目录）才更新为新安装的 ClassPilot.exe 完整路径；
+    /// 若不存在则不新建（保持默认不开启；旧 Banji 自启迁移由 <see cref="CleanupLegacyInstallArtifacts"/> 处理）。
+    /// 只读写值名 ClassPilot，不触碰 Run 下其它程序的值。
+    /// </summary>
+    private static void ReconcileAutoStartRunValue(string targetDir)
+    {
+        try
+        {
+            var exePath = Path.Combine(targetDir, AppExeName);
+            var expected = $"\"{exePath}\"";
+            using var run = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
+            if (run is null) return;
+
+            // 用 DoNotExpandEnvironmentNames 读取原始值：只要值名 ClassPilot 存在（哪怕是空串/非字符串/断路径）就校正。
+            var existing = run.GetValue(RunValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (existing is null)
+            {
+                InstallerLog.Info("未发现 Run\\ClassPilot 开机自启项：保持默认不开启（不新建）。");
+                return;
+            }
+
+            var existingText = existing as string;
+            if (RunValuePointsTo(existingText, exePath))
+            {
+                InstallerLog.Info($"Run\\{RunValueName} 已指向当前安装，无需改写：{expected}");
+                return;
+            }
+
+            run.SetValue(RunValueName, expected, RegistryValueKind.String);
+            InstallerLog.Info($"已校正 Run\\{RunValueName}：{existingText ?? "(非字符串值)"} → {expected}");
+        }
+        catch (Exception ex)
+        {
+            InstallerLog.Warn($"校正开机自启项 Run\\{RunValueName} 失败（不影响安装）：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Run 值是否已经正确指向 <paramref name="exePath"/>：完全等于带引号的新路径，或带引号且去掉参数后路径相同（仅大小写不同）。
+    /// 未加引号或带附加参数的旧值返回 false（会重写为规范的带引号完整路径）。
+    /// </summary>
+    private static bool RunValuePointsTo(string? rawValue, string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue)) return false;
+        var value = rawValue.Trim();
+        if (value.Equals($"\"{exePath}\"", StringComparison.Ordinal)) return true;
+        if (!value.StartsWith("\"", StringComparison.Ordinal)) return false;
+        var closing = value.IndexOf('"', 1);
+        if (closing != value.Length - 1) return false; // 带参数：按新路径重写
+        var candidate = value.Substring(1, closing - 1).Trim();
+        return string.Equals(candidate, exePath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// v1.15.0：卸载时清理 Run\ClassPilot。仅当该值指向本次卸载的安装目录，或指向已不存在的路径时删除；
+    /// 若它指向另一份存活的 ClassPilot 安装则保留。只处理值名 ClassPilot，不触碰其它程序。
+    /// </summary>
+    private static void RemoveOwnedAutoStartRunValue(string installDir)
+    {
+        try
+        {
+            using var run = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
+            if (run is null) return;
+            var raw = run.GetValue(RunValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                // 不存在（或无法解析为空值）：无需处理
+                return;
+            }
+
+            var exePath = TryExtractRunExePath(raw);
+            if (string.IsNullOrWhiteSpace(exePath))
+            {
+                InstallerLog.Warn($"Run\\{RunValueName} 的值无法解析为可执行文件路径，未自动删除：{raw}");
+                return;
+            }
+            exePath = Environment.ExpandEnvironmentVariables(exePath!).Trim();
+
+            var inside = false;
+            try { inside = IsPathInside(exePath, installDir); } catch { inside = false; }
+            if (inside)
+            {
+                run.DeleteValue(RunValueName, false);
+                InstallerLog.Info($"已删除指向本次卸载目录的开机自启项 Run\\{RunValueName}：{raw}");
+                return;
+            }
+
+            if (!File.Exists(exePath))
+            {
+                run.DeleteValue(RunValueName, false);
+                InstallerLog.Info($"已删除指向不存在路径的开机自启项 Run\\{RunValueName}：{raw}");
+                return;
+            }
+
+            InstallerLog.Info($"保留开机自启项 Run\\{RunValueName}（指向另一份存活的 ClassPilot 安装）：{raw}");
+        }
+        catch (Exception ex)
+        {
+            InstallerLog.Warn($"清理开机自启项 Run\\{RunValueName} 失败（不影响卸载）：{ex.Message}");
+        }
+    }
+
+    /// <summary>从 Run 值解析可执行文件路径：支持带引号（可带参数）、不带引号（取到第一个 .exe 为止）两种写法。</summary>
+    private static string? TryExtractRunExePath(string? rawValue)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue)) return null;
+        var value = rawValue.Trim();
+        if (value.StartsWith("\"", StringComparison.Ordinal))
+        {
+            var closing = value.IndexOf('"', 1);
+            return closing > 1 ? value.Substring(1, closing - 1).Trim() : null;
+        }
+        var exeIndex = value.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIndex > 0) return value.Substring(0, exeIndex + 4).Trim();
+        return value;
     }
 
     /// <summary>v1.14.0：发现旧版 Banji 安装项时，先调用旧卸载程序静默清理旧安装目录（保留旧数据目录）。</summary>

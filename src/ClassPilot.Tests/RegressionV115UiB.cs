@@ -427,6 +427,64 @@ public static class RegressionV115UiB
         Assert.True(sections.Contains("请确认来源可信并妥善保管备份文件", StringComparison.Ordinal), "应提示确认来源可信并妥善保管");
     }
 
+    [ClassPilotTest(Name = "v1.15.0 实机冒烟：FullRow 对 null 内容安全，支持开发分区不再传 null")]
+    public static void 实机冒烟_FullRow空内容安全()
+    {
+        // 1) FullRow 自身：content 参数允许为空，且在解引用前先判空。
+        var settings = ReadSource("Views", "SettingsWindow.xaml.cs");
+        var fullRow = Slice(settings, "private FrameworkElement FullRow(", "private CheckBox Toggle(");
+        Assert.True(fullRow.Contains("FrameworkElement? content", StringComparison.Ordinal), "FullRow 的 content 参数应允许为空");
+        var guard = fullRow.IndexOf("if (content is not null)", StringComparison.Ordinal);
+        var deref = fullRow.IndexOf("content.Margin", StringComparison.Ordinal);
+        Assert.True(guard >= 0, "FullRow 必须在解引用前判空");
+        Assert.True(deref > guard, "FullRow 的 content.Margin 应位于判空之后");
+        Assert.True(fullRow.Contains("stack.Children.Add(content);", StringComparison.Ordinal), "非空内容应继续追加到块中");
+
+        var sections = ReadSource("Views", "SettingsWindow.Sections.cs");
+
+        // 2) 支持开发分区（实机 NRE 根因）：“开源精神”改为传入真实 TextBlock，不再向 FullRow 传 null。
+        var support = Slice(sections, "private FrameworkElement BuildSupportSection()", "private void OpenDonateFolder()");
+        var supportCalls = ExtractCallArguments(support, "FullRow");
+        Assert.Equal(3, supportCalls.Count, "BuildSupportSection 应有 3 个 FullRow 块");
+        foreach (var args in supportCalls)
+        {
+            Assert.Equal(3, args.Count, "每个 FullRow 应有 title/description/content 三个实参");
+            Assert.True(args[2].Length > 0 && args[2] != "null", $"FullRow(\"{args[0]}\") 的 content 不得为 null/空");
+        }
+        Assert.True(supportCalls[2][2].Contains("new TextBlock", StringComparison.Ordinal), "“开源精神”应传入真实的 TextBlock 内容");
+        Assert.True(supportCalls[2][2].Contains("github.com/winter-QB/ClassPilot", StringComparison.Ordinal),
+            "“开源精神”内容应给出项目主页");
+
+        // 3) 全文件所有 FullRow 调用（14 个分区）：第三个实参（content）均不得为 null/空。
+        var allFullRows = ExtractCallArguments(sections, "FullRow");
+        Assert.True(allFullRows.Count >= 20, $"应扫描到全部 FullRow 调用，实际只扫描到 {allFullRows.Count} 个");
+        foreach (var args in allFullRows)
+        {
+            Assert.Equal(3, args.Count, "每个 FullRow 应有 3 个实参");
+            Assert.True(args[2].Length > 0 && args[2] != "null",
+                $"FullRow(\"{args[0]}\") 的 content 不得为 null/空（{args[1].Substring(0, Math.Min(20, args[1].Length))}…）");
+        }
+
+        // 4) 同类调用检查：Row 的第三参（control）不得为字面量 null（第二参 description 允许 null）；
+        //    Card/SectionFrame 的子项也不得为 null。
+        foreach (var args in ExtractCallArguments(sections, "Row"))
+        {
+            Assert.Equal(3, args.Count, "每个 Row 应有 title/description/control 三个实参");
+            Assert.True(args[2].Length > 0 && args[2] != "null", $"Row(\"{args[0]}\") 的 control 不得为 null/空");
+        }
+        foreach (var args in ExtractCallArguments(sections, "Card"))
+        {
+            foreach (var arg in args)
+                Assert.True(arg.Length > 0 && arg != "null", "Card 的子项不得为 null/空");
+        }
+        foreach (var args in ExtractCallArguments(sections, "SectionFrame"))
+        {
+            Assert.True(args.Count >= 2, "SectionFrame 至少应有 title 与 subtitle");
+            for (var i = 2; i < args.Count; i++)
+                Assert.True(args[i].Length > 0 && args[i] != "null", $"SectionFrame(\"{args[0]}\") 的卡片不得为 null/空");
+        }
+    }
+
     // =========================================================================
     // 辅助
     // =========================================================================
@@ -447,5 +505,110 @@ public static class RegressionV115UiB
         var end = text.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
         if (end < 0) throw new Exception("找不到结束标记：" + endMarker);
         return text.Substring(start, end - start);
+    }
+
+    /// <summary>
+    /// 静态提取源码中所有指定方法调用的顶层实参（处理普通/逐字字符串、字符、行注释与块注释）。
+    /// 仅用于本文件对设置窗口分区构建代码的静态回归；被调用的 FullRow/Row/Card/SectionFrame 实参中不含
+    /// 嵌套引号的插值字符串，因此无需完整 C# 词法分析。
+    /// </summary>
+    private static List<List<string>> ExtractCallArguments(string source, string methodName)
+    {
+        var calls = new List<List<string>>();
+        var token = methodName + "(";
+        var search = 0;
+        while (true)
+        {
+            var hit = source.IndexOf(token, search, StringComparison.Ordinal);
+            if (hit < 0) break;
+            // 跳过更长标识符里的同名尾巴，例如 FullRow( 里的 Row(、SliderRow( 里的 Row(。
+            if (hit > 0 && (char.IsLetterOrDigit(source[hit - 1]) || source[hit - 1] == '_'))
+            {
+                search = hit + token.Length;
+                continue;
+            }
+
+            var open = hit + token.Length - 1;
+            var args = new List<string>();
+            var depth = 0;
+            // 对象/集合初始化器里也有逗号（如 new TextBlock { A = 1, B = 2 }），只有括号、花括号、方括号都回到顶层时才切分实参。
+            var braceDepth = 0;
+            var bracketDepth = 0;
+            var argStart = open + 1;
+            var inString = false;
+            var inVerbatim = false;
+            var inChar = false;
+            var escaped = false;
+            for (var i = open; i < source.Length; i++)
+            {
+                var c = source[i];
+                if (inString)
+                {
+                    if (inVerbatim)
+                    {
+                        if (c == '"')
+                        {
+                            if (i + 1 < source.Length && source[i + 1] == '"') { i++; continue; }
+                            inString = false;
+                            inVerbatim = false;
+                        }
+                    }
+                    else if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '"') inString = false;
+                    continue;
+                }
+                if (inChar)
+                {
+                    if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '\'') inChar = false;
+                    continue;
+                }
+                if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+                {
+                    while (i < source.Length && source[i] != '\n') i++;
+                    continue;
+                }
+                if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
+                {
+                    i += 2;
+                    while (i + 1 < source.Length && !(source[i] == '*' && source[i + 1] == '/')) i++;
+                    i++;
+                    continue;
+                }
+                if (c == '@' && i + 1 < source.Length && source[i + 1] == '"')
+                {
+                    inString = true;
+                    inVerbatim = true;
+                    i++;
+                    continue;
+                }
+                if (c == '"') { inString = true; continue; }
+                if (c == '\'') { inChar = true; continue; }
+                if (c == '(') depth++;
+                else if (c == ')')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        args.Add(source.Substring(argStart, i - argStart).Trim());
+                        break;
+                    }
+                }
+                else if (c == '{') braceDepth++;
+                else if (c == '}') braceDepth--;
+                else if (c == '[') bracketDepth++;
+                else if (c == ']') bracketDepth--;
+                else if (c == ',' && depth == 1 && braceDepth == 0 && bracketDepth == 0)
+                {
+                    args.Add(source.Substring(argStart, i - argStart).Trim());
+                    argStart = i + 1;
+                }
+            }
+            calls.Add(args);
+            search = open + 1;
+        }
+        return calls;
     }
 }

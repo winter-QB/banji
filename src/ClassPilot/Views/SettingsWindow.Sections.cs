@@ -2159,7 +2159,14 @@ public partial class SettingsWindow
             Card(
                 FullRow("开源精神",
                     "ClassPilot 的代码、文档和更新都对所有使用者开放。捐赠是感谢，不是购买功能，也不构成任何服务承诺。",
-                    null)
+                    new TextBlock
+                    {
+                        Text = "欢迎在 GitHub 上查看源码、提交问题与建议。项目主页：github.com/winter-QB/ClassPilot",
+                        FontFamily = FontRegular,
+                        FontSize = 12.5,
+                        Foreground = TextSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    })
             ));
     }
 
