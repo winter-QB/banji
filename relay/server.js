@@ -35,9 +35,35 @@ const PORT = parseInt(arg('port', process.env.CLASSPILOT_RELAY_PORT || '8090'), 
 const BIND = arg('bind', process.env.CLASSPILOT_RELAY_BIND || '127.0.0.1');
 const LEGACY_TOKEN = arg('token', process.env.CLASSPILOT_RELAY_TOKEN || '');
 const MAX_ROOMS = parseInt(arg('max-rooms', process.env.CLASSPILOT_RELAY_MAX_ROOMS || '200'), 10);
-const REQUEST_TIMEOUT = 25000;
-const MAX_BODY = 2 * 1024 * 1024;
-const ROOM_IDLE_MS = 15 * 60 * 1000;
+// 等待主端通过 WebSocket 回包的超时；默认 25 秒，测试/特殊部署可用 --request-timeout-ms 调小（1000..120000）。
+const REQUEST_TIMEOUT = (() => {
+  const n = parseInt(arg('request-timeout-ms', process.env.CLASSPILOT_RELAY_REQUEST_TIMEOUT_MS || '25000'), 10);
+  return Number.isFinite(n) ? Math.min(120000, Math.max(1000, n)) : 25000;
+})();
+// v1.15（R7）：请求体上限默认 8MB，可用 --max-body-mb=<1..64>（或环境变量 CLASSPILOT_RELAY_MAX_BODY_MB）调整。
+// 客户端分块上传每块 400KB（base64 后约 534KB），远小于该上限；上限只用于防滥用，不是分块大小。
+const MAX_BODY_MB = (() => {
+  const n = parseInt(arg('max-body-mb', process.env.CLASSPILOT_RELAY_MAX_BODY_MB || '8'), 10);
+  return Number.isFinite(n) ? Math.min(64, Math.max(1, n)) : 8;
+})();
+const MAX_BODY = MAX_BODY_MB * 1024 * 1024;
+// WebSocket 文本帧里装的是 base64 后的正文（约 4/3 倍）+ JSON 包装，帧上限必须大于 MAX_BODY。
+const MAX_WS_MESSAGE = Math.ceil(MAX_BODY / 3) * 4 + 512 * 1024;
+// v1.15：房间占位期。agent 离线后仍保留房间的 secret 绑定，期间同名房间只有原 secret 能连；
+// 只有占位期结束（默认 24 小时）房间被清理后，新 secret 才能重新认领同名房间。
+// 防止“空房清理后别人用新 secret 抢占老师发出去的房间码/邀请链接”。
+const ROOM_RESERVED_HOURS = (() => {
+  const n = parseFloat(arg('room-reserve-hours', process.env.CLASSPILOT_RELAY_ROOM_RESERVE_HOURS || '24'));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 24 * 30) : 24;
+})();
+const ROOM_RESERVED_MS = Math.round(ROOM_RESERVED_HOURS * 60 * 60 * 1000);
+
+// v1.15：配对 / 错 secret 尝试限流（内存滑动窗口，按来源 IP）。
+// 说明：6 位数字码只有 90 万种组合，必须靠限流 + 一次性短有效期防暴力猜测。
+const AUTH_ATTEMPTS_PER_MINUTE = 10;
+const AUTH_WINDOW_MS = 60 * 1000;
+const pairAttempts = new Map();   // ip -> 最近一分钟配对 POST 时间戳
+const wsAuthFailures = new Map(); // ip -> 最近一分钟 agent 认证失败时间戳
 
 if (!LEGACY_TOKEN) {
   console.warn(new Date().toISOString(), '[classpilot-relay] 未配置 --token：旧版单教室模式将拒绝连接；多教室房间模式仍可用');
@@ -57,11 +83,89 @@ function validRoom(id) {
 
 function base64ToBuffer(s) { return Buffer.from(s || '', 'base64'); }
 
+// 统一 JSON 错误响应（v1.15）：503/504/400/413/429/500 都返回 {ok:false,error:"..."}，
+// 网页/远端客户端读到非 JSON 时也有兜底提示，不再只看到“网络响应异常”。
+function sendJsonError(res, status, message, extraHeaders) {
+  try {
+    if (res.headersSent) { try { res.end(); } catch (e) {} return; }
+    res.writeHead(status, Object.assign({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }, extraHeaders || {}));
+    res.end(JSON.stringify({ ok: false, error: String(message || '请求失败') }));
+  } catch (e) { /* 连接已断开：忽略 */ }
+}
+
+// 取来源 IP：中继在本机 127.0.0.1 上由 tailscale funnel 反代，真实客户端在 X-Forwarded-For 首跳。
+// 仅用于内存限流与转发给主端标注，不写日志、不返回给公网。
+function clientIpOf(req) {
+  const xff = req && req.headers && req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const first = xff.split(',')[0].trim();
+    if (/^[0-9a-fA-F:.]{2,45}$/.test(first)) return first;
+  }
+  const addr = (req && req.socket && req.socket.remoteAddress) || '';
+  return addr.replace(/^::ffff:/, '') || 'unknown';
+}
+
+function rateLimitExceeded(map, key, limit, now) {
+  const list = map.get(key);
+  if (!list) return false;
+  while (list.length && now - list[0] >= AUTH_WINDOW_MS) list.shift();
+  if (!list.length) { map.delete(key); return false; }
+  return list.length >= limit;
+}
+
+function recordRateLimit(map, key, now) {
+  let list = map.get(key);
+  if (!list) { list = []; map.set(key, list); }
+  list.push(now);
+  // 防止大量伪造 IP 使限流表无限增长：超过 5000 个键时清掉窗口外的旧键。
+  if (map.size > 5000) {
+    for (const [k, v] of map) {
+      if (!v.length || now - v[v.length - 1] >= AUTH_WINDOW_MS) map.delete(k);
+    }
+  }
+}
+
+// v1.15（R6）：中继按白名单透传请求/响应头，绝不透传 hop-by-hop、Cookie(请求)、Content-Length 等。
+const FORWARD_REQUEST_HEADERS = [
+  'authorization', 'x-classpilot-token', 'content-type', 'accept', 'range',
+  'if-range', 'if-none-match', 'if-modified-since', 'cache-control'
+];
+const FORWARD_RESPONSE_HEADERS = ['content-type', 'content-disposition', 'cache-control', 'set-cookie'];
+
+function canonicalHeader(name) {
+  return String(name).split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join('-');
+}
+
+// 从 source 中按小写名挑出白名单头；响应头的 set-cookie 允许字符串数组（多条 Cookie）。
+function pickHeaders(source, names) {
+  const out = {};
+  if (!source || typeof source !== 'object') return out;
+  for (const name of names) {
+    let value;
+    if (Object.prototype.hasOwnProperty.call(source, name)) value = source[name];
+    else {
+      const found = Object.keys(source).find(k => k.toLowerCase() === name);
+      if (found) value = source[found];
+    }
+    if (typeof value === 'string' && value) {
+      out[name] = value.slice(0, 4096);
+    } else if (Array.isArray(value) && name === 'set-cookie') {
+      const list = value.filter(v => typeof v === 'string' && v).slice(0, 8).map(v => v.slice(0, 4096));
+      if (list.length) out[name] = list;
+    }
+  }
+  return out;
+}
+
 class WsConn {
   constructor(socket) {
     this.socket = socket;
     this.buffer = Buffer.alloc(0);
     this.fragments = [];
+    this.fragmentsBytes = 0;
     this.fragmentOpcode = 0;
     this.closed = false;
     this.onText = null;
@@ -112,7 +216,7 @@ class WsConn {
         len = hi * 0x100000000 + lo;
         offset = 10;
       }
-      if (len > MAX_BODY) { this.close(); return; }
+      if (len > MAX_WS_MESSAGE) { this.close(); return; }
       const maskLen = masked ? 4 : 0;
       if (this.buffer.length < offset + maskLen + len) return;
       let payload = this.buffer.slice(offset + maskLen, offset + maskLen + len);
@@ -129,12 +233,17 @@ class WsConn {
       if (opcode === 0x1 || opcode === 0x2) {
         this.fragmentOpcode = opcode;
         this.fragments = [payload];
+        this.fragmentsBytes = payload.length;
       } else if (opcode === 0x0) {
+        // 分片消息累计也不能超过帧上限，避免用大量小分片绕过内存限制。
+        this.fragmentsBytes += payload.length;
+        if (this.fragmentsBytes > MAX_WS_MESSAGE) { this.close(); return; }
         this.fragments.push(payload);
       } else continue;
       if (!fin) continue;
       const text = Buffer.concat(this.fragments).toString('utf8');
       this.fragments = [];
+      this.fragmentsBytes = 0;
       if (this.fragmentOpcode === 0x1 && this.onText) {
         try { this.onText(text); } catch (e) { console.error('[classpilot-relay] onText 错误', e); }
       }
@@ -173,37 +282,52 @@ function sendJson(conn, obj) {
   return true;
 }
 
+// 清理“占位期已过”的空房间；agent 在线期间永不清理。
+// 注意：离线保留期内不删除房间，这样同名房间仍绑定原 secret，新 secret 会被 403 拒绝。
 function cleanupRooms() {
   const now = Date.now();
   for (const [id, room] of rooms) {
-    if (!room.agent && now - room.lastSeen > ROOM_IDLE_MS) rooms.delete(id);
+    const offline = !room.agent || room.agent.closed;
+    if (offline && now - room.lastSeen > ROOM_RESERVED_MS) rooms.delete(id);
   }
+}
+
+// secret 比较使用常量时间，避免通过网络时序逐字节猜测房间密钥。
+function secretEquals(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length) return false;
+  try { return crypto.timingSafeEqual(ba, bb); } catch (e) { return false; }
 }
 
 function proxyToAgent(agent, requestPath, req, res) {
   if (!agent || agent.closed) {
-    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end('该房间的ClassPilot尚未连接');
+    sendJsonError(res, 503, '该房间的ClassPilot尚未连接');
     return;
   }
   const chunks = [];
   let total = 0;
+  let tooLarge = false;
   req.on('data', c => {
     total += c.length;
-    if (total > MAX_BODY) { try { req.destroy(); } catch (e) {} }
-    else chunks.push(c);
+    if (total > MAX_BODY) {
+      // 超过上限后不再缓存分片（内存有界），但继续把请求读完，好让客户端拿到 413 JSON。
+      tooLarge = true;
+      chunks.length = 0;
+    } else if (!tooLarge) chunks.push(c);
   });
   req.on('end', () => {
+    if (tooLarge) {
+      sendJsonError(res, 413, `请求体过大（上限 ${Math.round(MAX_BODY / 1024 / 1024)} MB）`);
+      return;
+    }
     const id = nextId++;
     let finished = false;
     const timer = setTimeout(() => {
       if (finished) return;
       finished = true;
       pending.delete(id);
-      if (!res.headersSent) {
-        res.writeHead(504, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('ClassPilot响应超时');
-      }
+      sendJsonError(res, 504, 'ClassPilot响应超时');
     }, REQUEST_TIMEOUT);
     pending.set(id, msg => {
       if (finished) return;
@@ -211,9 +335,16 @@ function proxyToAgent(agent, requestPath, req, res) {
       clearTimeout(timer);
       pending.delete(id);
       const headers = { 'Cache-Control': 'no-store' };
-      if (msg.contentType) headers['Content-Type'] = msg.contentType;
-      if (msg.headers && msg.headers['set-cookie']) headers['Set-Cookie'] = msg.headers['set-cookie'];
-      res.writeHead(msg.status || 502, headers);
+      // v1.15：只回传白名单响应头（Content-Type/Content-Disposition/Cache-Control/Set-Cookie）。
+      const picked = pickHeaders(msg.headers, FORWARD_RESPONSE_HEADERS);
+      for (const name of FORWARD_RESPONSE_HEADERS) {
+        if (!(name in picked)) continue;
+        headers[canonicalHeader(name)] = picked[name];
+      }
+      // 兼容旧版 ClassPilot 只发 contentType 字段、没有 headers 对象的情况。
+      if (!('Content-Type' in headers) && msg.contentType) headers['Content-Type'] = String(msg.contentType).slice(0, 200);
+      const status = Number.isInteger(msg.status) && msg.status >= 100 && msg.status <= 599 ? msg.status : 502;
+      res.writeHead(status, headers);
       res.end(base64ToBuffer(msg.body));
     });
     const ok = sendJson(agent, {
@@ -223,12 +354,15 @@ function proxyToAgent(agent, requestPath, req, res) {
       path: requestPath,
       token: req.headers['x-classpilot-token'] || '',
       contentType: req.headers['content-type'] || '',
+      // v1.15：按白名单透传请求头（Authorization/Accept/Range 等）；旧版客户端忽略该字段。
+      headers: pickHeaders(req.headers, FORWARD_REQUEST_HEADERS),
+      // 真实客户端 IP（中继在 127.0.0.1 上由 tailscale funnel 反代，原地址在 X-Forwarded-For）。
+      forwardedFor: clientIpOf(req),
       body: Buffer.concat(chunks).toString('base64')
     });
     if (!ok) {
       clearTimeout(timer); pending.delete(id);
-      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('该房间的ClassPilot已断开');
+      sendJsonError(res, 503, '该房间的ClassPilot已断开');
     }
   });
 }
@@ -236,15 +370,25 @@ function proxyToAgent(agent, requestPath, req, res) {
 const server = http.createServer((req, res) => {
   try {
     cleanupRooms();
-    const url = new URL(req.url, 'http://localhost');
-    const pathName = decodeURIComponent(url.pathname);
+    let url;
+    let pathName;
+    try {
+      url = new URL(req.url, 'http://localhost');
+      pathName = decodeURIComponent(url.pathname);
+    } catch (e) {
+      sendJsonError(res, 400, '请求地址格式错误');
+      return;
+    }
     if (pathName === '/health') {
       let active = 0;
-      const classpilotVersions = {};
-      for (const [roomId, room] of rooms.entries()) {
+      // v1.15：/health 公网可读，不能再把房间码当键暴露出去；
+      // 只返回去重后的版本号数组（不泄露房间码、房间密钥或连接映射）。
+      const versionSet = new Set();
+      for (const room of rooms.values()) {
         if (room.agent && !room.agent.closed) active++;
-        if (typeof room.classpilotVersion === 'string' && room.classpilotVersion) classpilotVersions[roomId] = room.classpilotVersion;
+        if (typeof room.classpilotVersion === 'string' && room.classpilotVersion) versionSet.add(room.classpilotVersion);
       }
+      const classpilotVersions = Array.from(versionSet).sort();
       const legacyActive = legacyAgent && !legacyAgent.closed ? 1 : 0;
       const agents = active + legacyActive;
 
@@ -281,13 +425,25 @@ const server = http.createServer((req, res) => {
 
     let parts = pathName.split('/').filter(Boolean);
     if (parts.length > 0 && parts[0] === 'classpilot') parts = parts.slice(1);
+
+    // v1.15：配对 POST 按来源 IP 做滑动窗口限流（每分钟 10 次），超限 429 JSON。
+    // 每次配对尝试都计数（含成功），足够挡住 6 位数字配对码/永久码的暴力猜测。
+    if (req.method === 'POST' && /(^|\/)api\/pair$/.test(pathName)) {
+      const now = Date.now();
+      const ip = clientIpOf(req);
+      if (rateLimitExceeded(pairAttempts, ip, AUTH_ATTEMPTS_PER_MINUTE, now)) {
+        sendJsonError(res, 429, '配对尝试过于频繁，请稍后再试', { 'Retry-After': '60' });
+        return;
+      }
+      recordRateLimit(pairAttempts, ip, now);
+    }
+
     // /<room>/...（多教室）
     if (parts.length >= 1 && validRoom(parts[0])) {
       const roomId = parts[0];
       const room = rooms.get(roomId);
       if (!room || !room.agent || room.agent.closed) {
-        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end('该房间的ClassPilot尚未连接');
+        sendJsonError(res, 503, '该房间的ClassPilot尚未连接');
         return;
       }
       room.lastSeen = Date.now();
@@ -298,19 +454,20 @@ const server = http.createServer((req, res) => {
 
     // 旧版单教室模式
     if (!legacyAgent || legacyAgent.closed) {
-      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end('ClassPilot尚未连接中继（旧版单教室模式）');
+      sendJsonError(res, 503, 'ClassPilot尚未连接中继（旧版单教室模式）');
       return;
     }
     proxyToAgent(legacyAgent, req.url, req, res);
   } catch (e) {
     console.error('[classpilot-relay] 请求错误', e);
-    try { if (!res.headersSent) res.writeHead(500); res.end('relay error'); } catch (e2) {}
+    sendJsonError(res, 500, '中继内部错误');
   }
 });
 
 server.on('upgrade', (req, socket) => {
   try {
+    // v1.15：先清理占位期已过的空房间，过期后同名房间才允许被新 secret 重新认领。
+    cleanupRooms();
     const url = new URL(req.url, 'http://localhost');
     const pathName = decodeURIComponent(url.pathname);
     let parts = pathName.split('/').filter(Boolean);
@@ -326,25 +483,37 @@ server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
 
+    // v1.15：按来源 IP 限制 agent 认证失败（错 secret / 错 token）次数，超限 429。
+    const authIp = clientIpOf(req);
+    const authNow = Date.now();
+    const rejectAuth = (status, reason) => {
+      recordRateLimit(wsAuthFailures, authIp, authNow);
+      socket.write('HTTP/1.1 ' + status + ' ' + reason + '\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+    };
+    if (rateLimitExceeded(wsAuthFailures, authIp, AUTH_ATTEMPTS_PER_MINUTE, authNow)) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     let roomId = null;
     if (isLegacyAgent) {
       if (!LEGACY_TOKEN || url.searchParams.get('token') !== LEGACY_TOKEN) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        rejectAuth('401', 'Unauthorized');
         return;
       }
     } else {
       roomId = parts[0];
       const secret = url.searchParams.get('secret') || '';
       if (secret.length < 16) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        rejectAuth('401', 'Unauthorized');
         return;
       }
       const existing = rooms.get(roomId);
-      if (existing && existing.secret !== secret) {
-        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+      if (existing && !secretEquals(existing.secret, secret)) {
+        // 占位期内（agent 离线也保留）只有原 secret 能重连，新 secret 一律 403。
+        rejectAuth('403', 'Forbidden');
         return;
       }
       if (!existing && rooms.size >= MAX_ROOMS) {
@@ -353,10 +522,16 @@ server.on('upgrade', (req, socket) => {
         return;
       }
       if (existing && existing.agent && !existing.agent.closed) {
-        // 同一房间的新连接顶掉旧连接（ClassPilot重启/换机）
+        // 同一房间的新连接顶掉旧连接（ClassPilot重启/换机），前提是 secret 已校验一致。
         try { existing.agent.close(); } catch (e) {}
       }
-      rooms.set(roomId, { secret, agent: null, lastSeen: Date.now() });
+      if (existing) {
+        // 复用原房间对象：保留 secret 绑定与上次上报的版本，等新连接 hello 再覆盖。
+        existing.agent = null;
+        existing.lastSeen = Date.now();
+      } else {
+        rooms.set(roomId, { secret, agent: null, lastSeen: Date.now(), classpilotVersion: null });
+      }
     }
 
     socket.write(

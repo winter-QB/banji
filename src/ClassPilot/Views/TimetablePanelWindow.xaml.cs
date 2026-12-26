@@ -58,9 +58,14 @@ public partial class TimetablePanelWindow : Window
     private Point _dragStartCursor;
     private double _dragStartLeft;
     private double _dragStartTop;
+    private NativeMethods.POINT _dragLastCursorPhys;
+    private bool _hasDragLastCursorPhys;
+    private double _dragStartPhysLeft;
+    private double _dragStartPhysTop;
+    private bool _hasDragStartPhys;
     private bool _hasWindowPosition;
     private FrameworkElement? _captureHost;
-    private double _windowLeft;
+    private double _windowLeft;   // v1.15 U13：规范 DIP（屏幕物理坐标 ÷ 主屏 DPI 缩放），跨重启还原到同一物理位置
     private double _windowTop;
     private DateTime _lastActivity = DateTime.Now;
     private DateTime? _infoDimmedUntil;
@@ -86,6 +91,7 @@ public partial class TimetablePanelWindow : Window
     private FocusNotePlacement? _qaPlacementOverride;
     private (double X, double Y)? _qaFreeOverride;
     private string _noteSignature = "";
+    private bool _relayoutingNote;
     private Rect? _autoPlacePetRect;
     private bool _forceHaloForQa;
     // v1.11.0：点击时间彩蛋（2 秒加速归零 + 静止 7 秒 + 2 秒恢复真实时间）
@@ -104,6 +110,7 @@ public partial class TimetablePanelWindow : Window
     private bool _eggHasDday;
     private string _eggDdayName = "";
     private int _eggDdayBase;
+    private string _eggDdayColor = "";
 
     public TimetablePanelWindow()
     {
@@ -190,7 +197,8 @@ public partial class TimetablePanelWindow : Window
             if (!IsVisible || Settings.ShowTimetablePanel == false) return;
             // 先确保卡片尺寸已按内容更新
             UpdateCardSizeIfNeeded();
-            var work = SystemParameters.WorkArea;
+            // v1.15 U13：按课表窗当前所在显示器的工作区（DIP）自动定位；API 失败回退主屏工作区。
+            var work = GetCurrentMonitorWorkDip();
             var w = ActualWidth > 0 ? ActualWidth : Width;
             var h = ActualHeight > 0 ? ActualHeight : Height;
             if (w <= 1 || h <= 1) return;
@@ -201,9 +209,7 @@ public partial class TimetablePanelWindow : Window
             top = Math.Clamp(top, work.Top + CardMargin, Math.Max(work.Top + CardMargin, work.Bottom - CardMargin - h));
             Left = Math.Round(left);
             Top = Math.Round(top);
-            _windowLeft = Left;
-            _windowTop = Top;
-            _hasWindowPosition = true;
+            SyncCardPositionFromWindow();
             Log.Info($"课表窗口自动定位：({Left:0},{Top:0})，尺寸 {w:0}x{h:0}（贴宠物上方，宠物顶={petWindowRect.Top:0}）");
         }
         catch (Exception ex)
@@ -219,21 +225,15 @@ public partial class TimetablePanelWindow : Window
         {
             if (!IsVisible) Show();
             UpdateCardSizeIfNeeded();
-            var work = SystemParameters.WorkArea;
+            // v1.15 U13：按课表窗当前所在显示器的工作区（DIP）夹回
+            var work = GetCurrentMonitorWorkDip();
             var w = ActualWidth > 0 ? ActualWidth : Width;
             var h = ActualHeight > 0 ? ActualHeight : Height;
             var left = Math.Clamp(Left, work.Left + CardMargin, Math.Max(work.Left + CardMargin, work.Right - CardMargin - w));
             var top = Math.Clamp(Top, work.Top + CardMargin, Math.Max(work.Top + CardMargin, work.Bottom - CardMargin - h));
             Left = Math.Round(left);
             Top = Math.Round(top);
-            _windowLeft = Left;
-            _windowTop = Top;
-            _hasWindowPosition = true;
-            SettingsService.Update(s =>
-            {
-                s.PanelWindowLeft = Left;
-                s.PanelWindowTop = Top;
-            });
+            SaveCardPositionFromWindow();
             Log.Info($"课表窗口已拉回屏幕：({Left:0},{Top:0})");
         }
         catch (Exception ex)
@@ -389,7 +389,13 @@ public partial class TimetablePanelWindow : Window
         ApplyPanelHalo();
         ApplyPanelMode();
         RefreshAll(force: true);
-        if (!_focusActive) RestoreTimetableAtClassEnd();
+        if (!_focusActive)
+        {
+            // v1.15 U9：ClassEnded 事件若丢失，从专注退出时也要按“下课后课表显示+展开”的规则自愈：
+            // 置位后由 RestoreTimetableAtClassEnd 检查 ShowTimetablePanel/TimetableExpanded/_folded，必要时恢复。
+            _pendingClassEndRestore = true;
+            RestoreTimetableAtClassEnd();
+        }
         Log.Info(focus ? "课表进入专注便签态" : "课表退出专注便签态，恢复原位置/白底");
     }
 
@@ -518,6 +524,19 @@ public partial class TimetablePanelWindow : Window
         _dragStartCursor = GetCursorDip();
         _dragStartLeft = Left;
         _dragStartTop = Top;
+        _hasDragLastCursorPhys = NativeMethods.GetCursorPos(out _dragLastCursorPhys);
+        _hasDragStartPhys = false;
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (NativeMethods.TryGetWindowRect(hwnd, out var startRect))
+            {
+                _dragStartPhysLeft = startRect.Left;
+                _dragStartPhysTop = startRect.Top;
+                _hasDragStartPhys = true;
+            }
+        }
+        catch { _hasDragStartPhys = false; }
         TouchActivity();
         // 点击面板不允许把面板抬到宠物窗口上方
         Dispatcher.BeginInvoke(new Action(ReassertBelowPet), DispatcherPriority.Input);
@@ -542,8 +561,25 @@ public partial class TimetablePanelWindow : Window
                 _captureHost = sender as FrameworkElement;
                 try { _captureHost?.CaptureMouse(); } catch { /* ignore */ }
             }
-            Left = Math.Round(_dragStartLeft + dx);
-            Top = Math.Round(_dragStartTop + dy);
+            // v1.15 U13：优先按物理光标位移 + 窗口实际物理位置增量移动（跨不同缩放屏不跳变），
+            // 再按窗口当前所在显示器 DPI 换成 WPF 的 Left/Top；原生 API 失败时回退旧的 DIP 光标换算。
+            if (_hasDragLastCursorPhys && NativeMethods.GetCursorPos(out var cursorPhys)
+                && NativeMethods.TryGetWindowRect(new WindowInteropHelper(this).Handle, out var rect))
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var sx = dpi.DpiScaleX > 0.01 ? dpi.DpiScaleX : 1;
+                var sy = dpi.DpiScaleY > 0.01 ? dpi.DpiScaleY : 1;
+                var (left, top) = NativeMethods.ComputeDragDip(rect.Left, rect.Top,
+                    _dragLastCursorPhys.X, _dragLastCursorPhys.Y, cursorPhys.X, cursorPhys.Y, sx, sy);
+                Left = left;
+                Top = top;
+                _dragLastCursorPhys = cursorPhys;
+            }
+            else
+            {
+                Left = Math.Round(_dragStartLeft + dx);
+                Top = Math.Round(_dragStartTop + dy);
+            }
             e.Handled = true;
         }
         catch (Exception ex)
@@ -685,26 +721,33 @@ public partial class TimetablePanelWindow : Window
         Dispatcher.BeginInvoke(new Action(ReassertBelowPet), DispatcherPriority.Background);
         if (!moved) return;
 
-        var work = SystemParameters.WorkArea;
         if (cancel)
         {
-            Left = _dragStartLeft;
-            Top = _dragStartTop;
+            // v1.15 U13：优先按拖起点记录的物理位置还原（跨缩放屏后 DIP 口径不同，不能直接回写旧 DIP）。
+            if (_hasDragStartPhys) PlaceWindowAtPhysical(_dragStartPhysLeft, _dragStartPhysTop);
+            else
+            {
+                Left = _dragStartLeft;
+                Top = _dragStartTop;
+            }
             return;
         }
 
+        // v1.15 U13：按窗口当前所在显示器的工作区（DIP + 该屏缩放）夹取/保存。
+        var work = GetCurrentMonitorWorkDip();
         if (_focusActive)
         {
             var (x, y) = FocusNoteLayout.ClampFreePosition(Left, Top, ActualWidth, ActualHeight,
                 work.Left, work.Top, work.Right, work.Bottom);
             Left = x;
             Top = y;
+            // 自由便签位置存“相对目标屏工作区左上角”的 DIP 偏移，换屏/重启后仍还原到同一相对位置。
             SettingsService.Update(s =>
             {
-                s.FocusNoteFreeLeft = x;
-                s.FocusNoteFreeTop = y;
+                s.FocusNoteFreeLeft = x - work.Left;
+                s.FocusNoteFreeTop = y - work.Top;
             });
-            Log.Info($"自由便签位置已保存：X={x:0}, Y={y:0}");
+            Log.Info($"自由便签位置已保存：相对工作区 X={x - work.Left:0}, Y={y - work.Top:0}");
         }
         else
         {
@@ -712,14 +755,8 @@ public partial class TimetablePanelWindow : Window
             var clampedTop = Math.Clamp(Top, work.Top, Math.Max(work.Top, work.Bottom - ActualHeight));
             Left = Math.Round(clampedLeft);
             Top = Math.Round(clampedTop);
-            _windowLeft = Left;
-            _windowTop = Top;
-            _hasWindowPosition = true;
-            SettingsService.Update(s =>
-            {
-                s.PanelWindowLeft = Math.Round(Left);
-                s.PanelWindowTop = Math.Round(Top);
-            });
+            // 位置写回为规范 DIP（物理 ÷ 主屏缩放），重启后还原到同一物理位置。
+            SaveCardPositionFromWindow();
             Log.Info($"课表窗口位置已保存：X={Left:0}, Y={Top:0}");
         }
     }
@@ -731,6 +768,9 @@ public partial class TimetablePanelWindow : Window
             var fallback = Mouse.GetPosition(this);
             return new Point(Left + fallback.X, Top + fallback.Y);
         }
+        // v1.15 U13：全局光标按它所在显示器的 DPI 换算成该屏 DIP（WPF 坐标口径），不再用课表窗自身 DPI。
+        if (NativeMethods.TryGetDpiScaleAtPoint(point.X, point.Y, out var monitorSx, out var monitorSy))
+            return new Point(point.X / monitorSx, point.Y / monitorSy);
         var dpi = VisualTreeHelper.GetDpi(this);
         var sx = dpi.DpiScaleX <= 0 ? 1 : dpi.DpiScaleX;
         var sy = dpi.DpiScaleY <= 0 ? 1 : dpi.DpiScaleY;
@@ -804,6 +844,143 @@ public partial class TimetablePanelWindow : Window
         }
     }
 
+    // =========================================================================
+    // v1.15 U13：多显示器 / DPI 定位辅助
+    // =========================================================================
+
+    /// <summary>主屏 DPI 缩放（规范 DIP 的基准）；原生 API 不可用时回退系统 DPI，再失败按 1.0。</summary>
+    private static (double X, double Y) GetPrimaryScale()
+    {
+        if (NativeMethods.TryGetPrimaryMonitorWorkArea(out var primary)) return (primary.ScaleX, primary.ScaleY);
+        NativeMethods.GetPrimaryDpiScale(out var sx, out var sy);
+        return (sx, sy);
+    }
+
+    /// <summary>物理像素 → 规范 DIP（含两位小数，避免跨重启累计误差）。</summary>
+    private static double ToCanonicalDip(double physical, double primaryScale)
+        => Math.Round(NativeMethods.PhysicalToDip(physical, primaryScale), 2);
+
+    /// <summary>取课表窗当前所在显示器的工作区；原生 API 不可用时回退主屏工作区（旧逻辑）。</summary>
+    private NativeMethods.MonitorWorkArea GetWindowMonitorOrPrimary()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && NativeMethods.TryGetMonitorWorkAreaAtWindow(hwnd, out var area) && area.IsValid) return area;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取课表窗所在显示器失败，回退主屏：{ex.Message}");
+        }
+        return GetPrimaryMonitorFallback();
+    }
+
+    /// <summary>主屏工作区回退（SystemParameters.WorkArea 已是 DIP，经统一结构换算后 DIP 结果与旧版一致）。</summary>
+    private static NativeMethods.MonitorWorkArea GetPrimaryMonitorFallback()
+    {
+        var fallback = SystemParameters.WorkArea;
+        NativeMethods.GetPrimaryDpiScale(out var sx, out var sy);
+        return NativeMethods.CreateMonitorWorkArea(IntPtr.Zero, true,
+            fallback.Left * sx, fallback.Top * sy, fallback.Right * sx, fallback.Bottom * sy, sx, sy);
+    }
+
+    /// <summary>当前窗口所在显示器的 DIP 工作区（与窗口 Left/Top/Width/Height 同一坐标口径）。</summary>
+    private Rect GetCurrentMonitorWorkDip()
+    {
+        var area = GetWindowMonitorOrPrimary();
+        return new Rect(area.DipLeft, area.DipTop, area.DipWidth, area.DipHeight);
+    }
+
+    /// <summary>读取窗口当前物理位置；取不到时用 WPF Left/Top × 窗口当前 DPI 估算。</summary>
+    private (double Left, double Top) GetWindowPhysicalPosition()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && NativeMethods.TryGetWindowRect(hwnd, out var rect)) return (rect.Left, rect.Top);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取课表窗物理位置失败：{ex.Message}");
+        }
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var sx = dpi.DpiScaleX > 0.01 ? dpi.DpiScaleX : 1;
+        var sy = dpi.DpiScaleY > 0.01 ? dpi.DpiScaleY : 1;
+        return (Left * sx, Top * sy);
+    }
+
+    /// <summary>把窗口移到指定物理像素左上角。WPF 的 Left/Top = 物理 ÷ 窗口当前 DPI；跨缩放屏切换 DPI 后按实际窗口矩形校正。</summary>
+    private void PlaceWindowAtPhysical(double physLeft, double physTop)
+    {
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var sx = dpi.DpiScaleX > 0.01 ? dpi.DpiScaleX : 1;
+                var sy = dpi.DpiScaleY > 0.01 ? dpi.DpiScaleY : 1;
+                Left = physLeft / sx;
+                Top = physTop / sy;
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                if (!NativeMethods.TryGetWindowRect(hwnd, out var rect)) return;
+                if (Math.Abs(rect.Left - physLeft) <= 1.0 && Math.Abs(rect.Top - physTop) <= 1.0) return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"按物理坐标放置课表窗失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>用窗口当前实际物理位置刷新规范 DIP 记录（不写设置）。</summary>
+    private void SyncCardPositionFromWindow()
+    {
+        var primary = GetPrimaryScale();
+        var (physLeft, physTop) = GetWindowPhysicalPosition();
+        _windowLeft = ToCanonicalDip(physLeft, primary.X);
+        _windowTop = ToCanonicalDip(physTop, primary.Y);
+        _hasWindowPosition = true;
+    }
+
+    /// <summary>把窗口当前物理位置写回 PanelWindowLeft/Top（规范 DIP）并同步内存记录。</summary>
+    private void SaveCardPositionFromWindow()
+    {
+        var primary = GetPrimaryScale();
+        var (physLeft, physTop) = GetWindowPhysicalPosition();
+        var left = ToCanonicalDip(physLeft, primary.X);
+        var top = ToCanonicalDip(physTop, primary.Y);
+        _windowLeft = left;
+        _windowTop = top;
+        _hasWindowPosition = true;
+        SettingsService.Update(s =>
+        {
+            s.PanelWindowLeft = left;
+            s.PanelWindowTop = top;
+        });
+    }
+
+    /// <summary>
+    /// v1.15 U13：把规范 DIP 位置换成物理坐标，选目标显示器（期望左上角所在屏；不可达时取最近屏；取不到用窗口当前屏），
+    /// 夹进目标屏物理工作区（窗口物理尺寸 = DIP 尺寸 × 目标屏缩放），返回最终物理左上角、目标屏及是否发生了夹取位移。
+    /// </summary>
+    private (double PhysLeft, double PhysTop, NativeMethods.MonitorWorkArea Target, bool Moved) ClampCardPhysicalPosition(
+        double canonicalLeft, double canonicalTop, double windowDipWidth, double windowDipHeight)
+    {
+        var primary = GetPrimaryScale();
+        var current = GetWindowMonitorOrPrimary();
+        var desiredPhysLeft = NativeMethods.DipToPhysical(canonicalLeft, primary.X);
+        var desiredPhysTop = NativeMethods.DipToPhysical(canonicalTop, primary.Y);
+        var target = NativeMethods.TryGetMonitorWorkAreaAtPoint((int)Math.Round(desiredPhysLeft), (int)Math.Round(desiredPhysTop), out var atPoint) && atPoint.IsValid
+            ? atPoint
+            : current;
+        var (physLeft, physTop) = NativeMethods.ClampWindowPhysicalPosition(desiredPhysLeft, desiredPhysTop,
+            windowDipWidth * target.ScaleX, windowDipHeight * target.ScaleY, target);
+        var moved = Math.Abs(physLeft - desiredPhysLeft) > 0.5 * target.ScaleX
+                    || Math.Abs(physTop - desiredPhysTop) > 0.5 * target.ScaleY;
+        return (physLeft, physTop, target, moved);
+    }
+
     private void ApplyCardLayout(Core.Settings.AppSettings settings)
     {
         var scale = Math.Clamp(settings.PanelScale, 0.4, 4.0);
@@ -834,12 +1011,15 @@ public partial class TimetablePanelWindow : Window
             Height = windowH;
         }
 
-        // 位置：优先用户拖动保存的位置；首次自动放在工作区右下、宠物上方
-        var work = SystemParameters.WorkArea;
+        // 位置（v1.15 U13/D7）：_windowLeft/_windowTop 与 PanelWindowLeft/Top 均为规范 DIP
+        // （屏幕物理坐标 ÷ 主屏 DPI 缩放），保存/重启后按物理像素还原到同一位置。
+        // 优先用户拖动保存的位置；首次自动放在当前显示器工作区右下、宠物上方（与原行为一致）。
+        var primaryScale = GetPrimaryScale();
+        var savedLeft = settings.PanelWindowLeft;
+        var savedTop = settings.PanelWindowTop;
+        var hasSaved = savedLeft is not null || savedTop is not null;
         if (!_hasWindowPosition)
         {
-            var savedLeft = settings.PanelWindowLeft;
-            var savedTop = settings.PanelWindowTop;
             if (savedLeft is { } sl && savedTop is { } st)
             {
                 _windowLeft = sl;
@@ -847,19 +1027,46 @@ public partial class TimetablePanelWindow : Window
             }
             else
             {
+                var current = GetWindowMonitorOrPrimary();
                 var petH = 134 * Math.Clamp(settings.PetScale, 0.2, 5.0);
-                _windowLeft = work.Right - windowW - ScreenEdge;
-                // 面板底边 = 宠物窗顶边 − 24；宠物窗顶边 = 工作区底 − petBoxH − 48（宠物窗 24 边距留白 ×2）\n                _windowTop = work.Bottom - petH - 48 - ScreenEdge - windowH;
+                // 面板底边 = 宠物窗顶边 − ScreenEdge；宠物窗顶边 = 工作区底 − petH − 48（宠物窗上下各 24 边距留白）。
+                var defaultLeftDip = current.DipRight - windowW - ScreenEdge;
+                var defaultTopDip = current.DipBottom - petH - 48 - ScreenEdge - windowH;
+                _windowLeft = ToCanonicalDip(NativeMethods.DipToPhysical(defaultLeftDip, current.ScaleX), primaryScale.X);
+                _windowTop = ToCanonicalDip(NativeMethods.DipToPhysical(defaultTopDip, current.ScaleY), primaryScale.Y);
             }
             _hasWindowPosition = true;
         }
 
-        var left = Math.Clamp(_windowLeft, work.Left, Math.Max(work.Left, work.Right - windowW));
-        var top = Math.Clamp(_windowTop, work.Top, Math.Max(work.Top, work.Bottom - windowH));
-        Left = Math.Round(left);
-        Top = Math.Round(top);
-        _windowLeft = Left;
-        _windowTop = Top;
+        var (clampedPhysLeft, clampedPhysTop, _, movedByClamp) = ClampCardPhysicalPosition(_windowLeft, _windowTop, windowW, windowH);
+        PlaceWindowAtPhysical(clampedPhysLeft, clampedPhysTop);
+        var newLeft = ToCanonicalDip(clampedPhysLeft, primaryScale.X);
+        var newTop = ToCanonicalDip(clampedPhysTop, primaryScale.Y);
+        _windowLeft = newLeft;
+        _windowTop = newTop;
+
+        // v1.15 D7：窗口已被用户定位过（保存过设置）或发生实际夹取位移时，把夹取后的 DIP 写回设置。
+        // 只在相对已保存位置差值 > 0.5 DIP 时 Update 一次；先同步内存，Update 触发的重入布局差值≈0 不再写，也不递归调用 ApplyLayout。
+        if (ShouldPersistCardPosition(hasSaved, movedByClamp, newLeft, newTop, savedLeft, savedTop))
+        {
+            SettingsService.Update(s =>
+            {
+                s.PanelWindowLeft = newLeft;
+                s.PanelWindowTop = newTop;
+            });
+        }
+    }
+
+    /// <summary>
+    /// v1.15 D7：是否需要把夹取后的 DIP 位置写回设置——窗口已被用户定位过（保存过设置）或确实发生了夹取位移，
+    /// 且与已保存值的差值 &gt; 0.5 DIP。纯函数，便于单测。
+    /// </summary>
+    internal static bool ShouldPersistCardPosition(bool hasSaved, bool movedByClamp, double newLeft, double newTop, double? savedLeft, double? savedTop)
+    {
+        if (!hasSaved && !movedByClamp) return false;
+        var diffLeft = savedLeft is { } sl ? Math.Abs(sl - newLeft) : double.MaxValue;
+        var diffTop = savedTop is { } st ? Math.Abs(st - newTop) : double.MaxValue;
+        return diffLeft > 0.5 || diffTop > 0.5;
     }
 
     private void ApplyNoteMode(Core.Settings.AppSettings settings)
@@ -867,15 +1074,22 @@ public partial class TimetablePanelWindow : Window
         CardMarginHost.Visibility = Visibility.Collapsed;
         NoteHost.Visibility = Visibility.Visible;
 
-        var placement = CurrentPlacement();
-        var isFree = placement == FocusNotePlacement.Free;
-        if (!isFree && (_qaFreeOverride is null))
-        {
-            // 非 Free 时禁止拖动
-        }
+        // v1.15 U13：便签贴在课表窗当前所在显示器上（进入专注前课表窗位于哪块屏，就贴那块屏的边角）。
+        var work = GetCurrentMonitorWorkDip();
+        // v1.15 U8：先套用当前两行文字，再按文字量厚度算几何，保证进入专注态时厚度与文字一致；
+        // 这里由本方法统一重排，文字套用不再回头重排（避免一次多余的重复计算）。
+        ApplyNoteText(relayoutOnChange: false);
+        ApplyNoteGeometry(settings, work);
+    }
 
+    /// <summary>
+    /// v1.15 U8：按当前两行文字量出厚度并计算便签几何（窗口尺寸/位置、NoteHost 尺寸、文字层布局）。
+    /// ApplyNoteMode 与 ApplyNoteText 检测到 1↔2 行文本变化后共用；本方法只改尺寸与布局，不回头改文字。
+    /// </summary>
+    private void ApplyNoteGeometry(Core.Settings.AppSettings settings, Rect work)
+    {
+        var placement = CurrentPlacement();
         // 先按比例估算长度，用文本量出厚度后再算最终几何（便笺纸：紧凑 1~2 行）
-        var work = SystemParameters.WorkArea;
         var estimatedLength = FocusNoteLayout.ComputeLength(work.Width, work.Height, settings.FocusNoteLengthPercent);
         var textW = Math.Max(60, estimatedLength - FocusNoteStickyStyle.TextPadding * 2);
         NoteTextPanel.Measure(new Size(textW, double.PositiveInfinity));
@@ -889,15 +1103,13 @@ public partial class TimetablePanelWindow : Window
         Height = Math.Max(1, Math.Round(geometry.Height));
         Left = Math.Round(geometry.Left);
         Top = Math.Round(geometry.Top);
-        _windowLeft = Left;
-        _windowTop = Top;
+        // 注意：便签态不改写 _windowLeft/_windowTop（那是普通卡片的位置，退出专注后课表要回到原位置）。
 
         // Canvas 子元素不会自动拉伸：便签层必须显式铺满窗口
         NoteHost.Width = Width;
         NoteHost.Height = Height;
 
         LayoutNoteLayers(geometry);
-        ApplyNoteText();
     }
 
     private FocusNotePlacement CurrentPlacement()
@@ -909,7 +1121,10 @@ public partial class TimetablePanelWindow : Window
     private (double? X, double? Y) ResolveFreePosition(Core.Settings.AppSettings settings, Rect work)
     {
         if (_qaFreeOverride is { } qa) return (qa.X, qa.Y);
-        return (settings.FocusNoteFreeLeft, settings.FocusNoteFreeTop);
+        // v1.15 U13：FocusNoteFreeLeft/Top 存的是相对目标显示器工作区左上角的 DIP 偏移（跨屏/重启后仍贴同一相对位置）。
+        if (settings.FocusNoteFreeLeft is { } left && settings.FocusNoteFreeTop is { } top)
+            return (work.Left + left, work.Top + top);
+        return (null, null);
     }
 
     /// <summary>
@@ -972,7 +1187,7 @@ public partial class TimetablePanelWindow : Window
         }
     }
 
-    private void ApplyNoteText()
+    private void ApplyNoteText(bool relayoutOnChange = true)
     {
         if (!_focusActive) return;
         try
@@ -1006,10 +1221,30 @@ public partial class TimetablePanelWindow : Window
             NoteLine1.Text = line1;
             NoteLine2.Text = line2;
             NoteLine2.Visibility = string.IsNullOrEmpty(line2) ? Visibility.Collapsed : Visibility.Visible;
+            if (relayoutOnChange) RelayoutNoteAfterTextChanged();
         }
         catch (Exception ex)
         {
             Log.Warn($"刷新专注便签文字失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>v1.15 U8：1↔2 行文本切换会改变便签厚度，重新测量并更新 NoteHost/NoteTextHost 尺寸与位置（不回头改文字，避免递归）。</summary>
+    private void RelayoutNoteAfterTextChanged()
+    {
+        if (!_initialized || !_focusActive || _relayoutingNote) return;
+        _relayoutingNote = true;
+        try
+        {
+            ApplyNoteGeometry(Settings, GetCurrentMonitorWorkDip());
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"重算专注便签厚度失败：{ex.Message}");
+        }
+        finally
+        {
+            _relayoutingNote = false;
         }
     }
 
@@ -1193,6 +1428,7 @@ public partial class TimetablePanelWindow : Window
             {
                 _eggDdayName = ddayInfo.Name;
                 _eggDdayBase = ddayInfo.DaysLeft;
+                _eggDdayColor = ddayInfo.Color;
             }
             if (!_eggHasPrimary && !_eggHasSchool && !_eggHasDday) return;
             _eggActive = true;
@@ -1339,23 +1575,38 @@ public partial class TimetablePanelWindow : Window
 
         if (_eggHasDday)
         {
-            lines.Add(new[]
-            {
-                new HaloSegment($"距{_eggDdayName} ", _fontLight, 10.5, PanelNormal),
-                new HaloSegment($"{ddayDays} 天", _fontBold, 13, FrozenBrush("#FF6B6B"), FontWeights.Bold)
-            });
+            // v1.15 U12：彩蛋 D-Day 与正常信息行共用颜色解析（设置里的颜色），不再写死 #FF6B6B。
+            lines.Add(BuildCountdownDaysLine(_eggDdayName, ddayDays, _eggDdayColor));
         }
         else if (Settings.ShowCountdownOnPet)
         {
             var d = PetUiFormatter.NextCountdown(Settings.CountdownEvents, DateOnly.FromDateTime(_previewTime ?? DateTime.Now));
-            if (d is { } dd)
-            {
-                if (dd.IsToday) lines.Add(new[] { new HaloSegment(dd.Text, _fontBold, 13, FrozenBrush(dd.Color), FontWeights.Bold) });
-                else lines.Add(new[] { new HaloSegment($"距{dd.Name} ", _fontLight, 10.5, PanelNormal), new HaloSegment($"{dd.DaysLeft} 天", _fontBold, 13, FrozenBrush(dd.Color), FontWeights.Bold) });
-            }
+            if (d is { } dd) lines.Add(BuildCountdownLine(dd));
         }
         InfoBody.SetLines(lines);
     }
+
+    /// <summary>v1.15 U12：倒计时强调色（取设置里的颜色，未填/非法时回退 #FF6B6B），彩蛋与正常信息行共用。</summary>
+    private static SolidColorBrush CountdownBrush(string? color)
+    {
+        var brush = new SolidColorBrush(ParseColor(color, Color.FromRgb(0xFF, 0x6B, 0x6B)));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>v1.15 U12：正常倒计时行（今天 / 距某天 N 天），颜色取设置。</summary>
+    private IReadOnlyList<HaloSegment> BuildCountdownLine(CountdownLine dday)
+        => dday.IsToday
+            ? new[] { new HaloSegment(dday.Text, _fontBold, 13, CountdownBrush(dday.Color), FontWeights.Bold) }
+            : BuildCountdownDaysLine(dday.Name, dday.DaysLeft, dday.Color);
+
+    /// <summary>v1.15 U12：彩蛋倒计时行（天数用彩蛋当前值），与 <see cref="BuildCountdownLine"/> 共用颜色与字号。</summary>
+    private IReadOnlyList<HaloSegment> BuildCountdownDaysLine(string name, int daysLeft, string? color)
+        => new[]
+        {
+            new HaloSegment($"距{name} ", _fontLight, 10.5, PanelNormal),
+            new HaloSegment($"{daysLeft} 天", _fontBold, 13, CountdownBrush(color), FontWeights.Bold)
+        };
 
     private void RefreshInfo(ScheduleSnapshot snapshot, TimeSpan? overrun)
     {
@@ -1417,16 +1668,7 @@ public partial class TimetablePanelWindow : Window
             : null;
         if (countdown is { } dday)
         {
-            var accent = new SolidColorBrush(ParseColor(dday.Color, Color.FromRgb(0xFF, 0x6B, 0x6B)));
-            accent.Freeze();
-            if (dday.IsToday)
-                lines.Add(new[] { new HaloSegment(dday.Text, _fontBold, 13, accent, FontWeights.Bold) });
-            else
-                lines.Add(new[]
-                {
-                    new HaloSegment($"距{dday.Name} ", _fontLight, 10.5, PanelNormal),
-                    new HaloSegment($"{dday.DaysLeft} 天", _fontBold, 13, accent, FontWeights.Bold)
-                });
+            lines.Add(BuildCountdownLine(dday));
         }
 
         InfoBody.SetLines(lines);
@@ -1782,5 +2024,3 @@ public partial class TimetablePanelWindow : Window
         catch { return fallback; }
     }
 }
-
-

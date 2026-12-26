@@ -68,10 +68,23 @@
             <Setter Property="Margin" Value="14,7,10,3" />
         </Style>
 
+        <!-- v1.15.0：键盘焦点圈（滑块 Tab 聚焦时显示）。 -->
+        <Style x:Key="FocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Margin="-3" Stroke="#317FFF" StrokeThickness="2" StrokeDashArray="1 1"
+                                   RadiusX="7" RadiusY="7" SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Win11 风格滑块 -->
         <Style x:Key="Menu.Slider" TargetType="Slider">
             <Setter Property="Height" Value="24" />
-            <Setter Property="Focusable" Value="False" />
+            <!-- v1.15.0：允许 Tab 聚焦，方向键可微调。 -->
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
@@ -260,10 +273,10 @@
                 </StackPanel>
 
 
-                <!-- 按钮透明度 -->
+                <!-- 按钮常态透明度 -->
                 <StackPanel Margin="12,5,12,3">
                     <Grid Margin="0,0,0,1">
-                        <TextBlock Text="按钮透明度" FontSize="12" Foreground="#1F2329" VerticalAlignment="Center" />
+                        <TextBlock Text="按钮常态透明度" FontSize="12" Foreground="#1F2329" VerticalAlignment="Center" />
                         <TextBlock x:Name="ButtonOpacityValue" HorizontalAlignment="Right" VerticalAlignment="Center"
                                    FontFamily="{StaticResource Font.Medium}" FontSize="12" Foreground="#317FFF" />
                     </Grid>
@@ -346,14 +359,12 @@
                 <Border Height="1" Background="#EDF1F8" Margin="6,5,6,5" />
 
                 <Button x:Name="MenuExit" Style="{StaticResource Menu.Danger}" Click="OnExitClick">
-                    <TextBlock Text="杀死整个程序" Foreground="#E5484D" />
+                    <TextBlock Text="退出 ClassPilot" Foreground="#E5484D" />
                 </Button>
             </StackPanel>
             </ScrollViewer>
         </Border>
     </Grid>
 </Window>
-
-
 
 

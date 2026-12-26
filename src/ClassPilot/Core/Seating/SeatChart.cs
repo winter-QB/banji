@@ -41,6 +41,11 @@ public sealed class SeatAssignment
     public int Row { get; set; }
     public string StudentKey { get; set; } = "";
     public string StudentName { get; set; } = "";
+
+    public SeatAssignment Clone() => new()
+    {
+        Column = Column, Row = Row, StudentKey = StudentKey, StudentName = StudentName
+    };
 }
 
 public sealed class GuardianSeatAssignment
@@ -49,6 +54,11 @@ public sealed class GuardianSeatAssignment
     public int Slot { get; set; }
     public string StudentKey { get; set; } = "";
     public string StudentName { get; set; } = "";
+
+    public GuardianSeatAssignment Clone() => new()
+    {
+        Side = Side, Slot = Slot, StudentKey = StudentKey, StudentName = StudentName
+    };
 }
 
 /// <summary>座位表持久化设置。放在 AppSettings.SeatChart 里，随 settings.json 一起保存。</summary>
@@ -111,8 +121,45 @@ public sealed class SeatChartSettings
             LayoutPattern = "6|54|32|1";
             cols = SeatChartLogic.ParseColumns(LayoutPattern);
         }
+        foreach (var s in Seats)
+        {
+            s.StudentKey = (s.StudentKey ?? "").Trim();
+            s.StudentName = (s.StudentName ?? "").Trim();
+        }
+        foreach (var g in GuardianSeats)
+        {
+            g.Side = (g.Side ?? "").Trim().ToLowerInvariant();
+            g.StudentKey = (g.StudentKey ?? "").Trim();
+            g.StudentName = (g.StudentName ?? "").Trim();
+        }
         Seats.RemoveAll(s => s.Column < 0 || s.Column >= cols.Count || s.Row < 0 || s.Row >= RowCount);
+        // 去掉没有学生信息的空座位记录
+        Seats.RemoveAll(s => string.IsNullOrWhiteSpace(s.StudentKey) && string.IsNullOrWhiteSpace(s.StudentName));
         GuardianSeats.RemoveAll(s => s.Slot < 0 || s.Slot >= 3 || (s.Side != "left" && s.Side != "right"));
+        GuardianSeats.RemoveAll(s => string.IsNullOrWhiteSpace(s.StudentKey) && string.IsNullOrWhiteSpace(s.StudentName));
+        // 同一坐标只保留先出现的一条（导入/手改 JSON 产生重复时以先出现者为准）
+        DeduplicateByFirst(Seats, s => s.Column + ":" + s.Row);
+        // 同一学生只坐一个主座位，重复安排时保留先出现的座位
+        DeduplicateByFirst(Seats, s => string.IsNullOrWhiteSpace(s.StudentKey) ? "N:" + s.StudentName : "I:" + s.StudentKey);
+        // 护法位：同一侧同一槽位、同一学生都只保留先出现的一条
+        DeduplicateByFirst(GuardianSeats, s => s.Side + ":" + s.Slot);
+        DeduplicateByFirst(GuardianSeats, s => string.IsNullOrWhiteSpace(s.StudentKey) ? "N:" + s.StudentName : "I:" + s.StudentKey);
+    }
+
+    /// <summary>按 key 去重，保留列表中先出现的那一条（顺序不变）。</summary>
+    private static void DeduplicateByFirst<T>(List<T> list, Func<T, string> keySelector)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var kept = new List<T>(list.Count);
+        foreach (var item in list)
+        {
+            if (seen.Add(keySelector(item))) kept.Add(item);
+        }
+        if (kept.Count != list.Count)
+        {
+            list.Clear();
+            list.AddRange(kept);
+        }
     }
 }
 
@@ -120,6 +167,47 @@ public sealed class SeatColumnInfo
 {
     public int Number { get; set; }
     public int GroupIndex { get; set; }
+}
+
+/// <summary>
+/// 座位表撤销快照：只保存“座位安排”（花名册、布局、排数、轮换方向、主座位、护法位）。
+/// 提醒设置、讲台方向、护法开关/人数属于偏好，不进撤销栈，撤销时保持当前值。
+/// </summary>
+public sealed class SeatArrangementSnapshot
+{
+    public string RosterId { get; init; } = "";
+    public string LayoutPattern { get; init; } = "";
+    public int RowCount { get; init; }
+    public SeatOverallDirection ColumnDirection { get; init; }
+    public SeatRowMode RowMode { get; init; }
+    public SeatRowDirection RowDirection { get; init; }
+    public List<SeatAssignment> Seats { get; init; } = new();
+    public List<GuardianSeatAssignment> GuardianSeats { get; init; } = new();
+
+    public static SeatArrangementSnapshot Capture(SeatChartSettings cfg) => new()
+    {
+        RosterId = cfg.RosterId,
+        LayoutPattern = cfg.LayoutPattern,
+        RowCount = cfg.RowCount,
+        ColumnDirection = cfg.ColumnDirection,
+        RowMode = cfg.RowMode,
+        RowDirection = cfg.RowDirection,
+        Seats = cfg.Seats.Select(s => s.Clone()).ToList(),
+        GuardianSeats = cfg.GuardianSeats.Select(g => g.Clone()).ToList()
+    };
+
+    /// <summary>把快照里的座位安排写回 cfg；不修改提醒/讲台/护法开关，调用方随后 Normalize 并刷新预览。</summary>
+    public void RestoreTo(SeatChartSettings cfg)
+    {
+        cfg.RosterId = RosterId;
+        cfg.LayoutPattern = LayoutPattern;
+        cfg.RowCount = RowCount;
+        cfg.ColumnDirection = ColumnDirection;
+        cfg.RowMode = RowMode;
+        cfg.RowDirection = RowDirection;
+        cfg.Seats = Seats.Select(s => s.Clone()).ToList();
+        cfg.GuardianSeats = GuardianSeats.Select(g => g.Clone()).ToList();
+    }
 }
 
 public static class SeatChartLogic
@@ -219,10 +307,18 @@ public static class SeatChartLogic
             var row = kv.Key.Row;
             var s = kv.Value;
 
-            if (cfg.ColumnDirection == SeatOverallDirection.Right)
-                col = (col + 1 + cols.Count) % cols.Count;
-            else if (cfg.ColumnDirection == SeatOverallDirection.Left)
-                col = (col - 1 + cols.Count) % cols.Count;
+            // “左右换列”只在同一桌组（两个过道之间）内循环轮换，跨过道会打乱固定分组。
+            // ParseColumns 中同一组的列一定是连续下标，因此先找组区间，再组内取模。
+            if (cfg.ColumnDirection is SeatOverallDirection.Right or SeatOverallDirection.Left)
+            {
+                var groupStart = col;
+                while (groupStart > 0 && cols[groupStart - 1].GroupIndex == cols[col].GroupIndex) groupStart--;
+                var groupEnd = col + 1;
+                while (groupEnd < cols.Count && cols[groupEnd].GroupIndex == cols[col].GroupIndex) groupEnd++;
+                var size = groupEnd - groupStart;
+                var delta = cfg.ColumnDirection == SeatOverallDirection.Right ? 1 : -1;
+                col = groupStart + (((col - groupStart + delta) % size + size) % size);
+            }
 
             if (cfg.RowMode == SeatRowMode.Overall)
             {
@@ -232,9 +328,14 @@ public static class SeatChartLogic
             else if (cfg.RowMode == SeatRowMode.Front3Back4)
             {
                 var delta = cfg.RowDirection == SeatRowDirection.Backward ? 1 : -1;
-                if (row < 3 && cfg.RowCount >= 3)
-                    row = ((row + delta) % 3 + 3) % 3;
-                else if (row >= 3 && cfg.RowCount > 3)
+                // 前 3 排一组、后 4 排（3 排之后的所有排）一组，各自内部循环；
+                // 总排数 ≤3 时没有“后排”，全部排作为一个整体轮换（总排数 1 时等价于不动）。
+                if (row < 3)
+                {
+                    var frontCount = Math.Min(3, cfg.RowCount);
+                    row = ((row + delta) % frontCount + frontCount) % frontCount;
+                }
+                else
                 {
                     var count = cfg.RowCount - 3;
                     row = 3 + (((row - 3 + delta) % count + count) % count);

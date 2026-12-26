@@ -15,6 +15,9 @@ public partial class RosterWindow : Window
 {
     private readonly ObservableCollection<RosterListItem> _items = new();
     private readonly ObservableCollection<Student> _students = new();
+    // 编辑副本 → 载入时该行对应花名册学生的原始 Key；保存时按原始顺序写回，避免排序模式打乱原始顺序
+    private readonly Dictionary<Student, string> _originalKeys = new(ReferenceEqualityComparer.Instance);
+    private readonly List<string> _originalOrder = new();
     private bool _suppressEvents;
     private bool _initialized;
     private bool _subscribed;
@@ -159,9 +162,21 @@ public partial class RosterWindow : Window
                 _ => 0
             };
 
+            // 只把花名册学生的“副本”放进表格：未点“保存修改”的编辑只在副本里，不会渗漏到已落盘/共享对象
             _students.Clear();
+            _originalKeys.Clear();
+            _originalOrder.Clear();
+            _originalOrder.AddRange(roster.Students
+                .Where(s => s is not null && s.IsValid)
+                .Select(s => s.Key)
+                .Distinct(StringComparer.Ordinal));
             var sorted = roster.SortedStudents();
-            foreach (var student in sorted) _students.Add(student);
+            foreach (var student in sorted)
+            {
+                var copy = student.Clone();
+                _originalKeys[copy] = student.Key;
+                _students.Add(copy);
+            }
 
             // 刷新后恢复之前选中的学生（加减积分会触发 Changed → 刷新，选中不能丢）
             Student? restore = null;
@@ -210,7 +225,8 @@ public partial class RosterWindow : Window
     private void UpdateScoreColumnVisibility()
     {
         if (StudentGrid.Columns.Count < 3) return;
-        StudentGrid.Columns[2].Visibility = ShowScoreCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        // 成绩列始终显示（原“显示成绩列”开关没有持久化字段，已移除以免误导）
+        StudentGrid.Columns[2].Visibility = Visibility.Visible;
     }
 
     // =========================================================================
@@ -276,19 +292,16 @@ public partial class RosterWindow : Window
             };
     }
 
-    private void OnShowScoreChanged(object sender, RoutedEventArgs e)
-    {
-        if (!_initialized) return;
-        UpdateScoreColumnVisibility();
-    }
-
     // =========================================================================
     // 课堂积分
     // =========================================================================
 
     private void OnStudentSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        _selectedStudentKey = (StudentGrid.SelectedItem as Student)?.Key;
+        var selected = StudentGrid.SelectedItem as Student;
+        _selectedStudentKey = selected is not null && _originalKeys.TryGetValue(selected, out var originalKey)
+            ? originalKey
+            : selected?.Key;
         UpdatePointsButtons();
     }
 
@@ -316,7 +329,8 @@ public partial class RosterWindow : Window
         }
 
         var rosterId = _selectedRosterId;
-        var key = student.Key;
+        // 用载入时的原始 Key 定位学生：表格里的 Id/姓名可能被改过但未保存，不能拿未保存的 Key 去匹配
+        var key = _originalKeys.TryGetValue(student, out var originalKey) ? originalKey : student.Key;
         try
         {
             Rosters.AddPoints(rosterId, key, delta); // 内部立即 Save + Changed，界面由 Changed 刷新
@@ -404,28 +418,59 @@ public partial class RosterWindow : Window
 
         StudentGrid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true);
 
-        var valid = new List<Student>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        // 以表格里的编辑副本为准校验，未保存的修改只存在于副本中
+        var byOriginalKey = new Dictionary<string, Student>(StringComparer.Ordinal);
+        var seenNewKeys = new HashSet<string>(StringComparer.Ordinal);
         var dropped = 0;
-        foreach (var student in roster.Students)
+        foreach (var student in _students)
         {
             if (student is null) continue;
             student.Id = (student.Id ?? "").Trim();
             student.Name = (student.Name ?? "").Trim();
-            if (!student.IsValid || !seen.Add(student.Key))
+            if (!student.IsValid || !seenNewKeys.Add(student.Key))
             {
                 dropped++;
                 continue;
             }
-            valid.Add(student);
+            if (!_originalKeys.TryGetValue(student, out var originalKey))
+            {
+                dropped++;
+                continue;
+            }
+            byOriginalKey[originalKey] = student;
         }
 
+        if (byOriginalKey.Count == 0)
+        {
+            MessageBox.Show(this, "请至少填写一位学生的姓名或学号。", "无法保存",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // 按花名册原始顺序组装新列表；积分取当前服务里的值，避免覆盖期间发生的加减分
+        var livePoints = roster.Students
+            .Where(s => s is not null)
+            .GroupBy(s => s.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Points, StringComparer.Ordinal);
+        var valid = new List<Student>();
+        foreach (var originalKey in _originalOrder)
+        {
+            if (!byOriginalKey.TryGetValue(originalKey, out var edited)) continue;
+            var saved = edited.Clone();
+            saved.Points = livePoints.TryGetValue(originalKey, out var points) ? points : edited.Points;
+            valid.Add(saved);
+        }
         if (valid.Count == 0)
         {
             MessageBox.Show(this, "请至少填写一位学生的姓名或学号。", "无法保存",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+
+        // 保存后若选中的学生仍有效，按新 Key 恢复选中
+        var selected = StudentGrid.SelectedItem as Student;
+        if (selected is not null && byOriginalKey.Values.Contains(selected))
+            _selectedStudentKey = selected.Key;
 
         roster.Students = valid;
         Rosters.Update(roster);

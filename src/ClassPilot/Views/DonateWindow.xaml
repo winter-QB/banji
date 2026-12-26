@@ -8,6 +8,16 @@
         Background="#F7F5EF"
         FontFamily="{StaticResource Font.Regular}"
         UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- v1.15.0：按钮改用带完整 ControlTemplate 的样式，避免只覆盖 Background 时被系统主题的悬浮/按下触发器盖回蓝底。 -->
+        <Style x:Key="Donate.Primary" TargetType="Button" BasedOn="{StaticResource Button.Form}">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Padding" Value="22,9" />
+        </Style>
+        <Style x:Key="Donate.Ghost" TargetType="Button" BasedOn="{StaticResource Button.FormGhost}">
+            <Setter Property="Padding" Value="16,9" />
+        </Style>
+    </Window.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="26,22,26,22">
             <TextBlock Text="支持 ClassPilot" FontFamily="{StaticResource Font.Bold}" FontSize="25" Foreground="#0B1B33" />
@@ -79,10 +89,10 @@
                        Text="捐赠完全自愿，金额随意；请确认收款方名称后再支付。ClassPilot 不会记录或校验任何支付信息。" />
 
             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                <Button Content="打开捐赠文件夹" Padding="16,9" Margin="0,0,10,0" Click="OnOpenFolder"
-                        Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" />
-                <Button Content="关闭" Padding="22,9" Click="OnClose"
-                        Background="#2F6BFF" Foreground="White" BorderThickness="0" />
+                <Button Content="打开捐赠文件夹" Margin="0,0,10,0" Click="OnOpenFolder"
+                        Style="{StaticResource Donate.Ghost}" />
+                <Button Content="关闭" Click="OnClose"
+                        Style="{StaticResource Donate.Primary}" />
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

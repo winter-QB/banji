@@ -164,6 +164,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -175,15 +176,18 @@
                         Margin="10,0,0,0" Click="OnOpenFolderClick" />
                 <Button Grid.Column="2" Content="刷新" Style="{StaticResource MiniGhostButton}"
                         Margin="10,0,0,0" Click="OnRefreshClick" />
+                <Button x:Name="CleanupPartsButton" Grid.Column="3" Content="清理残留" Style="{StaticResource MiniGhostButton}"
+                        Margin="10,0,0,0" Click="OnCleanupPartsClick"
+                        ToolTip="删除下载中断后留下的 .part 临时文件（点「继续下载」可断点续传，不需要时再清理）" />
 
-                <StackPanel Grid.Column="3" Margin="14,0,0,0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="4" Margin="14,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="模型目录" FontSize="10" Foreground="#9AA3AF" />
                     <TextBlock x:Name="ModelDirText" FontSize="11" Foreground="#6B7280"
                                TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <TextBlock x:Name="FooterStatusText" Grid.Column="4" Text="" FontSize="11"
-                           Foreground="#8A93A3" VerticalAlignment="Center" MaxWidth="260"
+                <TextBlock x:Name="FooterStatusText" Grid.Column="5" Text="" FontSize="11"
+                           Foreground="#8A93A3" VerticalAlignment="Center" MaxWidth="200"
                            TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             </Grid>
         </Border>

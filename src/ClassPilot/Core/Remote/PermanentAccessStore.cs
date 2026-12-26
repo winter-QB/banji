@@ -24,6 +24,13 @@ public sealed class PermanentAccessKey
 /// 永久授权密码存储（%APPDATA%\ClassPilot\remote-keys.json）。
 /// 开发者固定密码永远有效且不可删除（不对外显示）；其他密码由用户在ClassPilot 端添加，
 /// 所有者可以在自己的网页上删除自己的，班主任/开发者可以删除任意非开发者密码。
+///
+/// v1.15 安全说明（产品契约，勿破坏）：
+/// - 永久密码与一次性配对码都是 6 位数字（空间 90 万）。永久密码永久有效，登录后角色固定为 Manager
+///   （可传旨、改课、管理永久密码），这是老师远端/网页正常使用的前提，不能降权。
+/// - 开发者固定码（<see cref="DeveloperCode"/>）是**设计中预留的后门**，用于维护，不可删除、不对外显示；
+///   请勿外传，也不要在日志/接口里回显明文。
+/// - 因为空间小，防暴力猜测依赖 RemoteControlService / 中继的按 IP 限流（每分钟 10 次）与一次性码 10 分钟有效期。
 /// </summary>
 public sealed class PermanentAccessStore
 {

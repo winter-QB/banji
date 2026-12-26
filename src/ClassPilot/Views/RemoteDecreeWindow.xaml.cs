@@ -20,11 +20,14 @@ public partial class RemoteDecreeWindow : Window
     private readonly Func<string?>? _confirmReceive;
     private SystemVolume.VolumeSnapshot? _volumeSnapshot;
     private int _remaining;
+    private bool _closed;
 
     public RemoteDecreeWindow(string message, int seconds, string sender = "", string attachmentName = "",
         long attachmentSize = 0, Func<string?>? confirmReceive = null)
     {
         InitializeComponent();
+        // v1.15（R13）：在窗口显示前抓取桌面背景（与远端 AlertWindow 一致），避免把传旨窗口自身/其他弹窗抓进模糊底图。
+        CaptureBlurredBackdrop();
         MessageText.Text = message;
         _confirmReceive = confirmReceive;
         if (!string.IsNullOrWhiteSpace(sender))
@@ -52,15 +55,19 @@ public partial class RemoteDecreeWindow : Window
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
+            _closed = true;
             _timer.Stop();
             _ttsStartTimer.Stop();
             try { PlaySound(null, IntPtr.Zero, SND_PURGE); } catch { }
-            SystemSpeech.Stop();
-            RestoreDecreeVolume();
+            try { SystemSpeech.Stop(); } catch { /* ignore */ }
+            RestoreDecreeVolume(); // 幂等：朗读结束回调之后再次调用不会重复恢复
         };
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape || ((e.Key is Key.Enter or Key.Space) && Keyboard.FocusedElement is not Button))
+            // v1.15（R13）：Enter/Space 在焦点不是按钮且附件面板可见时不应误关（与远端 AlertWindow 规则一致）。
+            if (e.Key == Key.Escape || ((e.Key is Key.Enter or Key.Space) &&
+                                        Keyboard.FocusedElement is not Button &&
+                                        AttachmentPanel.Visibility != Visibility.Visible))
             {
                 Close();
                 e.Handled = true;
@@ -75,7 +82,6 @@ public partial class RemoteDecreeWindow : Window
         Top = 0;
         Width = Math.Max(1, SystemParameters.PrimaryScreenWidth);
         Height = Math.Max(1, SystemParameters.PrimaryScreenHeight);
-        CaptureBlurredBackdrop();
         PlayDecreeAlert();
         try
         {
@@ -99,7 +105,9 @@ public partial class RemoteDecreeWindow : Window
         var wav = Path.Combine(AppContext.BaseDirectory, "Assets", "Audio", "decree-alert.wav");
         if (!File.Exists(wav))
         {
-            Log.Warn($"传旨提示音缺失：{wav}");
+            // v1.15（R13）：提示音缺失只跳过提示音（不提升系统音量），仍按 4.2 秒计时进入朗读，不再直接 return 导致不朗读。
+            Log.Warn($"传旨提示音缺失（跳过提示音，仍继续朗读）：{wav}");
+            _ttsStartTimer.Start();
             return;
         }
         // 必须在管理员权限下；失败只记录日志，不影响传旨窗口显示。
@@ -122,9 +130,11 @@ public partial class RemoteDecreeWindow : Window
     private void StartDecreeSpeech()
     {
         _ttsStartTimer.Stop();
+        if (_closed) { RestoreDecreeVolume(); return; }
         Action done = () =>
         {
-            try { Dispatcher.BeginInvoke(new Action(RestoreDecreeVolume)); } catch { }
+            // 朗读线程 → UI 线程恢复音量；窗口已关闭时 RestoreDecreeVolume 是幂等的空操作。
+            try { Dispatcher.BeginInvoke(new Action(RestoreDecreeVolume)); } catch { RestoreDecreeVolume(); }
         };
         try
         {
@@ -139,7 +149,13 @@ public partial class RemoteDecreeWindow : Window
         }
         catch { /* fallback to SAPI */ }
         Log.Info("传旨提示音结束，开始系统语音朗读");
-        SystemSpeech.SpeakAsync(MessageText.Text, done);
+        try { SystemSpeech.SpeakAsync(MessageText.Text, done); }
+        catch (Exception ex)
+        {
+            // 朗读无法启动时也要恢复音量（正常路径由 SystemSpeech 的 done 回调保证）。
+            Log.Warn($"传旨朗读启动失败：{ex.Message}");
+            RestoreDecreeVolume();
+        }
     }
 
     private void RestoreDecreeVolume()

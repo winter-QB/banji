@@ -47,6 +47,11 @@ public partial class PetWindow : Window
     private double _dragOriginLeft;
     private double _dragOriginTop;
     private Point _dragStartCursor;
+    private NativeMethods.POINT _dragLastCursorPhys;
+    private bool _hasDragLastCursorPhys;
+    private double _dragStartPhysLeft;
+    private double _dragStartPhysTop;
+    private bool _hasDragStartPhys;
     private MenuFlyout? _openMenu;
     private int _quipRequestId;
 
@@ -94,6 +99,7 @@ public partial class PetWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
+        SizeChanged += OnSizeChanged;
         Closed += OnClosed;
     }
 
@@ -152,9 +158,9 @@ public partial class PetWindow : Window
         {
             if (_focusHidesPet)
             {
-                // 专注隐藏宠物时连把手也不显示：提醒气泡锚到屏幕右下角（原把手位置）
-                var work = SystemParameters.WorkArea;
-                return new Rect(work.Right - 26, work.Bottom - 130, 26, 130);
+                // 专注隐藏宠物时连把手也不显示：提醒气泡锚到宠物所在屏幕右下角（原把手位置；v1.15 U13 按该屏 DIP 工作区）
+                var work = GetPetMonitorOrPrimary();
+                return new Rect(work.DipRight - 26, work.DipBottom - 130, 26, 130);
             }
             if (IsPetHiddenOrCollapsed)
             {
@@ -384,7 +390,7 @@ public partial class PetWindow : Window
             if (settings.HidePet)
             {
                 var petH = 134 * Math.Clamp(settings.PetScale, 0.2, 5.0);
-                _collapsedCenterY = SystemParameters.WorkArea.Bottom - _bottomMargin - petH * 0.5;
+                _collapsedCenterY = GetPetMonitorOrPrimary().DipBottom - _bottomMargin - petH * 0.5;
                 _idle.MarkPetCollapsed();
             }
 
@@ -624,33 +630,30 @@ public partial class PetWindow : Window
             if (Math.Abs(Width - windowW) > 0.5) Width = windowW;
             if (Math.Abs(Height - windowH) > 0.5) Height = windowH;
 
-            var work = SystemParameters.WorkArea;
+            // v1.15 U13：按宠物窗当前所在显示器的工作区（DIP + 该屏 DPI 缩放）定位；API 失败时回退主屏工作区。
+            var work = GetPetMonitorOrPrimary();
             if (handleOnly)
             {
-                var left = EdgeSnapMath.SnapLeftToWorkRight(work.Right, windowW);
+                var left = EdgeSnapMath.SnapLeftToWorkRight(work.DipRight, windowW);
                 var desiredTop = _collapsedCenterY > 0
                     ? _collapsedCenterY - windowH * 0.5
-                    : work.Bottom - _bottomMargin - windowH;
-                Top = EdgeSnapMath.ClampTop(desiredTop, windowH, work.Top, work.Bottom);
+                    : work.DipBottom - _bottomMargin - windowH;
+                Top = EdgeSnapMath.ClampTop(desiredTop, windowH, work.DipTop, work.DipBottom);
                 Left = left;
             }
             else if (_focusHidesPet)
             {
                 Width = 1;
                 Height = 1;
-                Left = Math.Round(work.Right - 1);
-                Top = Math.Round(work.Bottom - 1);
+                Left = Math.Round(work.DipRight - 1);
+                Top = Math.Round(work.DipBottom - 1);
             }
             else
             {
-                var desiredLeft = (work.Right - _rightMargin) - _petRightInWindow;
-                var desiredTop = (work.Bottom - _bottomMargin) - _petBottomInWindow;
-                var left = windowW <= work.Width
-                    ? Math.Clamp(desiredLeft, work.Left, work.Right - windowW)
-                    : work.Right - windowW;
-                var top = windowH <= work.Height
-                    ? Math.Clamp(desiredTop, work.Top, work.Bottom - windowH)
-                    : work.Bottom - windowH;
+                // 右边距/下边距为 DIP（相对宠物所在屏工作区右/下边）；首次默认 0,0 → 主屏右下角，与原行为一致。
+                var (left, top) = NativeMethods.ComputeWindowDipFromMargins(
+                    _petRightInWindow, _petBottomInWindow, _rightMargin, _bottomMargin,
+                    work.PhysLeft, work.PhysTop, work.PhysRight, work.PhysBottom, work.ScaleX, work.ScaleY);
                 Left = Math.Round(left);
                 Top = Math.Round(top);
             }
@@ -665,6 +668,25 @@ public partial class PetWindow : Window
         }
         _bubble.RepositionAndRefresh();
         _noticeBubble.RepositionToPet();
+    }
+
+    /// <summary>v1.15 U13：取宠物窗当前所在显示器的工作区；原生 API 不可用时回退主屏工作区（旧逻辑）。</summary>
+    private NativeMethods.MonitorWorkArea GetPetMonitorOrPrimary()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && NativeMethods.TryGetMonitorWorkAreaAtWindow(hwnd, out var area)) return area;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取宠物窗所在显示器失败，回退主屏：{ex.Message}");
+        }
+        var fallback = SystemParameters.WorkArea;
+        NativeMethods.GetPrimaryDpiScale(out var sx, out var sy);
+        // SystemParameters.WorkArea 已是主屏 DIP：乘主屏缩放还原为物理工作区，再经同一结构换算回 DIP，DIP 结果与旧版一致。
+        return NativeMethods.CreateMonitorWorkArea(IntPtr.Zero, true,
+            fallback.Left * sx, fallback.Top * sy, fallback.Right * sx, fallback.Bottom * sy, sx, sy);
     }
 
     private void MigrateLegacyUiScale()
@@ -689,6 +711,7 @@ public partial class PetWindow : Window
         }
     }
 
+    /// <summary>v1.15 U7：窗口尺寸变化（缩放/功能区/收边）后把气泡与提醒重新贴到宠物旁；构造早期与 ApplyLayout 内不重复触发。</summary>
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (_applyingLayout || !_initialized) return;
@@ -707,9 +730,13 @@ public partial class PetWindow : Window
     {
         try
         {
-            var work = SystemParameters.WorkArea;
-            _rightMargin = Math.Clamp(Math.Round(work.Right - (Left + _petRightInWindow)), 0, 4000);
-            _bottomMargin = Math.Clamp(Math.Round(work.Bottom - (Top + _petBottomInWindow)), 0, 4000);
+            // v1.15 U13：按宠物窗当前所在显示器的工作区（DIP）记录右/下边距；重启时按同一组 DIP 边距还原相对位置。
+            var work = GetPetMonitorOrPrimary();
+            var (rightMargin, bottomMargin) = NativeMethods.ComputeRightBottomMargins(
+                Left, Top, _petRightInWindow, _petBottomInWindow,
+                work.PhysLeft, work.PhysTop, work.PhysRight, work.PhysBottom, work.ScaleX, work.ScaleY);
+            _rightMargin = Math.Clamp(Math.Round(rightMargin), 0, 4000);
+            _bottomMargin = Math.Clamp(Math.Round(bottomMargin), 0, 4000);
             if (_rightMargin < 24) _rightMargin = 0;
             if (_bottomMargin < 24) _bottomMargin = 0;
             SettingsService.Update(s =>
@@ -765,6 +792,13 @@ public partial class PetWindow : Window
         _dragOriginLeft = Left;
         _dragOriginTop = Top;
         _dragStartCursor = GetCursorDip();
+        _hasDragLastCursorPhys = NativeMethods.GetCursorPos(out _dragLastCursorPhys);
+        _hasDragStartPhys = NativeMethods.TryGetWindowRect(new WindowInteropHelper(this).Handle, out var startRect);
+        if (_hasDragStartPhys)
+        {
+            _dragStartPhysLeft = startRect.Left;
+            _dragStartPhysTop = startRect.Top;
+        }
         try { Pet.CaptureMouse(); } catch { /* ignore */ }
         e.Handled = true;
     }
@@ -774,6 +808,22 @@ public partial class PetWindow : Window
         if (!_dragging || e.LeftButton != MouseButtonState.Pressed) return;
         try
         {
+            // v1.15 U13：优先按物理光标位移 + 窗口实际物理位置增量移动（跨不同缩放屏不跳变），
+            // 再按窗口当前所在显示器 DPI 换成 WPF 的 Left/Top；原生 API 失败时回退旧的 DIP 光标换算。
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (_hasDragLastCursorPhys && NativeMethods.GetCursorPos(out var cursorPhys)
+                && NativeMethods.TryGetWindowRect(hwnd, out var rect))
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var sx = dpi.DpiScaleX > 0.01 ? dpi.DpiScaleX : 1;
+                var sy = dpi.DpiScaleY > 0.01 ? dpi.DpiScaleY : 1;
+                var (left, top) = NativeMethods.ComputeDragDip(rect.Left, rect.Top,
+                    _dragLastCursorPhys.X, _dragLastCursorPhys.Y, cursorPhys.X, cursorPhys.Y, sx, sy);
+                Left = left;
+                Top = top;
+                _dragLastCursorPhys = cursorPhys;
+                return;
+            }
             var current = GetCursorDip();
             Left = _dragOriginLeft + (current.X - _dragStartCursor.X);
             Top = _dragOriginTop + (current.Y - _dragStartCursor.Y);
@@ -792,7 +842,10 @@ public partial class PetWindow : Window
         try { Pet.ReleaseMouseCapture(); } catch { /* ignore */ }
         e.Handled = true;
 
+        // v1.15 U13：优先按物理位移判断是否真的拖动了（跨不同缩放屏后 DIP 可能变小，不能只用 DIP 差值判断）。
         var moved = Math.Abs(Left - _dragOriginLeft) > 1.5 || Math.Abs(Top - _dragOriginTop) > 1.5;
+        if (_hasDragStartPhys && NativeMethods.TryGetWindowRect(new WindowInteropHelper(this).Handle, out var endRect))
+            moved = Math.Abs(endRect.Left - _dragStartPhysLeft) > 1.5 || Math.Abs(endRect.Top - _dragStartPhysTop) > 1.5;
         if (moved) PersistPosition();
         else OnPetTouched();
     }
@@ -804,6 +857,9 @@ public partial class PetWindow : Window
             var fallback = Mouse.GetPosition(this);
             return new Point(Left + fallback.X, Top + fallback.Y);
         }
+        // v1.15 U13：全局光标按它所在显示器的 DPI 换算成该屏 DIP（WPF 坐标口径），不再用宠物窗自身 DPI。
+        if (NativeMethods.TryGetDpiScaleAtPoint(point.X, point.Y, out var monitorSx, out var monitorSy))
+            return new Point(point.X / monitorSx, point.Y / monitorSy);
         var dpi = VisualTreeHelper.GetDpi(this);
         var sx = dpi.DpiScaleX <= 0 ? 1 : dpi.DpiScaleX;
         var sy = dpi.DpiScaleY <= 0 ? 1 : dpi.DpiScaleY;
@@ -1054,7 +1110,7 @@ public partial class PetWindow : Window
                 if (settings.HidePet)
                 {
                     var petH = 134 * Math.Clamp(settings.PetScale, 0.2, 5.0);
-                    _collapsedCenterY = SystemParameters.WorkArea.Bottom - _bottomMargin - petH * 0.5;
+                    _collapsedCenterY = GetPetMonitorOrPrimary().DipBottom - _bottomMargin - petH * 0.5;
                     _idle.MarkPetCollapsed();
                     try { if (_bubble.IsShowing) _bubble.Hide(); } catch { /* ignore */ }
                 }
@@ -1178,6 +1234,7 @@ public partial class PetWindow : Window
         }
 
         SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+        SizeChanged -= OnSizeChanged;
         _topmostTimer.Stop();
         _idleTimer.Stop();
         try { Pet.StopAnimations(); } catch { /* ignore */ }
@@ -1201,4 +1258,3 @@ public partial class PetWindow : Window
         catch { return fallback; }
     }
 }
-

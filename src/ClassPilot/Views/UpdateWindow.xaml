@@ -8,6 +8,47 @@
         FontFamily="{StaticResource Font.Regular}"
         Topmost="False"
         UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- v1.15.0：按钮改用带完整 ControlTemplate 的样式，避免只覆盖 Background 时被系统主题的悬浮/按下触发器盖回蓝底。 -->
+        <Style x:Key="Update.Primary" TargetType="Button" BasedOn="{StaticResource Button.Form}">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Padding" Value="22,10" />
+        </Style>
+        <Style x:Key="Update.Ghost" TargetType="Button" BasedOn="{StaticResource Button.FormGhost}">
+            <Setter Property="Padding" Value="18,10" />
+        </Style>
+        <Style x:Key="Update.Danger" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Medium}" />
+            <Setter Property="FontSize" Value="{StaticResource FontSize.Md}" />
+            <Setter Property="Foreground" Value="#D92D20" />
+            <Setter Property="Background" Value="#FFECEC" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="18,10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FFDCDC" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FFC9C9" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid Margin="24,20,24,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -35,12 +76,12 @@
                          Foreground="#317FFF" Background="#E7EDF8" />
             <TextBlock x:Name="StatusText" Margin="0,8,0,0" FontSize="11.5" Foreground="#8A94A6" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                <Button x:Name="UpdateButton" Content="立即更新" Padding="22,10" Margin="0,0,10,0"
-                        Background="#317FFF" Foreground="White" BorderThickness="0" Click="OnUpdateClick" />
-                <Button x:Name="SnoozeButton" Content="明天提醒我" Padding="18,10" Margin="0,0,10,0"
-                        Background="#F3F5F9" Foreground="#42526B" BorderThickness="0" Click="OnSnoozeClick" />
-                <Button x:Name="SkipButton" Content="跳过此版本" Padding="18,10"
-                        Background="#FFECEC" Foreground="#D92D20" BorderThickness="0" Click="OnSkipClick" />
+                <Button x:Name="UpdateButton" Content="立即更新" Margin="0,0,10,0"
+                        Style="{StaticResource Update.Primary}" Click="OnUpdateClick" />
+                <Button x:Name="SnoozeButton" Content="明天提醒我" Margin="0,0,10,0"
+                        Style="{StaticResource Update.Ghost}" Click="OnSnoozeClick" />
+                <Button x:Name="SkipButton" Content="跳过此版本"
+                        Style="{StaticResource Update.Danger}" Click="OnSkipClick" />
             </StackPanel>
             <TextBlock Text="自动检查已开启且不可关闭；不更新也可以继续正常使用当前版本。"
                        FontSize="11" Foreground="#8A94A6" Margin="0,10,0,0" />

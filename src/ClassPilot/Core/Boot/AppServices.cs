@@ -400,6 +400,9 @@ public sealed class AppServices
             try { w.Close(); } catch { /* ignore */ }
         }
         _windows.Clear();
+        // v1.15（S6）：保存与窗口关闭都完成后，再释放设置服务（停止防抖计时器，不再触发保存），放在关进程前最后一步。
+        try { (Settings as SettingsService)?.Dispose(); }
+        catch (Exception ex) { Log.Warn($"释放设置服务失败：{ex.Message}"); }
         Log.Info("ClassPilot已退出");
         Application.Current?.Shutdown();
     }

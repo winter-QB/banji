@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace ClassPilot.Remote;
 
@@ -11,6 +12,10 @@ public partial class ControlPanel : Window
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private readonly string _baseUrl;
     private readonly string _token;
+    // v1.15（R4）：文案写“状态每 5 秒刷新”，这里真正用 5 秒定时器驱动；_refreshing 防止慢请求叠加。
+    private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private bool _refreshing;
+    private bool _closed;
 
     private sealed class CourseLine
     {
@@ -23,7 +28,9 @@ public partial class ControlPanel : Window
     {
         InitializeComponent();
         _baseUrl = baseUrl.TrimEnd('/'); _token = token;
-        Loaded += async (_, _) => await RefreshAsync();
+        _refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        Loaded += async (_, _) => { _refreshTimer.Start(); await RefreshAsync(); };
+        Closed += (_, _) => { _closed = true; _refreshTimer.Stop(); };
     }
 
     private async Task<JsonDocument?> ApiAsync(string path, object? payload = null)
@@ -35,17 +42,43 @@ public partial class ControlPanel : Window
             if (payload is not null) req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
             using var resp = await _http.SendAsync(req);
             var text = await resp.Content.ReadAsStringAsync();
-            return JsonDocument.Parse(text);
+            JsonDocument? doc = null;
+            try { doc = JsonDocument.Parse(text); } catch (JsonException) { doc = null; }
+            if (doc is null)
+            {
+                // v1.15（R5）：中继/反代返回非 JSON（纯文本错误页等）时显示 HTTP 状态 + 文本摘要，不再静默“网络响应异常”。
+                StatusText.Text = $"HTTP {(int)resp.StatusCode}：{Summarize(text)}";
+                return null;
+            }
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                doc.Dispose();
+                StatusText.Text = $"HTTP {(int)resp.StatusCode}：响应格式异常（不是 JSON 对象）";
+                return null;
+            }
+            return doc;
         }
         catch (Exception ex) { StatusText.Text = "请求失败：" + ex.Message; return null; }
     }
 
+    private static string Summarize(string? text)
+    {
+        var s = System.Text.RegularExpressions.Regex.Replace((text ?? "").Trim(), @"\s+", " ");
+        if (s.Length == 0) return "网络响应异常（空响应）";
+        return s.Length <= 80 ? s : s[..80] + "…";
+    }
+
     private async Task RefreshAsync()
     {
+        // 防重入：上一次请求（最长 60 秒超时）还没回来时，定时器/操作触发的刷新直接跳过，避免请求堆积。
+        if (_refreshing || _closed) return;
+        _refreshing = true;
+        try
+        {
         using var doc = await ApiAsync("/api/state");
         if (doc is null) return;
         var r = doc.RootElement;
-        if (!r.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) { StatusText.Text = r.TryGetProperty("error", out var e) ? e.GetString() : "未登录"; return; }
+        if (!r.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) { StatusText.Text = r.TryGetProperty("error", out var e) ? e.GetString() ?? "未登录" : "未登录"; return; }
         var role = r.TryGetProperty("roleName", out var rn) ? rn.GetString() : "";
         var phase = r.TryGetProperty("phase", out var ph) ? ph.GetString() : "";
         StatusText.Text = "角色：" + role + " · 当前：" + phase + " · 状态每 5 秒刷新";
@@ -71,6 +104,8 @@ public partial class ControlPanel : Window
             PermText.Text = "已有授权：" + string.Join("、", names);
         }
         else PermText.Text = "当前角色无查看永久授权列表的权限；如你是永久授权用户可删除自己的授权码。";
+        }
+        finally { _refreshing = false; }
     }
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e) => await RefreshAsync();
@@ -134,8 +169,9 @@ public partial class ControlPanel : Window
         if (doc is null) return;
         var r = doc.RootElement;
         var msg = r.TryGetProperty("message", out var m) ? m.GetString() ?? "" : (r.TryGetProperty("error", out var er) ? er.GetString() ?? "" : "");
-        StatusText.Text = string.IsNullOrWhiteSpace(msg) ? "操作完成" : msg;
         doc.Dispose();
         await RefreshAsync();
+        // RefreshAsync 会把状态栏改成“角色/阶段”；操作结果（成功消息或错误原因）随后覆盖，保证用户看得到。
+        if (!string.IsNullOrWhiteSpace(msg)) StatusText.Text = msg;
     }
 }

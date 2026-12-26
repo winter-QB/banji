@@ -20,6 +20,8 @@ public sealed class BackupService : IBackupService
     public const string Extension = ".classpilot";
     /// <summary>v1.14.0：旧版扩展名，仅用于兼容读取旧备份文件。</summary>
     public const string LegacyExtension = ".banji";
+    /// <summary>当前 manifest.json 格式版本。旧包没有 manifestVersion 字段（按旧格式兼容读取）；更高版本会提示但仍尝试读取。</summary>
+    public const int CurrentManifestVersion = 1;
 
     private static readonly string[] DataFiles =
     {
@@ -37,6 +39,8 @@ public sealed class BackupService : IBackupService
     private readonly Func<DateTime> _now;
 
     public string? LastError { get; private set; }
+    /// <summary>v1.15：读取/恢复成功但需要提醒用户的问题（例如备份来自更新版本的 ClassPilot）。</summary>
+    public string? LastWarning { get; private set; }
 
     /// <summary>生产用：真实数据目录 + 真实时间。</summary>
     public BackupService() : this(null, null)
@@ -62,16 +66,20 @@ public sealed class BackupService : IBackupService
     public long ExportTo(string filePath)
     {
         LastError = null;
+        LastWarning = null;
+        string? tmpPath = null;
         try
         {
             if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentException("备份路径为空。");
-            var dir = Path.GetDirectoryName(filePath);
+            var fullPath = Path.GetFullPath(filePath);
+            var dir = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            if (Directory.Exists(filePath)) throw new IOException("备份路径指向一个文件夹，请换一个文件名。");
-            if (File.Exists(filePath)) File.Delete(filePath);
+            if (Directory.Exists(fullPath)) throw new IOException("备份路径指向一个文件夹，请换一个文件名。");
 
+            // v1.15：先写同目录临时文件，导出全部成功后再原子覆盖目标；失败时旧备份原样保留。
+            tmpPath = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
             var included = new List<string>();
-            using (var zip = ZipFile.Open(filePath, ZipArchiveMode.Create))
+            using (var zip = ZipFile.Open(tmpPath, ZipArchiveMode.Create))
             {
                 foreach (var name in DataFiles)
                 {
@@ -82,8 +90,9 @@ public sealed class BackupService : IBackupService
                 }
 
                 var (rosterCount, studentCount) = ReadRosterCounts(Path.Combine(_rootDir, "rosters.json"));
-                var manifest = new BackupInfo
+                var manifest = new ManifestDto
                 {
+                    ManifestVersion = CurrentManifestVersion,
                     CreatedAt = _now(),
                     AppVersion = AppVersion,
                     RosterCount = rosterCount,
@@ -97,10 +106,16 @@ public sealed class BackupService : IBackupService
                 using var writer = new StreamWriter(stream);
                 writer.Write(JsonSerializer.Serialize(manifest, SafeJsonStore.Options));
             }
-            return new FileInfo(filePath).Length;
+            File.Move(tmpPath, fullPath, overwrite: true);
+            tmpPath = null;
+            return new FileInfo(fullPath).Length;
         }
         catch (Exception ex)
         {
+            if (tmpPath is not null)
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore */ }
+            }
             LastError = "备份失败：" + Friendly(ex);
             Log.Error("导出备份失败", ex);
             throw new InvalidOperationException(LastError, ex);
@@ -110,6 +125,7 @@ public sealed class BackupService : IBackupService
     public BackupInfo Inspect(string filePath)
     {
         LastError = null;
+        LastWarning = null;
         try
         {
             if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentException("备份文件路径为空。");
@@ -122,8 +138,12 @@ public sealed class BackupService : IBackupService
                 using var stream = manifestEntry.Open();
                 using var reader = new StreamReader(stream);
                 var json = reader.ReadToEnd();
-                var info = JsonSerializer.Deserialize<BackupInfo>(json, SafeJsonStore.Options);
-                if (info is not null) return info;
+                var manifest = JsonSerializer.Deserialize<ManifestDto>(json, SafeJsonStore.Options);
+                if (manifest is not null)
+                {
+                    CheckManifestVersion(manifest.ManifestVersion, filePath);
+                    return manifest.ToInfo();
+                }
             }
 
             // 兼容：没有 manifest 的旧包，按包内文件清单/花名册内容推断
@@ -150,7 +170,11 @@ public sealed class BackupService : IBackupService
                 }
             }
 
-            var files = zip.Entries.Select(e => e.FullName).ToList();
+            // 目录项的 Name 为空（FullName 以 / 结尾），不应出现在可恢复文件清单里。
+            var files = zip.Entries
+                .Where(e => !string.IsNullOrEmpty(e.Name))
+                .Select(e => e.FullName)
+                .ToList();
             return new BackupInfo
             {
                 CreatedAt = File.GetLastWriteTime(filePath),
@@ -173,11 +197,29 @@ public sealed class BackupService : IBackupService
     public void RestoreFrom(string filePath)
     {
         LastError = null;
+        LastWarning = null;
         try
         {
             if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentException("备份文件路径为空。");
             if (!File.Exists(filePath)) throw new FileNotFoundException("备份文件不存在。", filePath);
             using var zip = ZipFile.OpenRead(filePath);
+            // 不认识的 manifest 版本仍尝试恢复，但先把提示留给调用方/日志。
+            var manifestEntry = zip.GetEntry("manifest.json");
+            if (manifestEntry is not null)
+            {
+                try
+                {
+                    using var manifestStream = manifestEntry.Open();
+                    using var manifestReader = new StreamReader(manifestStream);
+                    var manifest = JsonSerializer.Deserialize<ManifestDto>(manifestReader.ReadToEnd(), SafeJsonStore.Options);
+                    if (manifest is not null) CheckManifestVersion(manifest.ManifestVersion, filePath);
+                }
+                catch (JsonException ex)
+                {
+                    LastWarning = "备份清单（manifest.json）无法解析，已按包内文件继续尝试恢复。";
+                    Log.Warn(LastWarning + " " + ex.Message);
+                }
+            }
             Directory.CreateDirectory(_rootDir);
             var restored = new List<string>();
             foreach (var entry in zip.Entries)
@@ -204,6 +246,38 @@ public sealed class BackupService : IBackupService
     // =========================================================================
     // 辅助
     // =========================================================================
+
+    /// <summary>备份清单 DTO：在旧 BackupInfo 字段基础上新增 manifestVersion（不修改共享模型文件）。</summary>
+    private sealed class ManifestDto
+    {
+        public int ManifestVersion { get; init; }
+        public DateTime CreatedAt { get; init; }
+        public string AppVersion { get; init; } = "";
+        public int RosterCount { get; init; }
+        public int StudentCount { get; init; }
+        public bool HasTimetable { get; init; }
+        public bool HasSettings { get; init; }
+        public IReadOnlyList<string>? Files { get; init; }
+
+        public BackupInfo ToInfo() => new()
+        {
+            CreatedAt = CreatedAt,
+            AppVersion = AppVersion ?? "",
+            RosterCount = RosterCount,
+            StudentCount = StudentCount,
+            HasTimetable = HasTimetable,
+            HasSettings = HasSettings,
+            Files = Files ?? Array.Empty<string>()
+        };
+    }
+
+    /// <summary>manifestVersion 缺失（0）视为旧包，不提示；其它非当前版本提示“仍会尝试”。</summary>
+    private void CheckManifestVersion(int version, string filePath)
+    {
+        if (version == 0 || version == CurrentManifestVersion) return;
+        LastWarning = $"备份清单版本为 {version}（当前程序支持 {CurrentManifestVersion}），可能由更新版本的 ClassPilot 创建；仍会尝试读取/恢复，若数据异常请先升级程序。";
+        Log.Warn(LastWarning + " 文件：" + filePath);
+    }
 
     private static (int RosterCount, int StudentCount) ReadRosterCounts(string path)
     {

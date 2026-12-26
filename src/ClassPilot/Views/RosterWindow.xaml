@@ -250,8 +250,6 @@
                                 <ComboBoxItem Content="只显示姓名" />
                                 <ComboBoxItem Content="学号 + 姓名" />
                             </ComboBox>
-                            <CheckBox x:Name="ShowScoreCheck" Content="显示成绩列" IsChecked="True" FontSize="12"
-                                      VerticalAlignment="Center" Checked="OnShowScoreChanged" Unchecked="OnShowScoreChanged" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Button x:Name="AddPointButton" Content="＋1 分" Style="{StaticResource Button.FormGhost}"

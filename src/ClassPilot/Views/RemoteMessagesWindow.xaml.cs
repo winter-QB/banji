@@ -169,7 +169,11 @@ public partial class RemoteMessagesWindow : Window
                 Tag = m
             });
         }
-        if (list.Count > 0) MessageList.ScrollIntoView(MessageList.Items[^1]);
+        // v1.15（R16）：与网页端一致——主端窗口也把本地列表裁剪到 HistoryLimit（从头部移除最早的项）。
+        // 服务端裁剪后主端刷新只取新消息；重开窗口时 _lastId=0，GetAfter 按每批 200 条分批补齐到最新。
+        var limit = store.HistoryLimit;
+        while (MessageList.Items.Count > limit) MessageList.Items.RemoveAt(0);
+        if (list.Count > 0 && MessageList.Items.Count > 0) MessageList.ScrollIntoView(MessageList.Items[^1]);
         UpdateReceiveButton();
     }
 

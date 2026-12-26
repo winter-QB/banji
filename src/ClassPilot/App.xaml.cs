@@ -5,6 +5,7 @@ using ClassPilot.Core.Backup;
 using ClassPilot.Core.Boot;
 using ClassPilot.Core.Infrastructure;
 using ClassPilot.Core.Models;
+using ClassPilot.Core.Settings;
 
 namespace ClassPilot;
 
@@ -35,10 +36,22 @@ public partial class App : Application
         _instanceMutex = new Mutex(initiallyOwned: true, mutexName, out var createdNew);
         if (!createdNew)
         {
-            // 已有实例：把参数转发过去（无参数则只是“显示/唤起”）
-            IpcServer.TrySendCommand(e.Args.Length == 0 ? new[] { "--cmd", "show" } : e.Args);
-            // 注意：在 OnStartup 里调用 Application.Shutdown() 可能引发未处理异常导致进程不退出，
-            // 这里直接 Environment.Exit 保证第二实例立刻退出。
+            // 已有实例：把参数转发过去（无参数则只是“显示/唤起”）。
+            // v1.15（S16）：主实例启动慢时管道尚未就绪——先重试总计约 8 秒，仍失败再等 10 秒；
+            // 仍转发失败必须提示用户，不能静默当作成功退出。
+            var forwardArgs = e.Args.Length == 0 ? new[] { "--cmd", "show" } : e.Args;
+            var sent = IpcServer.TrySendCommand(forwardArgs);
+            if (!sent) sent = IpcServer.TrySendCommand(forwardArgs, 10000);
+            if (!sent)
+            {
+                Log.Warn("第二实例转发命令失败：主实例仍在启动或管道不可用，已提示用户稍后重试");
+                MessageBox.Show("主实例仍在启动或管道不可用，请稍后重试。", "ClassPilot",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                // 注意：在 OnStartup 里调用 Application.Shutdown() 可能引发未处理异常导致进程不退出，
+                // 这里直接 Environment.Exit 保证第二实例立刻退出；失败用非 0 退出码。
+                Environment.Exit(1);
+                return;
+            }
             Environment.Exit(0);
             return;
         }
@@ -783,6 +796,20 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // v1.15（S6）：兜底释放设置服务——若退出路径没走 AppServices.Shutdown，先把防抖中的设置落盘，再停止计时器。
+        try
+        {
+            if (AppServices.IsInitialized)
+            {
+                var settings = AppServices.Current.Settings;
+                if (!AppServices.RestorePending) settings.Save();
+                (settings as SettingsService)?.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"退出时释放设置服务失败：{ex.Message}");
+        }
         _ipc?.Dispose();
         ReleaseSingleInstance();
         base.OnExit(e);

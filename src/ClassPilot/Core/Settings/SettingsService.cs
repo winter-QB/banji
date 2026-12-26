@@ -92,6 +92,7 @@ public sealed class SettingsService : ISettingsService, IDisposable
         if (mutate is null) return;
         lock (_gate)
         {
+            if (_disposed) return; // 退出阶段已释放：不再改动或重新激活防抖计时器
             mutate(_current);
             _current.Normalize();
             _saveTimer.Change(400, Timeout.Infinite);
@@ -106,6 +107,8 @@ public sealed class SettingsService : ISettingsService, IDisposable
         AppSettings snapshot;
         lock (_gate)
         {
+            // v1.15：Dispose 之后（已进入退出流程）不再写盘，避免关闭窗口/防抖回调把旧数据写回。
+            if (_disposed) return;
             snapshot = _current.Clone();
         }
         SafeJsonStore.Save(AppPaths.SettingsFile, snapshot);
@@ -124,10 +127,12 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
     public void Dispose()
     {
+        // v1.15：只停止防抖计时器并标记释放，不再触发保存（退出前的最后保存在 AppServices.Shutdown 中完成）。
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
+            try { _saveTimer.Change(Timeout.Infinite, Timeout.Infinite); } catch { /* ignore */ }
         }
         _saveTimer.Dispose();
     }

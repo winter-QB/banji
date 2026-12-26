@@ -61,6 +61,9 @@ public partial class BigPickWindow : Window
         if (list is null || list.Count == 0)
         {
             _timer.Stop();
+            // v1.15 U10：滚动期间名单被清空也要恢复开始按钮，避免永久禁用。
+            HintText.Text = "还没有可抽签的学生，请先导入花名册。";
+            StartButton.IsEnabled = true;
             return;
         }
         if (_ticksLeft > 0)
@@ -85,7 +88,13 @@ public partial class BigPickWindow : Window
             StartButton.IsEnabled = true;
             return;
         }
-        if (_result is null) return;
+        if (_result is null)
+        {
+            // v1.15 U10：Pick 返回 null（如名单为空/抽签被跳过）时恢复开始按钮并提示，不能永久禁用。
+            HintText.Text = "抽签没有结果，请重试";
+            StartButton.IsEnabled = true;
+            return;
+        }
         NameText.Text = _result.Student.DisplayName;
         IdText.Text = _result.Student.HasId ? _result.Student.DisplayId : "";
         HintText.Text = "抽中的是";

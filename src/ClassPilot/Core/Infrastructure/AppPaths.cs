@@ -100,4 +100,30 @@ public static class AppPaths
 
     public static string AudioDir => Path.Combine(AssetsDir, "Audio");
     public static string TemplatesDir => Path.Combine(AssetsDir, "Templates");
+
+    // =========================================================================
+    // v1.15：优先落在 D 盘的运行期目录（用户要求代码/缓存/临时文件只用 D 盘）。
+    // 若机器上没有 D 盘，则回退到数据目录下的同名子目录，保证功能仍可用。
+    // =========================================================================
+
+    private const string DataRootOnD = @"D:\ClassPilotData";
+
+    /// <summary>自动更新安装包与更新脚本目录：D:\ClassPilotData\updates；无 D 盘时为数据目录\updates。</summary>
+    public static string UpdateDir => ResolveDataDir("updates");
+
+    /// <summary>语音合成等临时文件目录：D:\ClassPilotData\tmp；无 D 盘时为数据目录\tmp。</summary>
+    public static string TempDir => ResolveDataDir("tmp");
+
+    private static string ResolveDataDir(string leaf)
+    {
+        try
+        {
+            if (Directory.Exists(@"D:\")) return Path.Combine(DataRootOnD, leaf);
+        }
+        catch
+        {
+            // 探测 D 盘失败时走回退路径
+        }
+        return Path.Combine(Root, leaf);
+    }
 }

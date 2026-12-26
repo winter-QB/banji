@@ -119,7 +119,8 @@ public sealed class InstallerEngine
             ExtractPayload(payload, targetDir, journal, pct =>
                 Report(10 + pct * 5 / 8, "正在解压程序文件…"));
 
-            Report(68, "正在安装鸿蒙字体…");
+            // 解压阶段已在 72% 结束；字体阶段从 72 继续，保证进度只增不减。
+            Report(72, "正在安装鸿蒙字体…");
             var fonts = InstallFonts(targetDir, journal);
 
             Report(76, "正在创建桌面和开始菜单快捷方式…");
@@ -130,11 +131,15 @@ public sealed class InstallerEngine
 
             Report(93, "正在写入卸载信息…");
             WriteUninstallRegistry(targetDir, journal);
-            CleanupLegacyInstallArtifacts(targetDir);
 
             Report(97, "正在收尾…");
             WriteInstallLogToTarget(targetDir);
             BroadcastFontChange();
+
+            // 关键步骤（文件/字体/快捷方式/注册表）已全部成功，此时才清理旧 Banji 快捷方式并迁移自启项。
+            // 这一步不可回滚，但放在 Commit 之前：它自身失败只记日志，不会再触发对已成功安装的回滚。
+            CleanupLegacyInstallArtifacts(targetDir);
+            journal.Commit();
 
             Report(100, "安装完成");
             InstallerLog.Info($"安装成功：{targetDir}（字体 {fonts.Count} 个，版本 {VersionText}）");
@@ -167,23 +172,35 @@ public sealed class InstallerEngine
     /// <summary>按负载目录结构映射到安装目录：app/ → 安装根，fonts/ → 安装目录\Fonts，其它 → 安装根。</summary>
     private static string? MapEntry(string entryName, string targetDir)
     {
-        var rel = entryName.Replace('\\', '/').TrimStart('/');
-        if (rel.Length == 0 || rel.EndsWith('/')) return null;
+        var rel = entryName.Replace('\\', '/');
+        if (rel.EndsWith('/')) return null; // 目录项（zip 规范以 / 结尾）；零字节文件不跳过
+        rel = rel.TrimStart('/');
+        if (rel.Length == 0) return null;
         var segments = rel.Split('/');
-        if (segments.Any(s => s == ".." || s == ".")) return null;
+        if (segments.Any(s => s == ".." || s == "." || s.Length == 0))
+            throw new InstallerException($"安装包包含非法路径条目：{entryName}");
 
         string sub;
         if (rel.StartsWith("app/", StringComparison.OrdinalIgnoreCase)) sub = rel[4..];
         else if (rel.StartsWith("fonts/", StringComparison.OrdinalIgnoreCase)) sub = "Fonts/" + rel[6..];
         else sub = rel;
 
-        return Path.Combine(targetDir, sub.Replace('/', Path.DirectorySeparatorChar));
+        // canonical 检查：解析后的完整路径必须仍位于 targetDir 内（拦截盘符、根路径、.. 等越界写法）
+        var destination = Path.GetFullPath(Path.Combine(targetDir, sub.Replace('/', Path.DirectorySeparatorChar)));
+        var root = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                   + Path.DirectorySeparatorChar;
+        if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            throw new InstallerException($"安装包条目越界（不在安装目录内）：{entryName}");
+        return destination;
     }
 
     private static void ExtractPayload(Stream payload, string targetDir, InstallJournal journal, Action<int> onPercent)
     {
         using var zip = new ZipArchive(payload, ZipArchiveMode.Read, leaveOpen: true);
-        var entries = zip.Entries.Where(e => e.Length > 0 && !string.IsNullOrEmpty(e.Name)).ToList();
+        // 只跳过目录项；零字节文件（如空占位文件）也要正常解出。
+        var entries = zip.Entries
+            .Where(e => !string.IsNullOrEmpty(e.Name) && !e.FullName.EndsWith("/") && !e.FullName.EndsWith("\\"))
+            .ToList();
         var totalBytes = entries.Sum(e => e.Length);
         long done = 0;
         var lastPercent = -1;
@@ -197,7 +214,8 @@ public sealed class InstallerEngine
             var directory = Path.GetDirectoryName(destination);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-            journal.RecordFile(destination);
+            // 覆盖安装：先把旧文件移入本次安装的备份目录；失败回滚时移回，成功提交后删除备份。
+            journal.BackupFileBeforeWrite(destination);
             using (var input = entry.Open())
             using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None,
                            buffer.Length, FileOptions.SequentialScan))
@@ -242,18 +260,18 @@ public sealed class InstallerEngine
             }
 
             var destination = Path.Combine(UserFontsDir, fileName);
-            var existed = File.Exists(destination);
-            try
+            // 覆盖前先备份旧字体；仍被其它程序占用而无法移动时沿用旧版，保证覆盖安装不失败。
+            if (journal.BackupFontFileBeforeWrite(destination))
             {
-                File.Copy(source, destination, overwrite: true);
+                try
+                {
+                    File.Copy(source, destination, overwrite: true);
+                }
+                catch (Exception ex)
+                {
+                    throw new InstallerException($"安装字体失败：{fileName}（{ex.Message}）", ex);
+                }
             }
-            catch (IOException)
-            {
-                // 字体文件可能正被其它程序占用；如果目标已存在就沿用，保证覆盖安装不失败
-                if (!File.Exists(destination)) throw;
-                InstallerLog.Warn($"字体文件正被占用，沿用已安装的版本：{fileName}");
-            }
-            journal.RecordFontFile(destination, existed);
 
             var oldValue = key.GetValue(displayName) as string;
             journal.RecordFontRegistry(displayName, oldValue is not null, oldValue);
@@ -274,7 +292,7 @@ public sealed class InstallerEngine
         if (!string.IsNullOrEmpty(desktop))
         {
             var lnk = Path.Combine(desktop, AppName + ".lnk");
-            journal.RecordShortcut(lnk);
+            journal.BackupShortcutBeforeWrite(lnk);
             CreateShortcut(lnk, exePath, "ClassPilot — 永远置顶的班级管理");
         }
         else
@@ -288,11 +306,11 @@ public sealed class InstallerEngine
             var folder = Path.Combine(programs, AppName);
             journal.RecordCreatedDirectory(folder);
             var startLnk = Path.Combine(folder, AppName + ".lnk");
-            journal.RecordShortcut(startLnk);
+            journal.BackupShortcutBeforeWrite(startLnk);
             CreateShortcut(startLnk, exePath, "ClassPilot — 永远置顶的班级管理");
 
             var uninstallLnk = Path.Combine(folder, "卸载ClassPilot.lnk");
-            journal.RecordShortcut(uninstallLnk);
+            journal.BackupShortcutBeforeWrite(uninstallLnk);
             CreateShortcut(uninstallLnk, uninstallerPath, "卸载ClassPilot", arguments: "/uninstall");
         }
         else
@@ -348,19 +366,8 @@ public sealed class InstallerEngine
         if (string.Equals(Path.GetFullPath(selfPath), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             return; // 已经是从安装目录运行（例如覆盖安装时）
 
-        var existed = File.Exists(destination);
-        journal.RecordFile(destination);
-        if (existed)
-        {
-            try
-            {
-                File.Delete(destination);
-            }
-            catch (Exception ex)
-            {
-                throw new InstallerException("无法更新卸载程序（文件被占用）。请先关闭正在运行的ClassPilot，再重试安装。", ex);
-            }
-        }
+        // 覆盖前把旧卸载程序移入备份目录；回滚时移回（硬链接/复制前无需再手动删除旧文件）。
+        journal.BackupFileBeforeWrite(destination);
 
         if (!TryCreateHardLink(destination, selfPath))
         {
@@ -898,11 +905,16 @@ public sealed class InstallerEngine
     {
         private readonly string _targetDir;
         private readonly bool _dirExisted;
-        private readonly List<(string Path, bool Existed)> _files = new();
-        private readonly List<(string Path, bool Existed)> _shortcuts = new();
+        // 被覆盖的旧文件/快捷方式/字体会在写入前移动到备份目录（同盘 rename），
+        // 成功安装后 Commit 删除备份；任何一步失败时 Rollback 将其移回原位。
+        private readonly List<(string Path, bool Existed, string? BackupPath)> _files = new();
+        private readonly List<(string Path, bool Existed, string? BackupPath)> _shortcuts = new();
         private readonly List<string> _createdDirectories = new();
-        private readonly List<(string Path, bool Existed)> _fontFiles = new();
+        private readonly List<(string Path, bool Existed, string? BackupPath)> _fontFiles = new();
         private readonly List<(string ValueName, bool Existed, string? OldValue)> _fontRegistry = new();
+        private string? _backupRoot;
+        private int _backupSeq;
+        private bool _committed;
         private bool _uninstallKeyExisted;
         private bool _appKeyExisted;
 
@@ -912,24 +924,29 @@ public sealed class InstallerEngine
             _dirExisted = dirExisted;
         }
 
-        public void RecordFile(string path)
+        /// <summary>覆盖前备份已存在的旧文件（移入备份目录）；不存在则只记录“新建”。</summary>
+        public void BackupFileBeforeWrite(string path)
         {
-            _files.Add((path, File.Exists(path)));
+            BackupInto(_files, path, allowKeepIfLocked: false, what: "文件");
         }
 
-        public void RecordShortcut(string path)
+        public void BackupShortcutBeforeWrite(string path)
         {
-            _shortcuts.Add((path, File.Exists(path)));
+            BackupInto(_shortcuts, path, allowKeepIfLocked: false, what: "快捷方式");
+        }
+
+        /// <summary>
+        /// 覆盖前备份旧字体文件。返回 true 表示调用方应写入新字体；
+        /// 返回 false 表示旧字体被占用无法移动，已沿用旧版（回滚时保持不动）。
+        /// </summary>
+        public bool BackupFontFileBeforeWrite(string path)
+        {
+            return BackupInto(_fontFiles, path, allowKeepIfLocked: true, what: "字体文件");
         }
 
         public void RecordCreatedDirectory(string path)
         {
             _createdDirectories.Add(path);
-        }
-
-        public void RecordFontFile(string path, bool existed)
-        {
-            _fontFiles.Add((path, existed));
         }
 
         public void RecordFontRegistry(string valueName, bool existed, string? oldValue)
@@ -941,28 +958,152 @@ public sealed class InstallerEngine
 
         public void RecordAppKey(bool existed) => _appKeyExisted = existed;
 
+        private bool BackupInto(List<(string Path, bool Existed, string? BackupPath)> list, string path,
+            bool allowKeepIfLocked, string what)
+        {
+            if (!File.Exists(path))
+            {
+                list.Add((path, false, null));
+                return true;
+            }
+
+            var backup = BuildBackupPath(path);
+            try
+            {
+                var backupDir = Path.GetDirectoryName(backup);
+                if (!string.IsNullOrEmpty(backupDir)) Directory.CreateDirectory(backupDir);
+                File.Move(path, backup);
+                list.Add((path, true, backup));
+                return true;
+            }
+            catch (Exception ex) when (allowKeepIfLocked && File.Exists(path))
+            {
+                InstallerLog.Warn($"{what}正被占用，沿用已安装的版本：{Path.GetFileName(path)}（{ex.Message}）");
+                list.Add((path, true, null));
+                return false;
+            }
+            catch (Exception ex)
+            {
+                throw new InstallerException($"无法备份将被覆盖的旧{what}（{Path.GetFileName(path)}）：{ex.Message}", ex);
+            }
+        }
+
+        private string BuildBackupPath(string originalPath)
+        {
+            var root = EnsureBackupRoot();
+            _backupSeq++;
+            return Path.Combine(root, $"{_backupSeq:D4}_{Path.GetFileName(originalPath)}");
+        }
+
+        private string EnsureBackupRoot()
+        {
+            if (_backupRoot is not null) return _backupRoot;
+
+            // 优先放在安装目录的兄弟目录：与目标文件同盘，Move 只是 rename，不额外占用空间。
+            try
+            {
+                var parent = Path.GetDirectoryName(_targetDir);
+                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
+                {
+                    var sibling = Path.Combine(parent, ".ClassPilot-rollback-" + Guid.NewGuid().ToString("N")[..8]);
+                    Directory.CreateDirectory(sibling);
+                    _backupRoot = sibling;
+                    InstallerLog.Info($"本次安装的旧文件备份目录：{sibling}");
+                    return sibling;
+                }
+            }
+            catch (Exception ex)
+            {
+                InstallerLog.Warn("无法在安装目录旁创建备份目录，改用临时目录：" + ex.Message);
+            }
+
+            // 回退：系统临时目录（跨盘时 File.Move 退化为复制+删除）。
+            var fallback = Path.Combine(Path.GetTempPath(), "ClassPilot-rollback-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(fallback);
+            _backupRoot = fallback;
+            InstallerLog.Info($"本次安装的旧文件备份目录：{fallback}");
+            return fallback;
+        }
+
+        private static void RestoreFile(string path, bool existed, string? backupPath)
+        {
+            try
+            {
+                if (backupPath is not null && File.Exists(backupPath))
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                    try
+                    {
+                        File.Move(backupPath, path);
+                    }
+                    catch (IOException)
+                    {
+                        // 跨盘时 Move 可能不是原子 rename；退化为复制后删除备份
+                        File.Copy(backupPath, path, overwrite: true);
+                        File.Delete(backupPath);
+                    }
+                }
+                else if (!existed && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                InstallerLog.Warn($"回滚文件失败 {path}：{ex.Message}");
+            }
+        }
+
+        private void CleanupBackupRoot()
+        {
+            if (_backupRoot is null) return;
+            var root = _backupRoot;
+            _backupRoot = null;
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+            catch (Exception ex)
+            {
+                InstallerLog.Warn($"清理安装备份目录失败（可手动删除）{root}：{ex.Message}");
+            }
+        }
+
+        /// <summary>安装全部成功：删除旧文件备份目录。</summary>
+        public void Commit()
+        {
+            _committed = true;
+            CleanupBackupRoot();
+        }
+
         public void Rollback()
         {
+            if (_committed)
+            {
+                // 已提交（备份目录已删除）后不应再回滚，否则会把本次新建的文件误删
+                InstallerLog.Warn("安装已提交，忽略迟到的回滚请求。");
+                return;
+            }
+
             if (!_dirExisted)
             {
                 TryDeleteDirectory(_targetDir);
             }
-            else
+
+            // 恢复被覆盖的旧文件（新建文件则删除）；新安装（目录原本不存在）时这些记录均为“不存在”，不会误删备份外的内容。
+            foreach (var (path, existed, backup) in _files.AsEnumerable().Reverse())
             {
-                foreach (var (path, existed) in _files.AsEnumerable().Reverse())
-                {
-                    if (!existed) TryDeleteFile(path);
-                }
+                RestoreFile(path, existed, backup);
             }
 
-            foreach (var (path, existed) in _shortcuts.AsEnumerable().Reverse())
+            foreach (var (path, existed, backup) in _shortcuts.AsEnumerable().Reverse())
             {
-                if (!existed) TryDeleteFile(path);
+                RestoreFile(path, existed, backup);
             }
 
-            foreach (var (path, existed) in _fontFiles.AsEnumerable().Reverse())
+            foreach (var (path, existed, backup) in _fontFiles.AsEnumerable().Reverse())
             {
-                if (!existed) TryDeleteFile(path);
+                RestoreFile(path, existed, backup);
             }
 
             try
@@ -1009,6 +1150,7 @@ public sealed class InstallerEngine
                 }
             }
 
+            CleanupBackupRoot();
             BroadcastFontChange();
         }
     }

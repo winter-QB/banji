@@ -237,13 +237,16 @@ public partial class ChatWindow : Window
         InputBox.Clear();
         InputPlaceholder.Visibility = Visibility.Visible;
         AddMessage(isUser: true, text);
-        _history.Add(new AiChatMessage { Role = AiChatRole.User, Content = text });
 
+        // v1.15：未加载模型时的本地提示不进入 _history；用户这句话也不写入历史，避免污染之后的对话。
         if (!_ai.IsModelLoaded)
         {
             AddMessage(false, "ClassPilot还没加载 AI 模型。点右上角「模型管理」下载或加载一个本地模型，就能聊天啦。");
             return;
         }
+
+        // 确认开始生成后才把当前用户消息写入历史
+        _history.Add(new AiChatMessage { Role = AiChatRole.User, Content = text });
 
         _isGenerating = true;
         _generationCts = new CancellationTokenSource();
@@ -276,6 +279,16 @@ public partial class ChatWindow : Window
             }, _generationCts.Token);
 
             sw.Stop();
+            if (reply is null && tokenCount == 0)
+            {
+                // 生成前模型被卸载（或服务拒绝生成）：按本地提示处理，并撤回刚写入历史的用户消息，不污染后续历史。
+                if (_history.Count > 0 && _history[^1].Role == AiChatRole.User) _history.RemoveAt(_history.Count - 1);
+                vm.IsStreaming = false;
+                vm.Text = "ClassPilot现在没有可用的 AI 模型。点右上角「模型管理」加载一个本地模型后再试。";
+                SpeedText.Text = "";
+                return;
+            }
+
             var final = string.IsNullOrWhiteSpace(reply)
                 ? AiTextSanitizer.CleanAssistantText(sb.ToString())
                 : reply!;
@@ -294,11 +307,19 @@ public partial class ChatWindow : Window
         }
         catch (OperationCanceledException)
         {
+            // v1.15：服务层取消时不再吞掉 OperationCanceledException，取消会走到这里显示“已停止生成”。
             sw.Stop();
             vm.IsStreaming = false;
             var partial = AiTextSanitizer.CleanAssistantText(sb.ToString());
             vm.Text = string.IsNullOrWhiteSpace(partial) ? "（已停止生成）" : partial + "\n（已停止生成）";
             SpeedText.Text = "已停止生成";
+            // 历史策略：保留用户消息，并补一条助手消息（有部分输出用部分输出，否则用占位），保持 user/assistant 角色交替。
+            if (_history.Count == 0 || _history[^1].Role != AiChatRole.Assistant)
+                _history.Add(new AiChatMessage
+                {
+                    Role = AiChatRole.Assistant,
+                    Content = string.IsNullOrWhiteSpace(partial) ? "（已停止生成）" : partial
+                });
         }
         catch (Exception ex)
         {
@@ -306,6 +327,9 @@ public partial class ChatWindow : Window
             vm.IsStreaming = false;
             vm.Text = "刚才走神了，没生成成功。再试一次？";
             SpeedText.Text = "";
+            // 历史策略：异常时也补一条中性助手占位（界面仍显示友好提示），避免连续两条 user 消息破坏角色交替。
+            if (_history.Count > 0 && _history[^1].Role != AiChatRole.Assistant)
+                _history.Add(new AiChatMessage { Role = AiChatRole.Assistant, Content = "（上一条回复生成失败）" });
         }
         finally
         {

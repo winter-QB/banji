@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("dark", "light")][string]$Mode = "dark",
     [int]$Padding = 60,
@@ -85,24 +85,23 @@ $by = [Math]::Max($work.Top, $top - 400)
 $bw = [Math]::Max(1, $work.Right - $bx)
 $bh = [Math]::Max(1, $work.Bottom - $by)
 
-# 清理旧 ClassPilotBackdrop 残留，避免命中别人的背景窗
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*backdrop.ps1*' } |
-    ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {} }
-Start-Sleep -Milliseconds 300
-
+# 只管理本脚本启动的背景窗进程：绝不按命令行批量结束其它 powershell / backdrop.ps1 进程。
 $backdrop = Start-Process -FilePath "powershell" -ArgumentList @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\backdrop.ps1",
     "-Mode", $Mode, "-X", "$bx", "-Y", "$by", "-Width", "$bw", "-Height", "$bh"
 ) -PassThru -WindowStyle Hidden
-Start-Sleep -Milliseconds 2600  # pet-ui: backdrop(PowerShell+WinForms) 冷启动约 1.2~2.2s，900ms 太短会误报未启动
 
-# 安全校验：背景窗口必须真的存在且置顶，否则截图可能拍到用户桌面（隐私风险）→ 直接中止
+# 安全校验：只认自己启动的那个进程的主窗口（MainWindowHandle），并等它真正出现；
+# 不按标题查找，避免命中别人遗留的 ClassPilotBackdrop 窗口而拍到用户桌面。
 $topFlags = 0x0001 -bor 0x0002 -bor 0x0010 -bor 0x0040
 $bdHwnd = [IntPtr]::Zero
-for ($i = 0; $i -lt 40 -and $bdHwnd -eq [IntPtr]::Zero; $i++) {
+for ($i = 0; $i -lt 80 -and $bdHwnd -eq [IntPtr]::Zero; $i++) {
     Start-Sleep -Milliseconds 100
-    $bdHwnd = [PetCap2]::Find("ClassPilotBackdrop")
+    if ($backdrop.HasExited) { break }
+    try {
+        $backdrop.Refresh()
+        $bdHwnd = $backdrop.MainWindowHandle
+    } catch { $bdHwnd = [IntPtr]::Zero }
 }
 if ($bdHwnd -eq [IntPtr]::Zero) {
     if (-not $backdrop.HasExited) { Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue }
@@ -142,5 +141,4 @@ try {
 finally {
     if (-not $backdrop.HasExited) { Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue }
 }
-
 

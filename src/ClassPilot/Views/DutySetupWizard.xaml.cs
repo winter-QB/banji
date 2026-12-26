@@ -158,6 +158,7 @@ public partial class DutySetupWizard : Window
     private bool _includeSubjectRepPack;
     private int _groupCount = 4;
     private DutyAssignmentMode _assignmentMode = DutyAssignmentMode.FixedPerGroup;
+    private bool _hasExistingConfig;
 
     private DatePicker? _datePicker;
     private TextBlock? _dateHintText;
@@ -185,6 +186,12 @@ public partial class DutySetupWizard : Window
                 var config = AppServices.Current.Duty.Config;
                 if (config.Groups.Count > 0) _groupCount = Math.Clamp(config.Groups.Count, 1, 20);
                 _assignmentMode = config.AssignmentMode;
+                // 重跑向导时回显现有配置：模式 / 是否含班委、课代表包 / 最接近的岗位预设
+                _mode = config.Mode;
+                _includeCommitteePack = config.Committee.Count > 0;
+                _includeSubjectRepPack = config.SubjectReps.Count > 0;
+                _preset = InferPresetFromTasks(config.Tasks);
+                _hasExistingConfig = config.Tasks.Count > 0 || config.Groups.Count > 0;
             }
         }
         catch (Exception ex)
@@ -193,6 +200,25 @@ public partial class DutySetupWizard : Window
             _semesterMonday ??= DutyPresetFactory.MondayOf(DateOnly.FromDateTime(DateTime.Now));
         }
         BuildStep();
+    }
+
+    /// <summary>按现有岗位名称推断上次使用的预设包，用于重跑向导时回显（自定义岗位取最接近的预设，差距大则回显空模板）。</summary>
+    private static DutyPresetKind InferPresetFromTasks(IReadOnlyList<DutyTask> tasks)
+    {
+        if (tasks is null || tasks.Count == 0) return DutyPresetKind.Empty;
+        var names = tasks
+            .Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
+            .Select(t => t.Name.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+        var weekly = DutyPresetFactory.BuildTasks(DutyPresetKind.Weekly).Select(t => t.Name).ToList();
+        var cleaning = DutyPresetFactory.BuildTasks(DutyPresetKind.Cleaning).Select(t => t.Name).ToList();
+        if (cleaning.Count > 0 && cleaning.All(names.Contains)) return DutyPresetKind.Cleaning;
+        if (weekly.Count > 0 && weekly.All(names.Contains)) return DutyPresetKind.Weekly;
+        var weeklyHits = weekly.Count(names.Contains);
+        var cleaningHits = cleaning.Count(names.Contains);
+        if (weeklyHits >= 2 || cleaningHits >= 2)
+            return cleaningHits > weeklyHits ? DutyPresetKind.Cleaning : DutyPresetKind.Weekly;
+        return DutyPresetKind.Empty;
     }
 
     // =========================================================================
@@ -356,6 +382,12 @@ public partial class DutySetupWizard : Window
     private void BuildStep3()
     {
         ContentHost.Children.Add(Heading("第一次配置用哪个预设？", "选完仍可编辑"));
+        if (_hasExistingConfig)
+        {
+            ContentHost.Children.Add(Body(
+                "已根据当前配置回显：轮值模式、组数、分配方式、是否含班委/课代表包，以及最接近的岗位预设。\n" +
+                "完成向导会按本次选择重建岗位与分组（覆盖现有配置），请确认后再点“完成并保存”。"));
+        }
         ContentHost.Children.Add(Body(
             "预设只是模板：生成后可以在「岗位与分组」「班委/课代表」页里随意增删改。\n" +
             "如果暂时不想配置，可以先选“空模板”，之后在窗口里自己加。"));

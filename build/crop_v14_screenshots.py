@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""把 v1.4 QA 截图整理成 README 用的应用截图（v1.4：值周值日 + 单双周）。
+"""把 v1.4 历史 QA 截图整理成 README 用的应用截图（v1.4：值周值日 + 单双周）。
 
 来源：logs/v14-*.png（pet-ui / features-ui / core-schedule 的窗口级截图，Lead 已整理）
+注意：这是历史素材再生成脚本，依赖旧版本 QA 的 logs/（默认不入库）；新克隆仓库或新版 QA
+不再生成这些文件，缺失时会打印“跳过（源不存在）”。最新截图请用 tools/capture-*.ps1 重新拍摄。
 输出：assets/screenshots/app-*.png
 用法：<workspace-python> build/crop_v14_screenshots.py
 """

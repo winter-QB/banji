@@ -197,9 +197,10 @@ public sealed class ScheduleService : IScheduleService
 
         var raw = new List<ClassBoundary>();
 
-        // 从今天起向后最多看 8 天：今天不足时用未来几天补满（跨天/周末/假期都能覆盖）。
-        const int maxDays = 8;
-        for (var dayOffset = 0; dayOffset <= maxDays && raw.Count < count * 4; dayOffset++)
+        // v1.15.0：从今天起向后最多看 60 天；每天结束后按“排序→去重→合并放学”的最终结果判断是否已凑满 count 条，
+        // 不再用 raw.Count < count*4 提前停止（稀疏课表/长假期时 raw 里可能有大量被合并/过滤的边界，导致返回不足 count）。
+        const int maxDays = 60;
+        for (var dayOffset = 0; dayOffset <= maxDays; dayOffset++)
         {
             var date = now.Date.AddDays(dayOffset);
 
@@ -243,8 +244,16 @@ public sealed class ScheduleService : IScheduleService
                     PeriodIndex = 0
                 });
             }
+
+            if (BuildBoundaryResult(raw, count).Count >= count) break;
         }
 
+        return BuildBoundaryResult(raw, count);
+    }
+
+    /// <summary>把累积的原始边界排序、去重，并把与“放学”同一时刻的“最后一节下课”合并为放学，取前 count 条。</summary>
+    private static List<ClassBoundary> BuildBoundaryResult(List<ClassBoundary> raw, int count)
+    {
         // 排序 + 去重：同一时刻同一类型只保留一个；
         // “最后一节下课”与“放学”同一时刻时只保留更明确的“放学”。
         var ordered = raw.OrderBy(b => b.Time).ThenBy(b => (int)b.Kind).ToList();
@@ -271,8 +280,9 @@ public sealed class ScheduleService : IScheduleService
     /// <summary>
     /// 按“当天实际时段 + 临时换课 + 单双周”，生成当天所有“实际要上的课”（已应用铃声误差偏移）。
     /// v1.7.0：<paramref name="periods"/> 由 <see cref="DayPeriodsResolver"/> 解析
-    /// （当天 PeriodsOverride 优先，否则周课表时段；已排序且 Index 连续 1..N）。
-    /// 课程解析优先级：临时换课/取消（DayOverride）&gt; 单/双专用 &gt; 通用。
+    /// （当天 PeriodsOverride 优先，否则周课表时段；已排序，保留原始 Index）。
+    /// 课程解析优先级：临时取消（<see cref="DayOverride.CancelledPeriods"/> 课程取消 与
+    /// <see cref="DayOverride.CancelledPeriodIndexes"/> 临时时间表取消）&gt; 临时换课 &gt; 单/双专用 &gt; 通用。
     /// </summary>
     private static List<CourseOccurrence> BuildOccurrences(
         WeekTimetable timetable, IReadOnlyList<ClassPeriod> periods, DayOfWeek day, DateTime date, TimeSpan offset,
@@ -282,7 +292,9 @@ public sealed class ScheduleService : IScheduleService
         foreach (var period in periods)
         {
             if (period.End <= period.Start) continue;
-            if (dayOverride is not null && dayOverride.CancelledPeriods.Contains(period.Index)) continue;
+            if (dayOverride is not null
+                && (dayOverride.CancelledPeriods.Contains(period.Index)
+                    || dayOverride.CancelledPeriodIndexes?.Contains(period.Index) == true)) continue;
 
             var start = date + period.Start + offset;
             var end = date + period.End + offset;

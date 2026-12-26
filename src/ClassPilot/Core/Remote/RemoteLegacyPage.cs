@@ -212,7 +212,12 @@ function request(method, path, body, done) {
     if (xhr.readyState !== 4) return;
     var data = null;
     try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
-    if (xhr.status === 401) { logout(false); showToast("配对已过期，请重新连接"); }
+    // v1.15（R5）：中继错误已统一为 JSON；非 JSON 响应（如代理错误页/纯文本）也给出 HTTP 状态与文本摘要。
+    if (!data || typeof data !== "object") {
+      var summary = (xhr.responseText || "").replace(/\s+/g, " ").slice(0, 120);
+      data = { ok: false, error: "HTTP " + xhr.status + (summary ? "：" + summary : "（网络响应异常）") };
+    }
+    if (xhr.status === 401 && token) { logout(false); showToast("配对已过期，请重新连接"); }
     done(xhr.status, data);
   };
   xhr.send(body ? JSON.stringify(body) : null);

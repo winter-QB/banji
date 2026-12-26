@@ -65,21 +65,48 @@ public sealed class IpcServer : IDisposable
         }
     }
 
-    public static bool TrySendCommand(string[] args, int connectTimeoutMs = 1200)
+    /// <summary>
+    /// v1.15：带“总超时”的重试发送。主实例启动较慢时管道可能尚未创建，
+    /// 每隔约 200ms 重试连接一次，直到 <paramref name="connectTimeoutMs"/>（默认 8 秒）用完。
+    /// </summary>
+    public static bool TrySendCommand(string[] args, int connectTimeoutMs = 8000)
     {
-        try
+        var payload = JsonSerializer.Serialize(args);
+        var totalMs = Math.Max(1, connectTimeoutMs);
+        var deadline = Environment.TickCount64 + totalMs;
+        while (true)
         {
-            var payload = JsonSerializer.Serialize(args);
-            using var client = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out);
-            client.Connect(connectTimeoutMs);
-            using var writer = new StreamWriter(client, new UTF8Encoding(false));
-            writer.WriteLine(payload);
-            writer.Flush();
-            return true;
-        }
-        catch
-        {
-            return false;
+            var remaining = deadline - Environment.TickCount64;
+            if (remaining <= 0)
+            {
+                Log.Warn($"IPC 转发失败（等待 {totalMs}ms 超时，主实例可能仍在启动或管道不可用）：{string.Join(' ', args)}");
+                return false;
+            }
+            try
+            {
+                using var client = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out);
+                // 单次只等一小段：连不上就间隔 200ms 再试，期间一旦管道就绪可立刻连上。
+                client.Connect((int)Math.Min(remaining, 200));
+                using var writer = new StreamWriter(client, new UTF8Encoding(false));
+                writer.WriteLine(payload);
+                writer.Flush();
+                return true;
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
+            {
+                remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0)
+                {
+                    Log.Warn($"IPC 转发失败（等待 {totalMs}ms 超时，主实例可能仍在启动或管道不可用）：{string.Join(' ', args)} :: {ex.Message}");
+                    return false;
+                }
+                Thread.Sleep((int)Math.Min(200, remaining));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"IPC 转发失败（{ex.GetType().Name}）：{ex.Message}");
+                return false;
+            }
         }
     }
 
@@ -100,6 +127,13 @@ public sealed class IpcServer : IDisposable
         if (_disposed) return;
         _disposed = true;
         _running = false;
-        try { _thread?.Join(300); } catch { /* ignore */ }
+        // 用一个“哑客户端”连接一次，唤醒阻塞在 WaitForConnection 的服务线程，让它尽快退出。
+        try
+        {
+            using var wake = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out);
+            wake.Connect(200);
+        }
+        catch { /* ignore */ }
+        try { _thread?.Join(800); } catch { /* ignore */ }
     }
 }

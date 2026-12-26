@@ -14,6 +14,7 @@ public partial class RemoteControlWindow : Window
 {
     private readonly DispatcherTimer _refreshTimer;
     private readonly List<PermanentAccessKey> _permanentKeys = new();
+    private string _permanentListSignature = "";
     private bool _relayUiLoaded;
 
     public RemoteControlWindow()
@@ -99,20 +100,36 @@ public partial class RemoteControlWindow : Window
     {
         try
         {
-            _permanentKeys.Clear();
-            if (Service is not null) _permanentKeys.AddRange(Service.PermanentKeys.Snapshot());
-            _permanentKeys.Add(Service?.PermanentKeys.DeveloperKey ?? new PermanentAccessKey
+            var keys = new List<PermanentAccessKey>();
+            if (Service is not null) keys.AddRange(Service.PermanentKeys.Snapshot());
+            keys.Add(Service?.PermanentKeys.DeveloperKey ?? new PermanentAccessKey
             {
                 Id = PermanentAccessStore.DeveloperId,
                 Code = PermanentAccessStore.DeveloperCode,
                 OwnerName = PermanentAccessStore.DeveloperName,
                 IsClassTeacher = true
             });
-            PermanentKeysList.ItemsSource = _permanentKeys.Select(k =>
+            var display = keys.Select(k =>
                 k.Id == PermanentAccessStore.DeveloperId
                     ? $"{k.OwnerName} · 班主任 · 固定密码（不可删除）"
                     : $"{k.OwnerName}{(string.IsNullOrWhiteSpace(k.Subject) ? "" : " · " + k.Subject)}{(k.IsClassTeacher ? " · 班主任" : "")} · 创建 {k.CreatedAt:MM-dd HH:mm}")
                 .ToList();
+            // v1.15（R11）：每 2 秒刷新一次状态，但只在列表内容签名变化时才重建 ItemsSource，
+            // 并按之前选中的永久密钥 Id 恢复选中，避免打断用户点击/选中。
+            var previousSelectedId = PermanentKeysList.SelectedIndex >= 0 && PermanentKeysList.SelectedIndex < _permanentKeys.Count
+                ? _permanentKeys[PermanentKeysList.SelectedIndex].Id
+                : null;
+            _permanentKeys.Clear();
+            _permanentKeys.AddRange(keys);
+            var signature = string.Join("\u001f", display);
+            if (signature == _permanentListSignature) return;
+            _permanentListSignature = signature;
+            PermanentKeysList.ItemsSource = display;
+            if (previousSelectedId is not null)
+            {
+                var index = keys.FindIndex(k => k.Id == previousSelectedId);
+                if (index >= 0) PermanentKeysList.SelectedIndex = index;
+            }
         }
         catch (Exception ex)
         {
@@ -200,6 +217,7 @@ public partial class RemoteControlWindow : Window
             string agentUrl;
             string credential;
             string credentialParam;
+            string? newSecretForRoom = null;
             if (!string.IsNullOrWhiteSpace(room))
             {
                 if (!RelayUrls.IsValidRoom(room))
@@ -207,12 +225,14 @@ public partial class RemoteControlWindow : Window
                     MessageBox.Show("房间码格式不对，请重新点「生成房间」。", "远程中转");
                     return;
                 }
+                // v1.15（R11）：只有点「保存并连接」时才写设置并切换连接（生成房间只填输入框）。
+                // 同一房间重新保存时沿用已保存的 secret（中继按 secret 绑定房间，占位期内换 secret 会被 403）；
+                // 换成新房间（或此前没有 secret）时生成新的 secret，与房间码一起保存。
                 var secret = settings.Current.RemoteRelaySecret;
-                if (string.IsNullOrWhiteSpace(secret))
+                if (!string.Equals(settings.Current.RemoteRelayRoom, room, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(secret))
                 {
                     secret = RelayUrls.NewSecret();
-                    var newSecret = secret;
-                    settings.Update(s => s.RemoteRelaySecret = newSecret);
+                    newSecretForRoom = secret;
                 }
                 agentUrl = RelayUrls.RoomAgentUrl(baseUrl, room);
                 credential = secret;
@@ -225,7 +245,8 @@ public partial class RemoteControlWindow : Window
                     MessageBox.Show("使用旧版单教室模式需要填写中转密钥；也可以点「生成房间」使用多人共享模式。", "远程中转");
                     return;
                 }
-                agentUrl = urlInput;
+                // v1.15（R11）：旧版单教室模式也统一规范化中转地址（去掉末尾 / 或 /agent 后再拼 /agent）。
+                agentUrl = baseUrl + "/agent";
                 credential = token;
                 credentialParam = "token";
             }
@@ -248,6 +269,7 @@ public partial class RemoteControlWindow : Window
                 s.RemoteRelayUrl = baseUrl;
                 s.RemoteRelayToken = token;
                 s.RemoteRelayRoom = room;
+                if (newSecretForRoom is not null) s.RemoteRelaySecret = newSecretForRoom;
             });
             if (enabled)
             {
@@ -282,18 +304,14 @@ public partial class RemoteControlWindow : Window
         try
         {
             var room = RelayUrls.NewRoomId();
-            var secret = RelayUrls.NewSecret();
-            AppServices.Current.Settings.Update(s =>
-            {
-                s.RemoteRelayRoom = room;
-                s.RemoteRelaySecret = secret;
-            });
+            // v1.15（R11）：生成房间只填输入框并更新手机地址预览，不写设置、不切换当前连接；
+            // 点「保存并连接」时才生成/保存房间密钥并按新房间重连。
             RelayRoomBox.Text = room;
             UpdateRelayPhoneUrl();
             MessageBox.Show(
-                $"已生成独立房间码：{room}\n\n手机访问地址已显示在下方，点「复制」发给同学/老师即可。\n房间密钥只保存在ClassPilot本地，不会显示，也不需要发给手机。\n\n如果本班还在用旧版单教室模式，可以先在 gy7 更新中继后再迁移；旧版连接不会立刻失效。",
+                $"已生成独立房间码：{room}\n\n手机访问地址已显示在下方，点「复制」发给同学/老师即可。\n房间密钥只保存在ClassPilot本地，不会显示，也不需要发给手机。\n\n点击「保存并连接」后才会写入设置并切换到新房间；在此之前当前连接保持不变。",
                 "多教室房间", MessageBoxButton.OK, MessageBoxImage.Information);
-            Log.Info($"已生成中转房间：{room}");
+            Log.Info($"已生成中转房间（待保存）：{room}");
         }
         catch (Exception ex)
         {

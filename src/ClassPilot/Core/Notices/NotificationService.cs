@@ -19,12 +19,25 @@ namespace ClassPilot.Core.Notices;
 /// </summary>
 public sealed class NotificationService : INotificationService
 {
+    /// <summary>v1.15.0：上下课/放学类气泡的同刻去重时间窗（同一时间窗内相同 Title+Message 只展示一次）。</summary>
+    public static readonly TimeSpan DuplicateToastWindow = TimeSpan.FromSeconds(2);
+
     private readonly List<Window> _open = new();
     private readonly object _gate = new();
+    private readonly object _toastGate = new();
+    private readonly Func<DateTime> _nowProvider;
+    private string _lastTransitionToastKey = "";
+    private DateTime _lastTransitionToastAt = DateTime.MinValue;
 
     /// <summary>保留无参构造（AppServices 通过它创建）。</summary>
-    public NotificationService()
+    public NotificationService() : this(() => DateTime.Now)
     {
+    }
+
+    /// <summary>可注入时钟（测试同刻去重窗口用）。</summary>
+    public NotificationService(Func<DateTime> nowProvider)
+    {
+        _nowProvider = nowProvider ?? (() => DateTime.Now);
     }
 
     /// <summary>请求弹出宠物气泡（PetWindow 订阅；标题/正文/种类/保持毫秒数）。</summary>
@@ -62,6 +75,11 @@ public sealed class NotificationService : INotificationService
             try
             {
                 var toast = BuildToast(transition);
+                if (IsDuplicateTransitionToast(toast))
+                {
+                    Log.Info($"忽略同一时刻重复的上下课气泡：{toast.Title}｜{toast.Message}");
+                    return;
+                }
                 DismissAllInternal(); // 先收回旧气泡/旧全屏，再弹新气泡
                 RaiseToastRequested(toast);
             }
@@ -81,6 +99,14 @@ public sealed class NotificationService : INotificationService
             try
             {
                 var toast = BuildToast(transition);
+                // v1.15.0：最后一节下课（ClassEnded）与放学（SchoolEnded）在同一时刻各触发一次，
+                // 两者生成的“放学”气泡 Title/Message 完全相同；同一时间窗内只展示第一条。
+                // 注意必须在 DismissAllInternal 之前判断，否则重复项会先把正在显示的气泡收掉。
+                if (IsDuplicateTransitionToast(toast))
+                {
+                    Log.Info($"忽略同一时刻重复的上下课气泡：{toast.Title}｜{toast.Message}");
+                    return;
+                }
                 DismissAllInternal();
                 RaiseToastRequested(toast);
             }
@@ -95,6 +121,26 @@ public sealed class NotificationService : INotificationService
     {
         var settings = CurrentSettings();
         return NoticeToastText.ForTransition(transition, NoticeToastText.HoldMilliseconds(settings));
+    }
+
+    /// <summary>
+    /// 同一时间窗（<see cref="DuplicateToastWindow"/>）内，相同 Title+Message 的上下课类气泡视为重复。
+    /// 只用于 ShowClassStart/ShowClassEnd（普通 ShowToast 与相隔较久的两次独立提醒不受影响）。
+    /// </summary>
+    private bool IsDuplicateTransitionToast(NoticeToast toast)
+    {
+        var key = (toast.Title ?? "") + "\u0001" + (toast.Message ?? "");
+        var now = _nowProvider();
+        lock (_toastGate)
+        {
+            var elapsed = now - _lastTransitionToastAt;
+            if (string.Equals(_lastTransitionToastKey, key, StringComparison.Ordinal)
+                && elapsed >= TimeSpan.Zero && elapsed <= DuplicateToastWindow)
+                return true;
+            _lastTransitionToastKey = key;
+            _lastTransitionToastAt = now;
+            return false;
+        }
     }
 
     private void RaiseToastRequested(NoticeToast toast)

@@ -160,8 +160,17 @@ public sealed class DayOverride
     /// <summary>v1.7.0：当天临时时间表（提前放学 / 缩短课时等）。null 或空 = 使用常规时段。</summary>
     public List<ClassPeriod>? PeriodsOverride { get; set; }
 
+    /// <summary>
+    /// v1.15.0：当天临时时间表里被“取消”的节次（按课表的原始 Index 显式记录，不再用“PeriodsOverride 缺失”表示）。
+    /// null = 旧版 overrides.json 没有该字段（兼容旧数据：PeriodsOverride 缺失的 Index 仍按取消显示）；
+    /// 空集合 = 新版保存且今天没有取消任何节次。与 <see cref="CancelledPeriods"/>（临时换课面板的课程取消）互不影响。
+    /// </summary>
+    public HashSet<int>? CancelledPeriodIndexes { get; set; }
+
     public bool IsEmpty => CourseReplacements.Count == 0 && CancelledPeriods.Count == 0
-        && (PeriodsOverride is null || PeriodsOverride.Count == 0) && string.IsNullOrWhiteSpace(Note);
+        && (PeriodsOverride is null || PeriodsOverride.Count == 0)
+        && (CancelledPeriodIndexes is null || CancelledPeriodIndexes.Count == 0)
+        && string.IsNullOrWhiteSpace(Note);
 
     public DayOverride Clone() => new()
     {
@@ -170,7 +179,8 @@ public sealed class DayOverride
         UpdatedAt = UpdatedAt,
         CourseReplacements = new Dictionary<int, string?>(CourseReplacements),
         CancelledPeriods = new HashSet<int>(CancelledPeriods),
-        PeriodsOverride = PeriodsOverride?.Select(p => p.Clone()).ToList()
+        PeriodsOverride = PeriodsOverride?.Select(p => p.Clone()).ToList(),
+        CancelledPeriodIndexes = CancelledPeriodIndexes is null ? null : new HashSet<int>(CancelledPeriodIndexes)
     };
 }
 

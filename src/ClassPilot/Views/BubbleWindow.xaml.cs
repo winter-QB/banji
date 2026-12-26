@@ -47,6 +47,7 @@ public partial class BubbleWindow : Window
     private int _shownChars;
     private bool _timerRunning;
     private bool _closing;
+    private bool _refreshingBackdrop;
 
     public BubbleWindow()
     {
@@ -221,8 +222,13 @@ public partial class BubbleWindow : Window
             }
             else
             {
+                var oldWidth = Width;
+                var oldHeight = Height;
                 SetTimerText(snapshot!);
                 ApplyContentSize();
+                // v1.15 U11：计时数字变化导致气泡尺寸变化时，也要重截模糊底。
+                if (Math.Abs(Width - oldWidth) > 0.5 || Math.Abs(Height - oldHeight) > 0.5)
+                    RepositionAndRefresh();
             }
         }
         catch (Exception ex)
@@ -247,6 +253,8 @@ public partial class BubbleWindow : Window
             ApplyContentSize();
             UpdateLayout();
             RepositionToPet();
+            // v1.15 U11：显示中位置变化后按新区域重新截取模糊底（仅 UseBlur）。
+            RefreshBackdropAfterReposition();
         }
         catch (Exception ex)
         {
@@ -284,8 +292,10 @@ public partial class BubbleWindow : Window
         }
         UpdateLayout();
         RepositionToPet();
-        // 只在“从隐藏到显示”的那一刻截背景，避免把正在淡出的气泡自己也截进去。
+        // v1.15 U11：从隐藏到显示（此时不透明度 0、尚未绘制）直接截背景；
+        // 显示中再次 Prepare（新内容/新尺寸）则先隐藏再截，避免把正在淡出的气泡自己也截进去。
         if (!wasVisible) CaptureBackdrop();
+        else RefreshBackdropAfterReposition();
         UpdateCardClip();
         AnimateIn();
         ReassertTopmost();
@@ -374,7 +384,8 @@ public partial class BubbleWindow : Window
             if (pet is null || !pet.IsVisible) return;
             if (ActualWidth <= 0 || ActualHeight <= 0) return;
 
-            var work = SystemParameters.WorkArea;
+            // v1.15 U13：按宠物所在显示器的工作区（DIP + 该屏 DPI 缩放）定位/夹取气泡；API 失败回退主屏 SystemParameters.WorkArea。
+            var (work, petMonitor) = GetPetMonitorWorkArea(pet);
             var body = pet.GetPetBodyRect();
             var anchor = pet.GetBubbleAnchor();
             // 功能区展开时让到功能区左侧，避免盖住“取消计时”等按钮。
@@ -396,12 +407,59 @@ public partial class BubbleWindow : Window
 
             left = Math.Clamp(left, work.Left + edge, work.Right - edge - w);
             top = Math.Clamp(top, work.Top + edge, work.Bottom - edge - h);
-            Left = Math.Round(left);
-            Top = Math.Round(top);
+            if (petMonitor is { } monitor) PlaceWindowAtDipOnMonitor(this, Math.Round(left), Math.Round(top), monitor);
+            else
+            {
+                Left = Math.Round(left);
+                Top = Math.Round(top);
+            }
         }
         catch (Exception ex)
         {
             Log.Warn($"定位气泡失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>v1.15 U13：取宠物窗所在显示器的工作区（DIP）与缩放；原生 API 失败返回 null 由调用方走旧的主屏逻辑。</summary>
+    internal static (Rect Work, NativeMethods.MonitorWorkArea? Monitor) GetPetMonitorWorkArea(Window pet)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(pet).Handle;
+            if (hwnd != IntPtr.Zero && NativeMethods.TryGetMonitorWorkAreaAtWindow(hwnd, out var area) && area.IsValid)
+                return (new Rect(area.DipLeft, area.DipTop, area.DipWidth, area.DipHeight), area);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取宠物所在显示器失败，气泡回退主屏工作区：{ex.Message}");
+        }
+        return (SystemParameters.WorkArea, null);
+    }
+
+    /// <summary>
+    /// v1.15 U13：把气泡放到目标显示器上的指定 DIP 位置（宠物所在屏的 DIP 空间）：先换算成物理像素，再按气泡窗口当前 DPI 写 Left/Top；
+    /// 跨缩放屏时 WPF 会切换 DPI，按实际窗口矩形校正，保证最终物理位置不变。
+    /// </summary>
+    internal static void PlaceWindowAtDipOnMonitor(Window window, double leftDip, double topDip, NativeMethods.MonitorWorkArea monitor)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            window.Left = leftDip;
+            window.Top = topDip;
+            return;
+        }
+        var physLeft = NativeMethods.DipToPhysical(leftDip, monitor.ScaleX);
+        var physTop = NativeMethods.DipToPhysical(topDip, monitor.ScaleY);
+        for (var i = 0; i < 3; i++)
+        {
+            var dpi = VisualTreeHelper.GetDpi(window);
+            var sx = dpi.DpiScaleX > 0.01 ? dpi.DpiScaleX : 1;
+            var sy = dpi.DpiScaleY > 0.01 ? dpi.DpiScaleY : 1;
+            window.Left = physLeft / sx;
+            window.Top = physTop / sy;
+            if (!NativeMethods.TryGetWindowRect(hwnd, out var rect)) return;
+            if (Math.Abs(rect.Left - physLeft) <= 1.0 && Math.Abs(rect.Top - physTop) <= 1.0) return;
         }
     }
 
@@ -631,7 +689,10 @@ public partial class BubbleWindow : Window
         if (!_style.UseBlur) return;
         try
         {
-            var source = CaptureScreenRegion(Card);
+            if (Card.ActualWidth <= 1 || Card.ActualHeight <= 1) return;
+            var topLeft = Card.PointToScreen(new Point(0, 0));
+            var bottomRight = Card.PointToScreen(new Point(Card.ActualWidth, Card.ActualHeight));
+            var source = CaptureScreenRegion(topLeft, bottomRight);
             if (source is not null) Backdrop.Source = source;
         }
         catch (Exception ex)
@@ -640,11 +701,54 @@ public partial class BubbleWindow : Window
         }
     }
 
-    private static BitmapSource? CaptureScreenRegion(FrameworkElement element)
+    /// <summary>
+    /// v1.15 U11：气泡显示中位置/尺寸变化后按新区域重截模糊底（仅 UseBlur）。
+    /// 先把气泡隐藏并等一帧 DWM 合成，让底下的桌面重新露出再截，避免把气泡自身截进模糊底；
+    /// 截完立刻在原位显示回来。任何失败只记日志，不影响气泡显示。
+    /// </summary>
+    private void RefreshBackdropAfterReposition()
     {
-        if (element.ActualWidth <= 1 || element.ActualHeight <= 1) return null;
-        var topLeft = element.PointToScreen(new Point(0, 0));
-        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+        if (!_style.UseBlur || _refreshingBackdrop || _closing) return;
+        if (!IsVisible || _mode == BubbleMode.None) return; // 未显示/正在淡出时不重截
+        try
+        {
+            if (Card.ActualWidth <= 1 || Card.ActualHeight <= 1) return;
+            // 隐藏前先记下气泡卡片在屏幕上的物理像素区域（隐藏后不再依赖 PointToScreen）。
+            var topLeft = Card.PointToScreen(new Point(0, 0));
+            var bottomRight = Card.PointToScreen(new Point(Card.ActualWidth, Card.ActualHeight));
+            _refreshingBackdrop = true;
+            try
+            {
+                Hide();
+                NativeMethods.DwmFlush();
+                var source = CaptureScreenRegion(topLeft, bottomRight);
+                if (source is not null) Backdrop.Source = source;
+            }
+            finally
+            {
+                if (!_closing)
+                {
+                    Show();
+                    UpdateLayout();
+                    UpdateCardClip();
+                    ReassertTopmost();
+                    StartTopmostWatch();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"刷新气泡模糊背景失败：{ex.Message}");
+            try { if (!_closing && !IsVisible) Show(); } catch { /* ignore */ }
+        }
+        finally
+        {
+            _refreshingBackdrop = false;
+        }
+    }
+
+    private static BitmapSource? CaptureScreenRegion(Point topLeft, Point bottomRight)
+    {
         var width = (int)Math.Round(bottomRight.X - topLeft.X);
         var height = (int)Math.Round(bottomRight.Y - topLeft.Y);
         if (width <= 0 || height <= 0 || width > 4000 || height > 4000) return null;

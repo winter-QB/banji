@@ -55,7 +55,12 @@ public static class RemotePolicy
     };
 }
 
-/// <summary>一次性配对码生成（6 位数字，默认 10 分钟有效、一次使用）。</summary>
+/// <summary>
+/// 一次性配对码生成（6 位数字，默认 10 分钟有效、一次使用）。
+/// v1.15：6 位码是产品既定设计（含开发者固定码这一设计后门）；永久授权密码登录后的角色固定为
+/// <see cref="RemoteRole.Manager"/>（产品契约，传旨/改课/管理永久密码都依赖它），
+/// 因此只能通过限流（每分钟 10 次/IP）、短有效期与不泄露码来加固，不能削弱该角色。
+/// </summary>
 public static class RemotePairCodes
 {
     public static string NewCode(Func<int, int> nextInt)

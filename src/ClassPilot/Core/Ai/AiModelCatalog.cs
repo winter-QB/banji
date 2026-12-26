@@ -12,6 +12,12 @@ public static class AiModelCatalog
     /// <summary>公认的最小 GGUF 体积：小于 10 MB 几乎肯定不是完整模型（防止选错文件）。</summary>
     public const long MinGgufSizeBytes = 10L * 1024 * 1024;
 
+    /// <summary>
+    /// v1.15：模型目录/选项里给的是“约多少 MB”的近似体积，和真实文件允许有容差。
+    /// 服务器返回了 Content-Length / Content-Range 时以服务器为准（精确相等），不适用本容差。
+    /// </summary>
+    public const long SizeToleranceBytes = 1024 * 1024;
+
     /// <summary>默认推荐模型 Id（首次打开的引导项）。</summary>
     public const string DefaultModelId = "qwen2.5-1.5b";
 
@@ -73,9 +79,129 @@ public static class AiModelCatalog
     public static string GetModelPath(string modelDirectory, AiModelOption option)
         => Path.Combine(modelDirectory, option.FileName);
 
+    /// <summary>v1.15：体积边界统一判定（“已下载”和“可加载”都按 ≥ 10 MiB 算，避免 &gt; / ≥ 不一致）。</summary>
+    public static bool HasMinimumGgufSize(long sizeBytes) => sizeBytes >= MinGgufSizeBytes;
+
+    /// <summary>v1.15：本地文件是否达到可加载/已下载的最小体积（存在且 ≥ 10 MiB）。</summary>
+    public static bool IsUsableModelFile(string? path)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(path)
+                   && File.Exists(path)
+                   && HasMinimumGgufSize(new FileInfo(path).Length);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>近似体积（option.SizeBytes）允许的误差：至少 1 MiB，文件越大容差按 1% 放大。</summary>
+    public static long GetSizeTolerance(long expectedBytes)
+        => expectedBytes <= 0 ? 0 : Math.Max(SizeToleranceBytes, expectedBytes / 100);
+
+    /// <summary>
+    /// v1.15：下载完成后的文件大小校验（纯函数）。
+    /// 服务器总长（Content-Length / Content-Range）可信时必须精确相等；
+    /// 只有选项里的近似体积时按容差比较；无论哪种都要求 ≥ 10 MiB。
+    /// </summary>
+    public static bool ValidateDownloadedSize(long actualBytes, long serverTotalBytes, long optionSizeBytes,
+        out string message)
+    {
+        message = "";
+        if (!HasMinimumGgufSize(actualBytes))
+        {
+            message = $"文件太小（{FormatSize(actualBytes)}），不是完整模型";
+            return false;
+        }
+
+        if (serverTotalBytes > 0)
+        {
+            if (actualBytes != serverTotalBytes)
+            {
+                message = $"文件大小与服务器声明不一致（期望 {serverTotalBytes} 字节，实际 {actualBytes} 字节）";
+                return false;
+            }
+            return true;
+        }
+
+        if (optionSizeBytes > 0)
+        {
+            var tolerance = GetSizeTolerance(optionSizeBytes);
+            if (Math.Abs(actualBytes - optionSizeBytes) > tolerance)
+            {
+                message = $"文件大小与预期不一致（预期约 {FormatSize(optionSizeBytes)}，实际 {FormatSize(actualBytes)}）";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>v1.15：GGUF 文件魔数（前 4 字节必须是 ASCII "GGUF"）。</summary>
+    public static bool HasGgufMagic(ReadOnlySpan<byte> header)
+        => header.Length >= 4 && header[0] == (byte)'G' && header[1] == (byte)'G'
+           && header[2] == (byte)'U' && header[3] == (byte)'F';
+
+    /// <summary>v1.15：读取文件前 4 字节校验 GGUF 魔数；读不到/读失败一律按不合格处理。</summary>
+    public static bool HasGgufMagic(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            Span<byte> header = stackalloc byte[4];
+            var read = 0;
+            while (read < header.Length)
+            {
+                var n = fs.Read(header[read..]);
+                if (n <= 0) break;
+                read += n;
+            }
+            return read == header.Length && HasGgufMagic(header);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// v1.15：清理模型目录里超过 maxAge 的残留 “.part”。只处理顶层文件，不碰 .gguf 成品；
+    /// 正在被其他进程占用的文件删除失败会静默跳过。返回实际删除的文件数。
+    /// </summary>
+    public static int CleanupStaleParts(string? modelDirectory, TimeSpan maxAge, DateTime? nowUtc = null)
+    {
+        if (string.IsNullOrWhiteSpace(modelDirectory) || !Directory.Exists(modelDirectory)) return 0;
+        var now = nowUtc ?? DateTime.UtcNow;
+        var deleted = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(modelDirectory, "*.part", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    var age = now - File.GetLastWriteTimeUtc(file);
+                    if (age < maxAge) continue;
+                    File.Delete(file);
+                    deleted++;
+                }
+                catch
+                {
+                    // 文件被占用/无权限：跳过，下次再清理
+                }
+            }
+        }
+        catch
+        {
+            // 目录不可读：当作没有残留
+        }
+        return deleted;
+    }
+
     /// <summary>
     /// 校验用户选择的本地 GGUF 文件：
-    /// 存在、扩展名 .gguf、体积大于 10 MB。失败时给出中文原因。
+    /// 存在、扩展名 .gguf、体积 ≥ 10 MiB。失败时给出中文原因。
     /// </summary>
     public static bool ValidateGgufFile(string? path, out string message)
     {
@@ -120,7 +246,7 @@ public static class AiModelCatalog
             return false;
         }
 
-        if (size < MinGgufSizeBytes)
+        if (!HasMinimumGgufSize(size))
         {
             message = $"文件太小（{FormatSize(size)}），可能不是完整模型或仍在下载中";
             return false;

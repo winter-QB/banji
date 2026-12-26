@@ -27,7 +27,8 @@ public partial class AiCommandWindow : Window
     private void RefreshProviderText()
     {
         var ai = AppServices.Current.Settings.Current.Ai;
-        ProviderText.Text = string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ai.ApiKey)
+        // v1.15：ApiKey 可能是 DPAPI 密文，用解密后的可用性来判断（解密失败时不要误显示为 DeepSeek）
+        ProviderText.Text = string.Equals(ai.Provider, "deepseek", StringComparison.OrdinalIgnoreCase) && AiApiSecurity.HasUsableApiKey(ai.ApiKey)
             ? $"当前提供方：DeepSeek API（{ai.ApiModel}）"
             : $"当前提供方：本地 Qwen（{(AppServices.Current.Ai.LoadedModelName ?? "未加载")}）";
     }

@@ -13,5 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\ClassPilot\Assets\Audio\decree-alert.wav" LogicalName="ClassPilot.Remote.Assets.decree-alert.wav" />
+    <!-- v1.15（R9）：远端单文件程序不引用主端程序集；把纯逻辑的配对失败分类器以链接方式共享编译（与主端/单测同一份源码）。 -->
+    <Compile Include="..\ClassPilot\Core\Remote\RemotePairReply.cs" Link="RemotePairReply.cs" />
   </ItemGroup>
 </Project>

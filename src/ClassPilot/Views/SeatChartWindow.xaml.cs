@@ -15,7 +15,8 @@ public partial class SeatChartWindow : Window
     private SeatChartSettings _cfg = new();
     private Roster? _roster;
     private string? _selectedTag;
-    private readonly Stack<SeatChartSettings> _undo = new();
+    // 撤销快照只记录“座位安排”相关字段；提醒设置、讲台方向、护法开关等偏好不进撤销栈。
+    private readonly Stack<SeatArrangementSnapshot> _undo = new();
     private bool _loading;
     private bool _ready;
 
@@ -42,7 +43,7 @@ public partial class SeatChartWindow : Window
             _cfg = Svc.Settings.Current.SeatChart.Clone();
             _cfg.Normalize();
             RosterCombo.ItemsSource = Svc.Rosters.Rosters.ToList();
-            _roster = Svc.Rosters.Get(_cfg.RosterId) ?? Svc.Rosters.Active ?? Svc.Rosters.Rosters.FirstOrDefault();
+            _roster = ResolveRoster(_cfg.RosterId);
             RosterCombo.SelectedItem = _roster;
             if (_roster is not null) _cfg.RosterId = _roster.Id;
             var anchor = _cfg.ReminderAnchorDate ?? Svc.Settings.Current.SemesterFirstWeekMonday ?? SeatChartLogic.WeekMonday(DateOnly.FromDateTime(DateTime.Today));
@@ -86,6 +87,44 @@ public partial class SeatChartWindow : Window
         if (_roster is null) return;
         var students = _roster.SortedStudents().Select(s => (s.Key, s.DisplayName)).ToList();
         SeatChartLogic.FillFromRoster(_cfg, students);
+    }
+
+    /// <summary>在下拉框现有项里按 Id 找花名册（RosterService 返回克隆，不能用引用相等）。</summary>
+    private Roster? ResolveRoster(string? rosterId)
+    {
+        var items = RosterCombo.Items.OfType<Roster>().ToList();
+        return items.FirstOrDefault(r => string.Equals(r.Id, rosterId, StringComparison.Ordinal))
+               ?? items.FirstOrDefault(r => string.Equals(r.Id, Svc.Rosters.Active?.Id, StringComparison.Ordinal))
+               ?? items.FirstOrDefault();
+    }
+
+    /// <summary>把 _cfg 的当前值同步回所有相关控件（撤销后调用，保证界面与配置一致）。</summary>
+    private void SyncControlsFromConfig()
+    {
+        _loading = true;
+        try
+        {
+            RosterCombo.SelectedItem = _roster;
+            LayoutBox.Text = _cfg.LayoutPattern;
+            RowsBox.Text = _cfg.RowCount.ToString();
+            SetComboTag(ColumnDirectionCombo, _cfg.ColumnDirection.ToString());
+            SetComboTag(RowModeCombo, _cfg.RowMode.ToString());
+            SetComboTag(RowDirectionCombo, _cfg.RowDirection.ToString());
+            SetComboTag(ReminderModeCombo, _cfg.ReminderMode.ToString());
+            SetComboTag(ReminderDayCombo, _cfg.ReminderDay.ToString());
+            ReminderCheck.IsChecked = _cfg.ReminderEnabled;
+            ReminderIntervalBox.Text = _cfg.ReminderIntervalWeeks.ToString();
+            ReminderAnchorDate.SelectedDate = _cfg.ReminderAnchorDate?.ToDateTime(TimeOnly.MinValue);
+            SetComboTag(LeftGuardianCountCombo, (_cfg.LeftGuardianEnabled ? _cfg.LeftGuardianCount : 0).ToString());
+            SetComboTag(RightGuardianCountCombo, (_cfg.RightGuardianEnabled ? _cfg.RightGuardianCount : 0).ToString());
+            LeftGuardianCheck.IsChecked = _cfg.LeftGuardianEnabled;
+            RightGuardianCheck.IsChecked = _cfg.RightGuardianEnabled;
+            PodiumBottomCheck.IsChecked = _cfg.PodiumAtBottom;
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private void RefreshStudentCombo()
@@ -227,13 +266,13 @@ public partial class SeatChartWindow : Window
         }
         try
         {
-            _cfg = _undo.Pop().Clone();
-            _roster = Svc.Rosters.Get(_cfg.RosterId) ?? Svc.Rosters.Active ?? Svc.Rosters.Rosters.FirstOrDefault();
-            if (_roster is not null)
-            {
-                _loading = true;
-                try { RosterCombo.SelectedItem = _roster; } finally { _loading = false; }
-            }
+            // 只恢复座位安排；提醒设置、讲台方向、护法开关保持当前值
+            var snap = _undo.Pop();
+            snap.RestoreTo(_cfg);
+            _roster = ResolveRoster(_cfg.RosterId);
+            if (_roster is not null) _cfg.RosterId = _roster.Id;
+            _cfg.Normalize();
+            SyncControlsFromConfig();
             RefreshStudentCombo();
             Persist();
             _selectedTag = null;
@@ -251,7 +290,7 @@ public partial class SeatChartWindow : Window
     {
         try
         {
-            _undo.Push(SeatChartLogic.CloneSnapshot(_cfg));
+            _undo.Push(SeatArrangementSnapshot.Capture(_cfg));
             while (_undo.Count > 20) _undo.Pop();
         }
         catch { }
@@ -572,4 +611,5 @@ public partial class SeatChartWindow : Window
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
 }

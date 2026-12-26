@@ -9,12 +9,13 @@
 - 配色不用橙色，用雾蓝色系：身体 #8FB6F2、手足/阴影 #6E96DA；
 - 透明背景，多尺寸 ico（16~256），主程序和安装器同款。
 
-输出：
-- src/ClassPilot/Assets/classpilot.ico           （主程序 csproj 引用）
-- src/ClassPilot.Installer/Assets/classpilot.ico （安装器同款）
-- assets/icons/classpilot.ico / classpilot_*.png （README/展示/安装器欢迎页）
+输出（唯一图标实现；tools/make_icon.py 只是调用本文件的兼容入口）：
+- src/ClassPilot/Assets/classpilot.ico                （主程序 csproj 引用）
+- src/ClassPilot.Installer/Assets/classpilot.ico      （安装器同款）
+- src/ClassPilot.Installer/Assets/classpilot_256.png  （安装器欢迎页/窗口）
+- assets/icons/classpilot.ico / classpilot_*.png      （README/展示）
 
-用法：python assets/icons/make_icon.py（工作目录为仓库根目录）
+用法（工作目录为仓库根目录）：python assets/icons/make_icon.py
 """
 from pathlib import Path
 

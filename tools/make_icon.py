@@ -1,33 +1,20 @@
-﻿from PIL import Image, ImageDraw
-S = 512
-img = Image.new("RGBA", (S, S), (0,0,0,0))
-d = ImageDraw.Draw(img)
-# gradient body
-grad = Image.new("RGBA", (S, S))
-gd = ImageDraw.Draw(grad)
-for y in range(S):
-    t = y / S
-    r = int(0x31 + (0x00-0x31)*t)
-    g = int(0x7F + (0x51-0x7F)*t)
-    b = int(0xFF + (0xD6-0xFF)*t)
-    gd.line([(0,y),(S,y)], fill=(r,g,b,255))
-mask = Image.new("L", (S,S), 0)
-md = ImageDraw.Draw(mask)
-md.rounded_rectangle([16,16,S-16,S-16], radius=120, fill=255)
-img.paste(grad, (0,0), mask)
-# eyes: rounded rects, white with dark pupils, cute
-# left eye
-d.rounded_rectangle([120,150,232,330], radius=56, fill=(255,255,255,255))
-d.rounded_rectangle([280,150,392,330], radius=56, fill=(255,255,255,255))
-d.ellipse([162,205,226,290], fill=(43,58,103,255))
-d.ellipse([322,205,386,290], fill=(43,58,103,255))
-# eye highlights
-d.ellipse([174,218,198,242], fill=(255,255,255,255))
-d.ellipse([334,218,358,242], fill=(255,255,255,255))
-# small blush dots
-d.ellipse([92,320,132,352], fill=(255,180,150,120))
-d.ellipse([380,320,420,352], fill=(255,180,150,120))
-img = img.resize((256,256), Image.LANCZOS)
-img.save(r"src\ClassPilot\Assets\classpilot.ico", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
-img.save(r"assets\icons\classpilot_256.png")
-print("icon ok")
+# -*- coding: utf-8 -*-
+"""兼容入口：图标脚本已统一到 assets/icons/make_icon.py。
+
+历史说明：本文件早期版本只写主程序 ico / 部分 png，不写安装器图标，容易造成主程序与安装器图标不同步。
+现在直接调用唯一实现 assets/icons/make_icon.py，同时输出：
+- src/ClassPilot/Assets/classpilot.ico                （主程序 csproj 引用）
+- src/ClassPilot.Installer/Assets/classpilot.ico      （安装器同款）
+- src/ClassPilot.Installer/Assets/classpilot_256.png  （安装器欢迎页/窗口）
+- assets/icons/classpilot.ico 与 classpilot_*.png     （README/展示）
+
+用法（工作目录为仓库根目录，二者等价）：
+    python assets\\icons\\make_icon.py
+    python tools\\make_icon.py
+"""
+from pathlib import Path
+import runpy
+
+if __name__ == "__main__":
+    canonical = Path(__file__).resolve().parents[1] / "assets" / "icons" / "make_icon.py"
+    runpy.run_path(str(canonical), run_name="__main__")

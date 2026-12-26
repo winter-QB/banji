@@ -190,7 +190,8 @@ public partial class NoticeBubbleWindow : Window
             if (pet is null || !pet.IsVisible) return;
             if (ActualWidth <= 0 || ActualHeight <= 0) return;
 
-            var work = SystemParameters.WorkArea;
+            // v1.15 U13：按宠物所在显示器的工作区（DIP + 该屏 DPI 缩放）夹取与放置；原生 API 失败回退主屏 SystemParameters.WorkArea（原逻辑）。
+            var (work, petMonitor) = BubbleWindow.GetPetMonitorWorkArea(pet);
             var width = ActualWidth;
             var height = ActualHeight;
             var anchor = pet.GetNoticeAnchorRect();
@@ -208,8 +209,12 @@ public partial class NoticeBubbleWindow : Window
 
             left = Math.Clamp(left, work.Left + edge, Math.Max(work.Left + edge, work.Right - edge - width));
             top = Math.Clamp(top, work.Top + edge, Math.Max(work.Top + edge, work.Bottom - edge - height));
-            Left = Math.Round(left);
-            Top = Math.Round(top);
+            if (petMonitor is { } monitor) BubbleWindow.PlaceWindowAtDipOnMonitor(this, Math.Round(left), Math.Round(top), monitor);
+            else
+            {
+                Left = Math.Round(left);
+                Top = Math.Round(top);
+            }
         }
         catch (Exception ex)
         {
@@ -336,5 +341,4 @@ public partial class NoticeBubbleWindow : Window
     }
 
 }
-
 

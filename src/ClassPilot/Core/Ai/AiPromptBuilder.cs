@@ -67,8 +67,9 @@ public static class AiPromptBuilder
     /// <summary>
     /// 构造 ChatML prompt：
     /// system 段 = 内置系统提示词 + 动态上下文（v1.4：日期/单双周/值日）+ 调用方传入的 system 消息（若有）；
-    /// 对话段按时间顺序；从最新消息往前截断历史，放不下更早的消息就丢弃。
-    /// 最新一条用户消息即使超预算也会被截断内容后保留（尽量保留开头）。
+    /// 对话段按时间顺序；从最新消息往前截断历史，放不下更早的消息就丢弃（<paramref name="droppedMessages"/> 计入所有被丢弃的较早消息）。
+    /// v1.15：预算极小时先截断系统提示词以保住最新一条；最新一条自身超预算时截断内容保留开头（尽量保留开头），
+    /// 连消息包装都放不下则省略该条；任何情况下返回的 prompt 都不超过 <paramref name="promptTokenBudget"/>（按 <paramref name="countTokens"/> 计）。
     /// </summary>
     /// <param name="history">对话历史（可含 System 消息；最后一条一般是当前用户输入）。</param>
     /// <param name="promptTokenBudget">prompt 允许的最大 token 数。</param>
@@ -87,7 +88,8 @@ public static class AiPromptBuilder
     {
         droppedMessages = 0;
         var counter = countTokens ?? EstimateTokens;
-        var budget = Math.Max(MinPromptTokenBudget, promptTokenBudget);
+        // v1.15：尊重调用方给的预算，不再无条件抬到 MinPromptTokenBudget（极小预算时也保证 prompt 不超过预算）。
+        var budget = Math.Max(0, promptTokenBudget);
 
         var systemParts = new List<string> { SystemPrompt.Trim() };
         var hasDynamicContext = !string.IsNullOrWhiteSpace(dynamicSystemContext);
@@ -111,20 +113,28 @@ public static class AiPromptBuilder
             }
         }
 
-        var systemBlock = BuildSystemBlock(systemParts);
-        var used = counter(systemBlock) + counter(AssistantOpen) + 4;
+        // 连“轮到助手说话”的开头标记都放不下：返回空 prompt（绝不超预算）。
+        var tailCost = counter(AssistantOpen);
+        if (budget <= 0 || budget < tailCost) return "";
 
-        // 极端情况：上下文太长、预算连基础 system 都快放不下时，先丢掉“动态上下文”，保住正常对话能力。
-        if (hasDynamicContext && used > budget)
-        {
-            systemParts.RemoveAt(1);
-            systemBlock = BuildSystemBlock(systemParts);
-            used = counter(systemBlock) + counter(AssistantOpen) + 4;
-        }
+        // 预算够时才预留 4 token 的拼接余量；极小预算不预留，保证还能放下开头标记。
+        var slack = budget >= tailCost + 4 ? 4 : 0;
+        var available = budget - tailCost - slack; // 系统段 + 对话段可用的预算
+        if (available <= 0) return AssistantOpen;
 
+        // v1.15：给最新一条消息预留空间（最多占可用的 3/4，至少给系统段留 1/4）。
+        // 这样预算紧张时会先截断 system 提示词，而不是把用户当前这句话整个挤掉。
+        var newest = dialog.Count > 0 ? dialog[^1] : null;
+        var newestCost = newest is null ? 0 : counter(FormatMessage(newest.Role, newest.Content));
+        var reserveForNewest = newest is null ? 0 : Math.Min(newestCost, available * 3 / 4);
+        var systemAllowance = Math.Max(0, available - reserveForNewest);
+
+        // 系统段：优先完整保留；放不下先丢动态上下文，再截断 system 内容，额度为 0 时省略。
+        var systemBlock = BuildSystemBlockWithinBudget(systemParts, hasDynamicContext, systemAllowance, counter);
+        var used = counter(systemBlock) + tailCost + slack;
         var remaining = Math.Max(0, budget - used);
 
-        // 从最新往旧收集，直到超出预算
+        // 从最新往旧收集，直到超出预算；某条放不下时，它和所有更早的消息都算被丢弃（v1.15：不能只 +1）。
         var included = new List<AiChatMessage>();
         for (var i = dialog.Count - 1; i >= 0; i--)
         {
@@ -138,33 +148,105 @@ public static class AiPromptBuilder
             }
             else
             {
-                droppedMessages++;
-                // 继续往前没必要了：更早的消息只会更长
+                droppedMessages += i + 1;
                 break;
             }
         }
 
-        // 一条都放不下（或最新用户消息自身超预算）：截断最新一条用户消息保留开头
+        // 一条都放不下（或最新用户消息自身超预算）：在“剩余预算 − 消息包装开销”内截断最新一条保留开头。
+        // v1.15：不再用 Math.Max(8, remaining) 无条件超预算；连包装都放不下就不加入这条消息。
         if (included.Count == 0 && dialog.Count > 0)
         {
-            var newest = dialog[^1];
-            droppedMessages = dialog.Count - 1;
-            var content = TruncateToTokenBudget(newest.Content, Math.Max(8, remaining), counter);
-            included.Add(new AiChatMessage { Role = newest.Role, Content = content, Time = newest.Time });
-            remaining = Math.Max(0, remaining - counter(FormatMessage(newest.Role, content)));
+            var target = dialog[^1];
+            droppedMessages = dialog.Count; // 默认最新一条也放不下，全部丢弃
+            var wrapperCost = counter(FormatMessage(target.Role, ""));
+            var contentBudget = remaining - wrapperCost;
+            if (contentBudget > 0)
+            {
+                var content = TruncateToTokenBudget(target.Content, contentBudget, counter);
+                if (!string.IsNullOrEmpty(content))
+                {
+                    included.Add(new AiChatMessage { Role = target.Role, Content = content, Time = target.Time });
+                    droppedMessages = dialog.Count - 1; // 最新一条以截断形式保留，其余都算丢弃
+                }
+            }
         }
 
         // included 是倒序收集的，恢复成时间顺序
         included.Reverse();
 
-        var sb = new StringBuilder(systemBlock.Length + included.Count * 32 + AssistantOpen.Length);
-        sb.Append(systemBlock);
-        foreach (var msg in included)
+        // 最终校验：逐段计数与整体计数在真实 tokenizer 下可能有细微差异；仍超预算就从最旧的对话继续丢/再缩短。
+        string result;
+        while (true)
         {
-            sb.Append(FormatMessage(msg.Role, msg.Content));
+            var sb = new StringBuilder(systemBlock.Length + included.Count * 32 + AssistantOpen.Length);
+            sb.Append(systemBlock);
+            foreach (var msg in included)
+            {
+                sb.Append(FormatMessage(msg.Role, msg.Content));
+            }
+            sb.Append(AssistantOpen);
+            result = sb.ToString();
+            if (counter(result) <= budget) break;
+
+            if (included.Count > 1)
+            {
+                included.RemoveAt(0);
+                droppedMessages++;
+                continue;
+            }
+            if (included.Count == 1)
+            {
+                var only = included[0];
+                var over = counter(result) - budget;
+                var shorterBudget = counter(only.Content) - over - 1;
+                var shorter = shorterBudget > 0
+                    ? TruncateToTokenBudget(only.Content, shorterBudget, counter)
+                    : "";
+                if (string.IsNullOrEmpty(shorter) || shorter.Length >= only.Content.Length)
+                {
+                    included.Clear();
+                    droppedMessages++;
+                }
+                else
+                {
+                    included[0] = new AiChatMessage { Role = only.Role, Content = shorter, Time = only.Time };
+                }
+                continue;
+            }
+            // 连系统段都超预算：极端兜底只保留尽量短的“助手开头”，保证不超过预算。
+            result = budget >= tailCost + 4 ? AssistantOpen : "";
+            break;
         }
-        sb.Append(AssistantOpen);
-        return sb.ToString();
+        return result;
+    }
+
+    /// <summary>
+    /// v1.15：在给定额度内构造 system 段。优先完整保留；放不下先丢动态上下文，再截断 system 内容，额度不够则省略。
+    /// </summary>
+    private static string BuildSystemBlockWithinBudget(List<string> systemParts, bool hasDynamicContext, int allowance,
+        Func<string, int> counter)
+    {
+        if (allowance <= 0 || systemParts.Count == 0) return "";
+        var block = BuildSystemBlock(systemParts);
+        if (counter(block) <= allowance) return block;
+
+        // 极端情况：预算紧张时先丢掉“动态上下文”，保住基础人设与正常对话能力。
+        if (hasDynamicContext && systemParts.Count >= 2)
+        {
+            systemParts.RemoveAt(1);
+            block = BuildSystemBlock(systemParts);
+            if (counter(block) <= allowance) return block;
+        }
+
+        // 极小预算：截断 system 内容并保留开头（身份说明），省略号也计入额度。
+        var wrapperCost = counter(BuildSystemBlock(new[] { "" }));
+        var contentBudget = allowance - wrapperCost;
+        if (contentBudget <= 0) return "";
+        var joined = string.Join("\n", systemParts.Select(p => p.Trim()));
+        var truncated = TruncateToTokenBudget(joined, contentBudget, counter);
+        if (string.IsNullOrWhiteSpace(truncated)) return "";
+        return BuildSystemBlock(new[] { truncated });
     }
 
     /// <summary>构造 ChatML prompt（用内置估算器计数，单测/无 tokenizer 场景用）。</summary>
@@ -233,8 +315,8 @@ public static class AiPromptBuilder
         if (string.IsNullOrEmpty(text) || tokenBudget <= 0) return "";
         if (counter(text) <= tokenBudget) return text;
 
-        // 给结尾的“…”预留 1 个 token，保证截断结果仍在预算内
-        var searchBudget = Math.Max(1, tokenBudget - 1);
+        // 给结尾的“…”预留 1 个 token，保证截断结果仍在预算内（预算为 1 时连内容都放不下，直接返回空串）
+        var searchBudget = Math.Max(0, tokenBudget - 1);
 
         var lo = 0;
         var hi = text.Length;
@@ -277,4 +359,3 @@ public static class AiPromptBuilder
            || (c >= 0x3000 && c <= 0x303F)  // 中文标点
            || (c >= 0xFF00 && c <= 0xFFEF); // 全角字符
 }
-

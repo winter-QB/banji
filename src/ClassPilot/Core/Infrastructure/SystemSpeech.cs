@@ -14,9 +14,25 @@ public static class SystemSpeech
     private static object? _currentVoice;
     private static Process? _piperProcess;
 
+    /// <summary>
+    /// v1.15：把结束回调包装成“所有路径恰好调用一次”。早退、异常、线程启动失败都走这里，
+    /// 回调自身抛异常也只记日志，保证音量恢复/UI 收尾不被跳过、也不会重复调用。
+    /// </summary>
+    private static Action Once(Action? completed)
+    {
+        var called = 0;
+        return () =>
+        {
+            if (Interlocked.Exchange(ref called, 1) != 0) return;
+            try { completed?.Invoke(); }
+            catch (Exception ex) { Log.Warn("传旨朗读结束回调失败：" + ex.Message); }
+        };
+    }
+
     public static bool SpeakAsync(string text, Action? completed)
     {
-        if (string.IsNullOrWhiteSpace(text)) { completed?.Invoke(); return false; }
+        var done = Once(completed);
+        if (string.IsNullOrWhiteSpace(text)) { done(); return false; }
         Stop();
         var t = new Thread(() =>
         {
@@ -24,7 +40,7 @@ public static class SystemSpeech
             try
             {
                 var type = Type.GetTypeFromProgID("SAPI.SpVoice");
-                if (type is null) return;
+                if (type is null) return; // finally 中会调用 done()
                 voice = Activator.CreateInstance(type);
                 if (voice is null) return;
                 lock (Gate) _currentVoice = voice;
@@ -53,30 +69,46 @@ public static class SystemSpeech
             {
                 try { if (voice is not null && Marshal.IsComObject(voice)) Marshal.FinalReleaseComObject(voice); } catch { }
                 lock (Gate) { if (ReferenceEquals(_currentVoice, voice)) _currentVoice = null; }
-                completed?.Invoke();
+                done();
             }
         })
         { IsBackground = true, Name = "ClassPilot-Speech" };
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        return true;
+        try
+        {
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("启动系统语音线程失败：" + ex.Message);
+            done();
+            return false;
+        }
     }
 
     /// <summary>本地自然语音：Piper CLI 合成 wav 后用系统音量同步播放（约几十 MB 模型）。</summary>
     public static bool SpeakPiperAsync(string text, string exePath, string modelPath, Action? completed)
     {
+        var done = Once(completed);
         if (string.IsNullOrWhiteSpace(text) || !File.Exists(exePath) || !File.Exists(modelPath))
         {
-            completed?.Invoke();
+            done();
             return false;
         }
         Stop();
         var t = new Thread(() =>
         {
-            var wav = Path.Combine(Path.GetTempPath(), "ClassPilot-tts-" + Guid.NewGuid().ToString("N") + ".wav");
+            string? wav = null;
             Process? p = null;
             try
             {
+                // v1.15：合成用的临时 wav 改放 D 盘临时目录（AppPaths.TempDir），不再写 %TEMP%。
+                var tempDir = AppPaths.TempDir;
+                Directory.CreateDirectory(tempDir);
+                CleanupStaleWavFiles(tempDir);
+                wav = Path.Combine(tempDir, "ClassPilot-tts-" + Guid.NewGuid().ToString("N") + ".wav");
+
                 var config = File.Exists(modelPath + ".json") ? modelPath + ".json" : modelPath;
                 var args = $"--model \"{modelPath}\" --config \"{config}\" --output_file \"{wav}\"";
                 p = new Process
@@ -95,21 +127,35 @@ public static class SystemSpeech
                         StandardErrorEncoding = Encoding.UTF8
                     }
                 };
-                if (!p.Start()) { completed?.Invoke(); return; }
+                if (!p.Start())
+                {
+                    Log.Warn("Piper 朗读启动失败");
+                    return; // finally 会清理并调用 done()
+                }
                 lock (Gate) _piperProcess = p;
                 p.StandardInput.Write(text);
                 p.StandardInput.Close();
                 var errTask = p.StandardError.ReadToEndAsync();
                 var outTask = p.StandardOutput.ReadToEndAsync();
+                var timedOut = false;
                 if (!p.WaitForExit(90000))
                 {
+                    timedOut = true;
                     try { p.Kill(true); } catch { }
-                    Log.Warn("Piper 朗读超时");
+                    try { p.WaitForExit(5000); } catch { /* 仅尽量回收进程 */ }
+                    Log.Warn("Piper 朗读超时（90 秒），已终止合成进程");
                 }
                 var err = errTask.GetAwaiter().GetResult();
-                if (p.ExitCode == 0 && File.Exists(wav))
+                _ = outTask.GetAwaiter().GetResult(); // 排空标准输出，避免管道写满卡住子进程
+
+                if (timedOut)
                 {
-                    lock (Gate) _piperProcess = null;
+                    // v1.15：超时后进程状态不可靠，不再读取 p.ExitCode（未退出时访问会抛 InvalidOperationException）。
+                    Log.Warn("Piper 朗读失败：合成超时，本次不播放");
+                }
+                else if (p.ExitCode == 0 && File.Exists(wav))
+                {
+                    lock (Gate) { if (ReferenceEquals(_piperProcess, p)) _piperProcess = null; }
                     PlaySound(wav, IntPtr.Zero, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
                     Log.Info("传旨语音朗读完成（Piper 本地自然语音）");
                 }
@@ -126,14 +172,44 @@ public static class SystemSpeech
             finally
             {
                 lock (Gate) { if (ReferenceEquals(_piperProcess, p)) _piperProcess = null; }
-                try { if (File.Exists(wav)) File.Delete(wav); } catch { }
-                completed?.Invoke();
+                if (wav is not null)
+                {
+                    try { if (File.Exists(wav)) File.Delete(wav); } catch { }
+                }
+                done();
             }
         })
         { IsBackground = true, Name = "ClassPilot-PiperSpeech" };
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        return true;
+        try
+        {
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("启动 Piper 朗读线程失败：" + ex.Message);
+            done();
+            return false;
+        }
+    }
+
+    /// <summary>清理临时目录里超过 1 天的 Piper 残留 wav（异常退出时可能留下），只碰 ClassPilot-tts-*.wav。</summary>
+    private static void CleanupStaleWavFiles(string tempDir)
+    {
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddDays(-1);
+            foreach (var file in Directory.EnumerateFiles(tempDir, "ClassPilot-tts-*.wav"))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < cutoff) File.Delete(file);
+                }
+                catch { /* 单个残留清理失败不影响朗读 */ }
+            }
+        }
+        catch { /* 目录枚举失败忽略 */ }
     }
 
     public static void Stop()

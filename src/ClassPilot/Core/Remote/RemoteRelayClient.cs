@@ -32,6 +32,21 @@ public sealed class RemoteRelayClient : IDisposable
     private string _token = "";
     private string _credentialParam = "token";
 
+    // v1.15（R7）：中继默认请求体上限 8MB；WS 文本帧是 base64 后的正文（约 4/3 倍）+ JSON 包装，
+    // 这里与 relay/server.js 的 MAX_WS_MESSAGE 对齐，避免大附件分块/回包被误判为“中转消息过大”。
+    private const int MaxRelayBodyBytes = 8 * 1024 * 1024;
+    private const int MaxRelayMessageBytes = (MaxRelayBodyBytes / 3 + 1) * 4 + 512 * 1024;
+    // v1.15（R6）：只透传安全请求头；与 relay/server.js 的 FORWARD_REQUEST_HEADERS 保持一致。
+    private static readonly HashSet<string> ForwardRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Authorization", "X-ClassPilot-Token", "Content-Type", "Accept", "Range",
+        "If-Range", "If-None-Match", "If-Modified-Since", "Cache-Control"
+    };
+    private static readonly string[] ForwardResponseHeaders =
+    {
+        "Content-Type", "Content-Disposition", "Cache-Control", "Set-Cookie"
+    };
+
     public string Status { get; private set; } = "未连接";
     public bool IsConnected => _socket?.State == WebSocketState.Open;
     public event EventHandler? Changed;
@@ -124,7 +139,7 @@ public sealed class RemoteRelayClient : IDisposable
             {
                 result = await socket.ReceiveAsync(buffer, token);
                 if (result.MessageType == WebSocketMessageType.Close) return;
-                if (message.Length + result.Count > 4 * 1024 * 1024) throw new InvalidOperationException("中转消息过大");
+                if (message.Length + result.Count > MaxRelayMessageBytes) throw new InvalidOperationException("中转消息过大");
                 message.Write(buffer, 0, result.Count);
             } while (!result.EndOfMessage);
 
@@ -147,14 +162,36 @@ public sealed class RemoteRelayClient : IDisposable
             var requestToken = root.TryGetProperty("token", out var t) ? t.GetString() ?? "" : "";
             var contentType = root.TryGetProperty("contentType", out var c) ? c.GetString() ?? "" : "";
             var bodyBase64 = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
+            var forwardedFor = root.TryGetProperty("forwardedFor", out var ff) ? ff.GetString() ?? "" : "";
 
             var target = _localBase + (path.StartsWith('/') ? path : "/" + path);
-            using var request = new HttpRequestMessage(
-                string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) ? HttpMethod.Post : HttpMethod.Get,
-                target);
-            if (!string.IsNullOrEmpty(requestToken))
-                request.Headers.TryAddWithoutValidation("X-ClassPilot-Token", requestToken);
-            if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+            // v1.15（R6）：GET/POST/PUT/DELETE/HEAD/PATCH/OPTIONS 原样透传，不再把非 POST 一律当 GET。
+            var httpMethod = ResolveMethod(method);
+            using var request = new HttpRequestMessage(httpMethod, target);
+
+            // v1.15（R6）：按白名单透传请求头（新版中继放在 headers 对象里；旧版只有 token/contentType）。
+            var headerToken = "";
+            if (root.TryGetProperty("headers", out var headersEl) && headersEl.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in headersEl.EnumerateObject())
+                {
+                    if (!ForwardRequestHeaders.Contains(prop.Name) || prop.Value.ValueKind != JsonValueKind.String) continue;
+                    var value = prop.Value.GetString() ?? "";
+                    if (value.Length == 0) continue;
+                    if (string.Equals(prop.Name, "Content-Type", StringComparison.OrdinalIgnoreCase)) { contentType = value; continue; }
+                    if (string.Equals(prop.Name, "X-ClassPilot-Token", StringComparison.OrdinalIgnoreCase)) { headerToken = value; continue; }
+                    request.Headers.TryAddWithoutValidation(prop.Name, value);
+                }
+            }
+            var effectiveToken = !string.IsNullOrEmpty(headerToken) ? headerToken : requestToken;
+            if (!string.IsNullOrEmpty(effectiveToken))
+                request.Headers.TryAddWithoutValidation("X-ClassPilot-Token", effectiveToken);
+            // 主端只信任回环连接上的 X-Forwarded-For；用它显示“经中继 · 真实 IP”并做配对限流。
+            if (!string.IsNullOrEmpty(forwardedFor))
+                request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+
+            if (httpMethod != HttpMethod.Get && httpMethod != HttpMethod.Head &&
+                (!string.IsNullOrEmpty(bodyBase64) || httpMethod == HttpMethod.Post))
             {
                 var body = string.IsNullOrEmpty(bodyBase64) ? Array.Empty<byte>() : Convert.FromBase64String(bodyBase64);
                 request.Content = new ByteArrayContent(body);
@@ -165,12 +202,24 @@ public sealed class RemoteRelayClient : IDisposable
             using var response = await _http.SendAsync(request, token);
             var responseBytes = await response.Content.ReadAsByteArrayAsync(token);
             var responseType = response.Content.Headers.ContentType?.ToString() ?? "text/plain";
+            // v1.15（R6）：只回传白名单响应头（Set-Cookie 可能多条，用数组；其余取第一条）。
+            var responseHeaders = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in ForwardResponseHeaders)
+            {
+                var values = HeaderValues(response, name);
+                if (values.Length == 0) continue;
+                if (string.Equals(name, "Set-Cookie", StringComparison.OrdinalIgnoreCase)) responseHeaders[name] = values;
+                else responseHeaders[name] = values[0];
+            }
+            if (string.IsNullOrEmpty(responseType) && responseHeaders.TryGetValue("Content-Type", out var ctObj))
+                responseType = ctObj.ToString() ?? "text/plain";
             await SendAsync(new
             {
                 type = "res",
                 id,
                 status = (int)response.StatusCode,
                 contentType = responseType,
+                headers = responseHeaders,
                 body = Convert.ToBase64String(responseBytes)
             }, token);
         }
@@ -195,5 +244,27 @@ public sealed class RemoteRelayClient : IDisposable
         {
             _sendLock.Release();
         }
+    }
+
+    private static HttpMethod ResolveMethod(string? raw)
+    {
+        var method = (raw ?? "").Trim().ToUpperInvariant();
+        return method switch
+        {
+            "POST" => HttpMethod.Post,
+            "PUT" => HttpMethod.Put,
+            "DELETE" => HttpMethod.Delete,
+            "HEAD" => HttpMethod.Head,
+            "PATCH" => HttpMethod.Patch,
+            "OPTIONS" => HttpMethod.Options,
+            _ => HttpMethod.Get
+        };
+    }
+
+    private static string[] HeaderValues(HttpResponseMessage response, string name)
+    {
+        if (response.Headers.TryGetValues(name, out var values)) return values.ToArray();
+        if (response.Content.Headers.TryGetValues(name, out var contentValues)) return contentValues.ToArray();
+        return Array.Empty<string>();
     }
 }

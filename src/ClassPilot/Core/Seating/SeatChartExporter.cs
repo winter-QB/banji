@@ -118,7 +118,9 @@ public static class SeatChartExporter
         var rowHeights = new Dictionary<int, double>();
         for (var r = 0; r < totalRows; r++)
         {
-            var isPodium = r < podiumRowCount || r >= totalRows - podiumRowCount;
+            // 按讲台的实际物理行位置判断行高：PodiumAtBottom 时讲台行在末尾，不能按“前 N 行/后 N 行”猜。
+            var podiumFirstRow = PodiumRow(0);
+            var isPodium = r >= podiumFirstRow && r < podiumFirstRow + podiumRowCount;
             rowHeights[r] = isPodium ? 42 : 50;
         }
         for (var r = 0; r < totalRows; r++)

@@ -15,7 +15,8 @@ namespace ClassPilot.Core.Duty;
 /// • 统一“按组轮换”：Weekly = 每周换一组；Daily = 每天换一组；
 ///   轮换起点 = <see cref="DutyConfig.AnchorMonday"/>（null 时取 <c>Settings.SemesterFirstWeekMonday</c>），
 ///   顺序 = <see cref="DutyConfig.Order"/>；负数周 / 跨年用 floor-division + 非负取模。
-/// • 周覆盖优先：暂停周不安排但仍占一个周期（下周继续下一组）；覆盖周强制指定组/恢复自动。
+/// • 覆盖优先：值周模式按“周”覆盖/暂停（键=周一），值日模式按“当天”覆盖/暂停（键=日期）；
+///   暂停仍占一个周期（值周的下一周继续下一组；值日的第二天继续下一组）。
 /// • 任务分配两种模式：FixedPerGroup（每组各自固定）/ AutoByOrder（任务顺序 → 组员顺序自动分配）；
 ///   同一岗位可安排多人（同 TaskId 多条 Assignment）；允许一人多岗；每组成员数/岗位人数可不同。
 /// • 班委 / 课代表为固定任职，不参与轮换；姓名按当前花名册解析，缺失显示“已不在花名册”。
@@ -63,7 +64,8 @@ public sealed class DutyService : IDutyService
 
     public DutyConfig Config
     {
-        get { lock (_gate) return _config; }
+        // 返回克隆：调用方不能直接改内部状态，修改后必须 Save
+        get { lock (_gate) return _config.Clone(); }
     }
 
     public bool IsConfigured
@@ -89,6 +91,8 @@ public sealed class DutyService : IDutyService
     {
         lock (_gate)
         {
+            // 保持原有语义：保存传入的配置对象（CheckIn 等会继续写入它的 CheckIns；
+            // 外部读取请用 Config 属性，那里返回的是克隆）
             _config = Normalize(config ?? new DutyConfig());
             PersistCore();
         }
@@ -157,13 +161,14 @@ public sealed class DutyService : IDutyService
 
     public void SetWeekOverride(DateOnly weekMonday, string? groupId, bool paused, string? note)
     {
-        var monday = ToMonday(weekMonday);
         var groupIdTrimmed = groupId?.Trim() ?? "";
         var noteTrimmed = note?.Trim() ?? "";
 
         lock (_gate)
         {
-            var existing = _config.WeekOverrides.FirstOrDefault(w => w.WeekMonday == monday);
+            // 值周模式：键为所在周周一；值日模式：键为传入的“当天”（DutyWindow 日模式传今天）
+            var key = _config.Mode == DutyMode.Weekly ? ToMonday(weekMonday) : weekMonday;
+            var existing = _config.WeekOverrides.FirstOrDefault(w => w.WeekMonday == key);
             if (!paused && groupIdTrimmed.Length == 0)
             {
                 // 恢复自动轮换
@@ -180,7 +185,7 @@ public sealed class DutyService : IDutyService
                 {
                     _config.WeekOverrides.Add(new DutyWeekOverride
                     {
-                        WeekMonday = monday,
+                        WeekMonday = key,
                         GroupId = targetGroupId,
                         Paused = paused,
                         Note = noteTrimmed
@@ -198,6 +203,28 @@ public sealed class DutyService : IDutyService
             PersistCore();
         }
         RaiseChanged();
+    }
+
+    /// <summary>
+    /// 撤销某天的值日打卡：删除打卡记录；若该次打卡加过积分，则给当时参与的学生扣回同样分值。
+    /// 返回是否真的删除了记录（当天没有打卡时返回 false）。
+    /// 积分回滚使用当前激活花名册（与 CheckIn 加分时一致）；学生已不在花名册时跳过该学生并记日志。
+    /// </summary>
+    public bool UndoCheckIn(DateOnly date)
+    {
+        DutyCheckInItem? removed = null;
+        lock (_gate)
+        {
+            removed = _config.CheckIns.FirstOrDefault(c => c.Date == date);
+            if (removed is null) return false;
+            _config.CheckIns.RemoveAll(c => c.Date == date);
+            PersistCore();
+        }
+
+        if (removed.Points > 0 && removed.StudentIds.Count > 0)
+            AwardCheckInPoints(removed.StudentIds, -removed.Points);
+        RaiseChanged();
+        return true;
     }
 
     public void CheckIn(DateOnly date)
@@ -392,12 +419,16 @@ public sealed class DutyService : IDutyService
         PanelLines = Array.Empty<string>()
     };
 
-    /// <summary>解析某一周的轮换组：周覆盖（暂停/指定组）优先，否则按周期取模。</summary>
+    /// <summary>
+    /// 解析某一天的轮换组：覆盖（暂停/指定组）优先，否则按周期取模。
+    /// 值周模式的覆盖键是所在周周一；值日模式的覆盖键是“当天”本身。
+    /// </summary>
     private (string? GroupId, bool Paused, string Note) ResolveRotation(
         DutyConfig config, DateOnly anchorMonday, IReadOnlyList<string> order, DateOnly date)
     {
         var monday = ToMonday(date);
-        var weekOverride = config.WeekOverrides.FirstOrDefault(w => w.WeekMonday == monday);
+        var overrideKey = config.Mode == DutyMode.Weekly ? monday : date;
+        var weekOverride = config.WeekOverrides.FirstOrDefault(w => w.WeekMonday == overrideKey);
 
         if (weekOverride?.Paused == true) return (null, true, weekOverride.Note ?? "");
         if (weekOverride?.GroupId is { Length: > 0 } overriddenGroup
@@ -623,6 +654,30 @@ public sealed class DutyService : IDutyService
         try
         {
             var loaded = SafeJsonStore.Load(_path, () => new DutyConfig()) ?? new DutyConfig();
+            // 旧数据兼容：v1.15 之前值日模式的覆盖也以“周一”为键、影响整周；
+            // 读到旧版本（Version < 2）的值日配置时，把每条覆盖展开到周一~周日每一天，
+            // 迁移后值日覆盖即可按“当天”独立生效/撤销，旧数据的整周效果保持不变。
+            if (loaded.Version < 2 && loaded.Mode == DutyMode.Daily && loaded.WeekOverrides is { Count: > 0 })
+            {
+                var expanded = new List<DutyWeekOverride>();
+                foreach (var entry in loaded.WeekOverrides)
+                {
+                    if (entry is null) continue;
+                    var monday = ToMonday(entry.WeekMonday);
+                    for (var d = 0; d < 7; d++)
+                    {
+                        expanded.Add(new DutyWeekOverride
+                        {
+                            WeekMonday = monday.AddDays(d),
+                            GroupId = entry.GroupId,
+                            Paused = entry.Paused,
+                            Note = entry.Note
+                        });
+                    }
+                }
+                loaded.WeekOverrides = expanded;
+            }
+            loaded.Version = Math.Max(loaded.Version, 2);
             return Normalize(loaded);
         }
         catch (Exception ex)
@@ -685,7 +740,8 @@ public sealed class DutyService : IDutyService
         config.Reminders ??= new DutyReminderSettings();
         config.Display ??= new DutyDisplaySettings();
         config.CheckIns ??= new List<DutyCheckInItem>();
-        config.Version = Math.Max(1, config.Version);
+        // Version 2：值日模式覆盖以“当天”为键（Version 1 的旧值日覆盖已在 LoadCore 迁移为每天一条）
+        config.Version = Math.Max(2, config.Version);
 
         // ---------- 岗位 ----------
         var usedTaskIds = new HashSet<string>(StringComparer.Ordinal);
@@ -744,12 +800,12 @@ public sealed class DutyService : IDutyService
         }
         config.Order = order;
 
-        // ---------- 周覆盖 ----------
+        // ---------- 轮换覆盖（值周：周一为键；值日：当天为键） ----------
         var weekOverrides = new List<DutyWeekOverride>();
         foreach (var entry in config.WeekOverrides)
         {
             if (entry is null) continue;
-            entry.WeekMonday = ToMonday(entry.WeekMonday);
+            if (config.Mode == DutyMode.Weekly) entry.WeekMonday = ToMonday(entry.WeekMonday);
             entry.Note ??= "";
             if (entry.GroupId is { Length: > 0 } groupId && !validGroupIds.Contains(groupId))
                 entry.GroupId = null;
@@ -930,7 +986,7 @@ public sealed class DutyAssignmentCheck
     public IReadOnlyList<string> MissingStudentIds { get; init; } = Array.Empty<string>();
 
     public bool HasIssues
-        => UnassignedTaskNames.Count > 0 || MissingStudentIds.Count > 0;
+        => UnassignedTaskNames.Count > 0 || UnassignedStudentNames.Count > 0 || MissingStudentIds.Count > 0;
 
     /// <summary>中文提示（没有问题时返回空串）。</summary>
     public string Summary

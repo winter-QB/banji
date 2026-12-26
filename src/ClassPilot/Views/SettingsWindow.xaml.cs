@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using ClassPilot.Controls.Toolbar;
 using ClassPilot.Core.Abstractions;
 using ClassPilot.Core.Boot;
@@ -26,8 +27,9 @@ public partial class SettingsWindow : Window
     };
     private static readonly string[] WizardSectionNames =
     {
-        "通用", "课堂与时间", "抽签", "值日与轮值", "按钮样式", "气泡样式", "宠物",
-        "提醒与隐藏", "端侧 AI / 模型", "考试与重要日期倒计时", "计时与音效", "提示预览", "备份与恢复"
+        // v1.15.0：与左侧导航（NavList）的分区名逐字统一。
+        "通用", "课堂", "抽签", "值日与轮值", "按钮样式", "气泡", "宠物",
+        "提醒与隐藏", "端侧 AI", "考试倒计时", "计时与音效", "提示预览", "备份与恢复"
     };
     private bool _wizardMode;
     private int _wizardIndex;
@@ -232,7 +234,7 @@ public partial class SettingsWindow : Window
         _ => "general"
     };
 
-    private void ShowSection(string key)
+    private void ShowSection(string key, bool resetScroll = true)
     {
         if (!_built.TryGetValue(key, out var section))
         {
@@ -241,7 +243,7 @@ public partial class SettingsWindow : Window
         }
         ContentHost.Children.Clear();
         ContentHost.Children.Add(section);
-        ContentScroll.ScrollToTop();
+        if (resetScroll) ContentScroll.ScrollToTop();
     }
 
     private FrameworkElement BuildSection(string key) => key switch
@@ -265,7 +267,22 @@ public partial class SettingsWindow : Window
     private void RebuildSection(string key)
     {
         _built.Remove(key);
-        if (_currentSection == key) ShowSection(key);
+        if (_currentSection != key) return;
+
+        // v1.15.0：重建前记录滚动位置，等新内容完成布局后再恢复，避免值日配置变化后页面跳回顶部。
+        var offset = ContentScroll.VerticalOffset;
+        ShowSection(key, resetScroll: false);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            try
+            {
+                ContentScroll.ScrollToVerticalOffset(offset);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"恢复设置页滚动位置失败：{ex.Message}");
+            }
+        }));
     }
 
     // =========================================================================
@@ -788,7 +805,8 @@ public partial class SettingsWindow : Window
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,
                 AllowsTransparency = true,
-                PopupAnimation = PopupAnimation.Fade,
+                // v1.15.0：颜色弹层即显即隐，不做淡入动画。
+                PopupAnimation = PopupAnimation.None,
                 Child = BuildPalette()
             };
             _swatch.MouseLeftButtonUp += (_, _) => _popup.IsOpen = !_popup.IsOpen;

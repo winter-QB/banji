@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using ClassPilot.Core.Boot;
 using ClassPilot.Core.Infrastructure;
@@ -14,14 +13,11 @@ namespace ClassPilot.Views;
 
 /// <summary>
 /// Win11 风格圆角无边框置顶菜单：设置/仪表盘/花名册/课表/课堂时段/显示隐藏课表/
-/// 宠物大小（滑块+数值框）/按钮透明度/始终置顶/开机自启/杀死整个程序。
+/// 宠物大小（滑块+数值框）/按钮常态透明度/始终置顶/开机自启/退出 ClassPilot。
 /// 点击外部或按 ESC 关闭。
 /// </summary>
 public partial class MenuFlyout : Window
 {
-    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "ClassPilot";
-
     private const int VkLeftButton = 0x01;
     private const int VkEscape = 0x1B;
 
@@ -39,7 +35,8 @@ public partial class MenuFlyout : Window
     public MenuFlyout()
     {
         InitializeComponent();
-        Opacity = 0;
+        // v1.15.0：菜单即显即隐，不再从透明/偏移状态做淡入或位移动画。
+        Opacity = 1;
 
         var group = new TransformGroup();
         group.Children.Add(new ScaleTransform(1, 1));
@@ -83,15 +80,17 @@ public partial class MenuFlyout : Window
                 PlaceNear(_anchor);
             else
                 PlaceNear(new Point(SystemParameters.WorkArea.Right - 70, SystemParameters.WorkArea.Bottom - 240));
-            AnimateIn();
+            ShowImmediately();
             _outsideClickWatch.Start();
         };
         Closed += (_, _) =>
         {
             _outsideClickWatch.Stop();
             try { AppServices.Current.Growth.Changed -= OnGrowthChanged; } catch { /* ignore */ }
+            try { AppServices.Current.Settings.Changed -= OnSettingsChanged; } catch { /* ignore */ }
         };
         try { AppServices.Current.Growth.Changed += OnGrowthChanged; } catch { /* 服务未就绪时忽略 */ }
+        try { AppServices.Current.Settings.Changed += OnSettingsChanged; } catch { /* 服务未就绪时忽略 */ }
         // 内容最终高度可能晚于第一次 PlaceNear 才确定，尺寸变化时重新贴边，确保不越出工作区。
         SizeChanged += (_, _) =>
         {
@@ -192,18 +191,19 @@ public partial class MenuFlyout : Window
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
-    private void AnimateIn()
+    /// <summary>v1.15.0：直接落到终态，不做渐显/位移动画（用户明确要求菜单即显即隐）。</summary>
+    private void ShowImmediately()
     {
         try
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
-            _popOffset.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(0, TimeSpan.FromMilliseconds(150)) { From = 8, EasingFunction = ease });
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            _popOffset.BeginAnimation(TranslateTransform.YProperty, null);
+            _popOffset.Y = 0;
         }
         catch (Exception ex)
         {
-            Log.Error("菜单弹出动画失败", ex);
+            Log.Error("显示菜单失败", ex);
         }
     }
 
@@ -227,11 +227,12 @@ public partial class MenuFlyout : Window
             ToggleTimetableText.Text = settings.ShowTimetablePanel ? "隐藏课表" : "显示课表";
             var petWindow = AppServices.Current.PetWindow;
             FoldTimetableText.Text = petWindow?.IsTimetableFolded == true ? "展开课表（折叠中）" : "折叠课表";
-            SetSwitch(HidePetSwitch, HidePetKnobOffset, settings.HidePet, animate: false);
-            SetSwitch(CountdownSwitch, CountdownKnobOffset, settings.ShowCountdownOnPet, animate: false);
-            SetSwitch(GrowthSwitch, GrowthKnobOffset, settings.EnableGrowth, animate: false);
-            SetSwitch(AlwaysOnTopSwitch, AlwaysOnTopKnobOffset, settings.AlwaysOnTop, animate: false);
-            SetSwitch(AutoStartSwitch, AutoStartKnobOffset, settings.AutoStartWithWindows, animate: false);
+            SetSwitch(HidePetSwitch, HidePetKnobOffset, settings.HidePet);
+            SetSwitch(CountdownSwitch, CountdownKnobOffset, settings.ShowCountdownOnPet);
+            SetSwitch(GrowthSwitch, GrowthKnobOffset, settings.EnableGrowth);
+            SetSwitch(AlwaysOnTopSwitch, AlwaysOnTopKnobOffset, settings.AlwaysOnTop);
+            // v1.15.0：开机自启开关以注册表实际状态为准，不再只看设置里的缓存值。
+            SetSwitch(AutoStartSwitch, AutoStartKnobOffset, AutoStartRegistration.IsEnabled());
             RefreshGrowthDisplay();
         }
         catch (Exception ex)
@@ -293,7 +294,7 @@ public partial class MenuFlyout : Window
         }
     }
     // =========================================================================
-    // 按钮透明度
+    // 按钮常态透明度
     // =========================================================================
 
     private void OnButtonOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -310,7 +311,7 @@ public partial class MenuFlyout : Window
         }
         catch (Exception ex)
         {
-            Log.Error("调整按钮透明度失败", ex);
+            Log.Error("调整按钮常态透明度失败", ex);
         }
     }
 
@@ -328,7 +329,7 @@ public partial class MenuFlyout : Window
         {
             var enabled = !AppServices.Current.Settings.Current.ShowCountdownOnPet;
             AppServices.Current.Settings.Update(s => s.ShowCountdownOnPet = enabled);
-            SetSwitch(CountdownSwitch, CountdownKnobOffset, enabled, animate: true);
+            SetSwitch(CountdownSwitch, CountdownKnobOffset, enabled);
         }
         catch (Exception ex)
         {
@@ -342,7 +343,7 @@ public partial class MenuFlyout : Window
         {
             var enabled = !AppServices.Current.Settings.Current.EnableGrowth;
             AppServices.Current.Settings.Update(s => s.EnableGrowth = enabled);
-            SetSwitch(GrowthSwitch, GrowthKnobOffset, enabled, animate: true);
+            SetSwitch(GrowthSwitch, GrowthKnobOffset, enabled);
             RefreshGrowthDisplay();
         }
         catch (Exception ex)
@@ -351,7 +352,18 @@ public partial class MenuFlyout : Window
         }
     }
 
-    private void OnGrowthChanged(object? sender, EventArgs e) => RefreshGrowthDisplay();
+    private void OnGrowthChanged(object? sender, EventArgs e) => AppServices.RunOnUi(() =>
+    {
+        if (!IsLoaded) return;
+        RefreshGrowthDisplay();
+    });
+
+    /// <summary>v1.15.0：外部（设置窗口等）修改设置后刷新菜单显示，开关/滑块与注册表实际状态保持一致。</summary>
+    private void OnSettingsChanged(object? sender, EventArgs e) => AppServices.RunOnUi(() =>
+    {
+        if (!IsLoaded) return;
+        SyncFromSettings();
+    });
 
     private void RefreshGrowthDisplay()
     {
@@ -384,14 +396,31 @@ public partial class MenuFlyout : Window
         AppServices.Current.Settings.Current.AlwaysOnTop,
         value => AppServices.Current.Settings.Update(s => s.AlwaysOnTop = value));
 
-    private void OnAutoStartClick(object sender, RoutedEventArgs e) => ToggleSwitch(
-        AutoStartSwitch, AutoStartKnobOffset,
-        AppServices.Current.Settings.Current.AutoStartWithWindows,
-        value =>
+    /// <summary>
+    /// v1.15.0：开机自启与设置窗口共用 <see cref="AutoStartRegistration"/>：先写注册表，成功才更新设置；
+    /// 失败给出中文提示、不改设置，开关按注册表实际状态回显。
+    /// </summary>
+    private void OnAutoStartClick(object sender, RoutedEventArgs e)
+    {
+        var current = AutoStartRegistration.IsEnabled();
+        var next = !current;
+        if (!AutoStartRegistration.TryApply(next, out var error))
         {
-            AppServices.Current.Settings.Update(s => s.AutoStartWithWindows = value);
-            ApplyAutoStart(value);
-        });
+            Log.Error("切换开机自启失败：" + (error ?? "未知原因"));
+            MessageBox.Show(error ?? "设置开机启动失败。", "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Warning);
+            SetSwitch(AutoStartSwitch, AutoStartKnobOffset, AutoStartRegistration.IsEnabled());
+            return;
+        }
+        try
+        {
+            AppServices.Current.Settings.Update(s => s.AutoStartWithWindows = next);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("保存开机自启设置失败", ex);
+        }
+        SetSwitch(AutoStartSwitch, AutoStartKnobOffset, next);
+    }
 
     private void ToggleSwitch(Border track, TranslateTransform knob, bool current, Action<bool> apply)
     {
@@ -399,40 +428,27 @@ public partial class MenuFlyout : Window
         try
         {
             apply(next);
-            SetSwitch(track, knob, next, animate: true);
+            SetSwitch(track, knob, next);
         }
         catch (Exception ex)
         {
             Log.Error("切换菜单开关失败", ex);
-            SetSwitch(track, knob, current, animate: false);
+            SetSwitch(track, knob, current);
         }
     }
 
-    private void SetSwitch(Border track, TranslateTransform knob, bool on, bool animate)
+    /// <summary>v1.15.0：开关即显即隐，只直接更新底色与滑块位置，不再做颜色/位移动画。</summary>
+    private void SetSwitch(Border track, TranslateTransform knob, bool on)
     {
         var targetColor = on ? Color.FromRgb(0x31, 0x7F, 0xFF) : Color.FromRgb(0xD7, 0xDE, 0xEA);
         var knobTarget = on ? 15.0 : 0.0;
         try
         {
-            if (!animate)
-            {
-                var brush = new SolidColorBrush(targetColor);
-                brush.Freeze();
-                track.Background = brush;
-                knob.BeginAnimation(TranslateTransform.XProperty, null);
-                knob.X = knobTarget;
-                return;
-            }
-
-            var animatedBrush = new SolidColorBrush(((SolidColorBrush)track.Background).Color);
-            track.Background = animatedBrush;
-            animatedBrush.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(targetColor, TimeSpan.FromMilliseconds(130)));
-            knob.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(knobTarget, TimeSpan.FromMilliseconds(150))
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
+            var brush = new SolidColorBrush(targetColor);
+            brush.Freeze();
+            track.Background = brush;
+            knob.BeginAnimation(TranslateTransform.XProperty, null);
+            knob.X = knobTarget;
         }
         catch (Exception ex)
         {
@@ -522,34 +538,7 @@ public partial class MenuFlyout : Window
         }
     }
 
-    // =========================================================================
-    // 开机自启（HKCU Run，无需管理员）
-    // =========================================================================
-
-    private static void ApplyAutoStart(bool enable)
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKeyPath);
-            if (key is null) return;
-            if (enable)
-            {
-                var exe = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(exe)) return;
-                key.SetValue(RunValueName, $"\"{exe}\"");
-            }
-            else
-            {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("设置开机自启失败", ex);
-        }
-    }
 }
-
 
 
 

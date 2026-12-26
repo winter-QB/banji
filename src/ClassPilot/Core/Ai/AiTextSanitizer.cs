@@ -54,7 +54,8 @@ public static class AiTextSanitizer
         var firstLineBreak = text.IndexOf('\n');
         var firstLine = firstLineBreak < 0 ? text : text[..firstLineBreak];
         var lower = firstLine.Trim().ToLowerInvariant();
-        if (lower is "assistant" or "assistant:" or "ClassPilot:" or "ClassPilot：")
+        // v1.15：lower 已转小写，这里必须用小写形式比较，否则 “ClassPilot:” 前缀永远匹配不到
+        if (lower is "assistant" or "assistant:" or "classpilot:" or "classpilot：")
             text = firstLineBreak < 0 ? "" : text[(firstLineBreak + 1)..].Trim();
         return text;
     }
@@ -130,4 +131,3 @@ public static class AiTextSanitizer
         return parts;
     }
 }
-

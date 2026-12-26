@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using ClassPilot.Core.Infrastructure;
 
@@ -27,6 +28,8 @@ public sealed class RemoteMessage
 /// <summary>v1.12.0：主端↔远端双向消息与附件存储（本地 JSON + remote-files 目录）。v1.12.1 支持定向发送；v1.13.0 支持可调保留条数。</summary>
 public sealed class RemoteMessageStore
 {
+    /// <summary>v1.15（R14）：单个附件的硬上限（1GB）。声明 size=0 的分块上传同样受此限制，避免无限追加写满磁盘。</summary>
+    public const long MaxAttachmentBytes = 1024L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly object _gate = new();
     private readonly List<RemoteMessage> _messages = new();
@@ -44,12 +47,14 @@ public sealed class RemoteMessageStore
 
     public void SetHistoryLimit(int limit)
     {
+        var pendingDeletes = new List<string>();
         lock (_gate)
         {
             _historyLimit = Math.Clamp(limit, 20, 10000);
-            TrimLocked();
+            TrimLocked(pendingDeletes);
             Save();
         }
+        DeleteFilesOutsideLock(pendingDeletes);
     }
 
     private sealed class UploadInfo { public string Name = ""; public long Size; public long Received; }
@@ -98,7 +103,30 @@ public sealed class RemoteMessageStore
 
     private void Save()
     {
-        try { File.WriteAllText(_jsonPath, JsonSerializer.Serialize(_messages, JsonOpts)); }
+        // v1.15（R14）：原子保存——先写 .tmp，再用 File.Replace 替换并保留上一版为 .bak（与 SafeJsonStore 一致），
+        // 避免写入中途断电/崩溃把 remote-messages.json 截断成半个文件；保留 Web 缩进选项。
+        try
+        {
+            var json = JsonSerializer.Serialize(_messages, JsonOpts);
+            var tmp = _jsonPath + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            if (File.Exists(_jsonPath))
+            {
+                var bak = _jsonPath + ".bak";
+                try { File.Replace(tmp, _jsonPath, bak, ignoreMetadataErrors: true); }
+                catch
+                {
+                    // 某些文件系统/被占用时 File.Replace 会失败：退回“先备份旧文件再覆盖”，仍保留 .bak。
+                    try { File.Copy(_jsonPath, bak, overwrite: true); } catch { /* 备份失败不阻塞保存 */ }
+                    File.Copy(tmp, _jsonPath, overwrite: true);
+                    try { File.Delete(tmp); } catch { /* ignore */ }
+                }
+            }
+            else
+            {
+                File.Move(tmp, _jsonPath);
+            }
+        }
         catch (Exception ex) { Log.Warn("保存远端消息失败：" + ex.Message); }
     }
 
@@ -138,6 +166,7 @@ public sealed class RemoteMessageStore
     public RemoteMessage AddIncoming(string text, string sender, string? attachmentFile = null, string attachmentName = "", string contentType = "", string senderId = "")
     {
         RemoteMessage msg;
+        var pendingDeletes = new List<string>();
         lock (_gate)
         {
             msg = new RemoteMessage
@@ -156,9 +185,10 @@ public sealed class RemoteMessageStore
                 msg.AttachmentSize = new FileInfo(dest).Length;
             }
             _messages.Add(msg);
-            TrimLocked();
+            TrimLocked(pendingDeletes);
             Save();
         }
+        DeleteFilesOutsideLock(pendingDeletes);
         MessageAdded?.Invoke(this, msg);
         return msg;
     }
@@ -167,6 +197,7 @@ public sealed class RemoteMessageStore
         IEnumerable<string>? recipientIds = null, IEnumerable<string>? recipientNames = null)
     {
         RemoteMessage msg;
+        var pendingDeletes = new List<string>();
         lock (_gate)
         {
             msg = new RemoteMessage
@@ -196,15 +227,18 @@ public sealed class RemoteMessageStore
                 msg.AttachmentSize = new FileInfo(dest).Length;
             }
             _messages.Add(msg);
-            TrimLocked();
+            TrimLocked(pendingDeletes);
             Save();
         }
+        DeleteFilesOutsideLock(pendingDeletes);
         MessageAdded?.Invoke(this, msg);
         return msg;
     }
 
     public string BeginUpload(string name, long size)
     {
+        // v1.15（R14）：声明大小超过 1GB 直接拒绝（HTTP 层会转成 400 JSON 中文错误）。
+        if (size > MaxAttachmentBytes) throw new InvalidOperationException("附件超过大小上限（1 GB）");
         var id = Guid.NewGuid().ToString("N");
         lock (_gate)
         {
@@ -222,13 +256,23 @@ public sealed class RemoteMessageStore
         lock (_gate)
         {
             if (!_uploads.TryGetValue(uploadId, out info!)) return -1;
-            if (info.Size > 0 && info.Received + data.Length > info.Size) throw new InvalidOperationException("上传超过声明大小");
+            // v1.15（R14）：即使声明 size=0（旧客户端对未知大小这样上报），累计写入也不能超过 1GB 硬上限；
+            // 声明 size>0 时仍校验累计总量不超过声明大小。
+            ValidateChunkSize(info.Size, info.Received, data.Length);
             var part = Path.Combine(_uploadsDir, uploadId + ".part");
             using (var fs = new FileStream(part, FileMode.Append, FileAccess.Write, FileShare.None))
                 fs.Write(data, 0, data.Length);
             info.Received += data.Length;
             return info.Received;
         }
+    }
+
+    /// <summary>v1.15（R14）：分块大小校验（纯逻辑，便于单测）：声明大小、已收字节、本次分块长度。</summary>
+    public static void ValidateChunkSize(long declaredSize, long received, int incoming)
+    {
+        if (received < 0 || incoming < 0) throw new InvalidOperationException("上传分块大小无效");
+        if (received + incoming > MaxAttachmentBytes) throw new InvalidOperationException("上传超过大小上限（1 GB）");
+        if (declaredSize > 0 && received + incoming > declaredSize) throw new InvalidOperationException("上传超过声明大小");
     }
 
     public RemoteMessage FinishUpload(string uploadId, string sender, string text = "", string senderId = "")
@@ -293,7 +337,8 @@ public sealed class RemoteMessageStore
         return true;
     }
 
-    private void TrimLocked()
+    /// <summary>裁剪超出保留条数的旧消息：锁内只收集待删附件路径，真正删除文件交给锁外（避免持锁做磁盘 IO 阻塞其它请求）。</summary>
+    private void TrimLocked(List<string> pendingDeletes)
     {
         while (_messages.Count > _historyLimit)
         {
@@ -303,10 +348,19 @@ public sealed class RemoteMessageStore
             {
                 try
                 {
-                    foreach (var file in Directory.EnumerateFiles(_filesDir, old.Id + "_*")) File.Delete(file);
+                    foreach (var file in Directory.EnumerateFiles(_filesDir, old.Id + "_*")) pendingDeletes.Add(file);
                 }
-                catch (Exception ex) { Log.Warn("清理被顶掉的旧附件失败：" + ex.Message); }
+                catch (Exception ex) { Log.Warn("收集被顶掉的旧附件失败：" + ex.Message); }
             }
+        }
+    }
+
+    private static void DeleteFilesOutsideLock(List<string> pendingDeletes)
+    {
+        foreach (var file in pendingDeletes)
+        {
+            try { if (File.Exists(file)) File.Delete(file); }
+            catch (Exception ex) { Log.Warn("清理被顶掉的旧附件失败：" + ex.Message); }
         }
     }
 

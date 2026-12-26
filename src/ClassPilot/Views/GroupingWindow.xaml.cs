@@ -16,11 +16,17 @@ namespace ClassPilot.Views;
 public partial class GroupingWindow : Window
 {
     /// <summary>UI 上允许选择的最大组数（服务还会按人数收敛）。</summary>
-    private const int MaxUiGroupCount = 8;
+    private const int MaxUiGroupCount = 12;
 
     private readonly ObservableCollection<RosterChoiceItem> _rosterChoices = new();
     private readonly ObservableCollection<GroupCardItem> _cards = new();
     private GroupingResult? _result;
+    // 上一次结果对应的花名册 Id 与名单快照；花名册被外部切换/名单变化后用于判断旧结果是否失效
+    private string? _resultRosterId;
+    private string? _resultSnapshot;
+    // 用户未手动改选花名册时跟随 Active（设置里的 ActiveRosterId 变化）
+    private bool _followActive = true;
+    private string? _lastActiveId;
     private bool _initialized;
     private bool _suppressEvents;
     private bool _subscribed;
@@ -47,6 +53,7 @@ public partial class GroupingWindow : Window
         try
         {
             AppServices.Current.Rosters.Changed += OnRostersChanged;
+            AppServices.Current.Settings.Changed += OnSettingsChanged;
             _subscribed = true;
         }
         catch (Exception ex)
@@ -63,6 +70,7 @@ public partial class GroupingWindow : Window
         try
         {
             AppServices.Current.Rosters.Changed -= OnRostersChanged;
+            AppServices.Current.Settings.Changed -= OnSettingsChanged;
         }
         catch
         {
@@ -73,6 +81,32 @@ public partial class GroupingWindow : Window
     private void OnRostersChanged(object? sender, EventArgs e)
     {
         AppServices.RunOnUi(RefreshRosterChoices);
+    }
+
+    /// <summary>外部切换了当前花名册（设置里的 ActiveRosterId 变化）：未手动改选时跟随 Active，并校验旧结果。</summary>
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        AppServices.RunOnUi(() =>
+        {
+            try
+            {
+                var activeId = AppServices.Current.Rosters.Active?.Id;
+                if (string.Equals(activeId, _lastActiveId, StringComparison.Ordinal)) return;
+                _lastActiveId = activeId;
+                if (_followActive)
+                {
+                    RefreshRosterChoices();
+                    return;
+                }
+                UpdateGroupCountChoices();
+                UpdateControlsState();
+                ValidateResultAgainstSelection();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("分组窗口响应当前花名册切换失败", ex);
+            }
+        });
     }
 
     // =========================================================================
@@ -86,6 +120,7 @@ public partial class GroupingWindow : Window
             var service = AppServices.Current.Rosters;
             var activeId = service.Active?.Id;
             var previousId = (RosterCombo.SelectedItem as RosterChoiceItem)?.Id;
+            _lastActiveId = activeId;
 
             _suppressEvents = true;
             try
@@ -94,7 +129,8 @@ public partial class GroupingWindow : Window
                 foreach (var roster in service.Rosters)
                     _rosterChoices.Add(new RosterChoiceItem(roster, roster.Students.Count(s => s.IsValid)));
 
-                var targetId = previousId ?? activeId;
+                // 未手动改选过花名册时始终跟随 Active；手动选过则保持用户当前选择
+                var targetId = _followActive && activeId is not null ? activeId : previousId ?? activeId;
                 var index = targetId is null
                     ? -1
                     : _rosterChoices.ToList().FindIndex(c => string.Equals(c.Id, targetId, StringComparison.Ordinal));
@@ -108,6 +144,7 @@ public partial class GroupingWindow : Window
 
             UpdateGroupCountChoices();
             UpdateControlsState();
+            ValidateResultAgainstSelection();
         }
         catch (Exception ex)
         {
@@ -178,8 +215,11 @@ public partial class GroupingWindow : Window
     private void OnRosterChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized || _suppressEvents) return;
+        // 用户手动改选了花名册：此后不再被外部 Active 切换带走
+        _followActive = false;
         UpdateGroupCountChoices();
         UpdateControlsState();
+        ValidateResultAgainstSelection();
     }
 
     private void OnOptionsChanged(object sender, SelectionChangedEventArgs e)
@@ -216,6 +256,8 @@ public partial class GroupingWindow : Window
         try
         {
             var result = AppServices.Current.Grouping.Group(options, rosterItem.Id);
+            _resultRosterId = rosterItem.Id;
+            _resultSnapshot = BuildRosterSnapshot(AppServices.Current.Rosters.Get(rosterItem.Id));
             ShowResult(result);
             StatusText.Text = $"已把“{result.RosterName}”的 {result.TotalStudents} 名学生分成 {result.Groups.Count} 组。";
 
@@ -243,6 +285,7 @@ public partial class GroupingWindow : Window
         _cards.Clear();
         foreach (var group in result.Groups)
         {
+            // 平均分口径：只统计有成绩的学生；全组无成绩（或空组）时只显示人数，不显示“平均分 0”以免误读
             var scored = group.Students.Where(s => s.Score.HasValue).Select(s => s.Score!.Value).ToList();
             var meta = scored.Count == 0
                 ? $"{group.Students.Count} 人"
@@ -263,6 +306,46 @@ public partial class GroupingWindow : Window
         CopyButton.IsEnabled = true;
         ExportButton.IsEnabled = true;
         UpdateControlsState();
+    }
+
+    private static string BuildRosterSnapshot(ClassPilot.Core.Models.Roster? roster)
+    {
+        if (roster is null) return "";
+        return string.Join("\u0001", roster.Students
+            .Where(s => s.IsValid)
+            .Select(s => s.Key + "\u0002" + s.Name.Trim() + "\u0002" + (s.Score?.ToString("R", CultureInfo.InvariantCulture) ?? "")));
+    }
+
+    /// <summary>
+    /// 旧分组结果是否还对应当前选中的花名册与名单：不一致就清空结果并提示，避免把旧名单的结果复制/导出。
+    /// </summary>
+    private void ValidateResultAgainstSelection()
+    {
+        if (_result is null) return;
+        var selected = RosterCombo.SelectedItem as RosterChoiceItem;
+        if (selected is null || !string.Equals(selected.Id, _resultRosterId, StringComparison.Ordinal))
+        {
+            InvalidateResult("当前选择的花名册已变化，上一次分组结果已失效，请重新生成。");
+            return;
+        }
+        var roster = AppServices.Current.Rosters.Get(selected.Id);
+        if (!string.Equals(BuildRosterSnapshot(roster), _resultSnapshot, StringComparison.Ordinal))
+            InvalidateResult("花名册名单已变化，上一次分组结果已失效，请重新生成。");
+    }
+
+    private void InvalidateResult(string message)
+    {
+        _result = null;
+        _resultRosterId = null;
+        _resultSnapshot = null;
+        _cards.Clear();
+        if (EmptyResultPanel is not null) EmptyResultPanel.Visibility = Visibility.Visible;
+        if (RegenerateButton is not null) RegenerateButton.IsEnabled = false;
+        if (CopyButton is not null) CopyButton.IsEnabled = false;
+        if (ExportButton is not null) ExportButton.IsEnabled = false;
+        UpdateControlsState();
+        // UpdateControlsState 会写默认提示；失效提示放在它之后，避免被覆盖
+        if (StatusText is not null) StatusText.Text = message;
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)

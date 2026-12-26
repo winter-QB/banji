@@ -27,8 +27,10 @@
         </StackPanel>
 
         <!-- 说明 -->
-        <Border Grid.Row="1" Background="#EAF2FF" CornerRadius="8" Padding="12,8" Margin="0,14,0,14">
-            <TextBlock FontSize="12" Foreground="#317FFF" TextWrapping="Wrap"
+        <!-- v1.15.0：提示条改为白底深字 + 浅蓝描边，保证对比度。 -->
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#D6E4FF" BorderThickness="1"
+                CornerRadius="8" Padding="12,8" Margin="0,14,0,14">
+            <TextBlock FontSize="12" Foreground="#1F2329" TextWrapping="Wrap"
                        Text="仅今天生效，明天自动恢复；不改动周课表。「清除今天调整」只清除今天的时间段，仍保留当天的临时换课/取消。" />
         </Border>
 

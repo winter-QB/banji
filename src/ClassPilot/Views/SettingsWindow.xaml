@@ -19,6 +19,18 @@
                 <ResourceDictionary Source="/ClassPilot;component/Controls/Toolbar/ToolButtonStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- v1.15.0：键盘焦点圈（Tab 可到达的开关/分段按钮/滑块用），仅键盘聚焦时显示，不影响鼠标交互。 -->
+            <Style x:Key="FocusRing">
+                <Setter Property="Control.Template">
+                    <Setter.Value>
+                        <ControlTemplate>
+                            <Rectangle Margin="-3" Stroke="#317FFF" StrokeThickness="2" StrokeDashArray="1 1"
+                                       RadiusX="7" RadiusY="7" SnapsToDevicePixels="True" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- 左侧导航项 -->
             <Style x:Key="NavItem" TargetType="ListBoxItem">
                 <Setter Property="FontFamily" Value="{StaticResource Font.Medium}" />
@@ -54,7 +66,8 @@
             <!-- Win11 开关 -->
             <Style x:Key="ToggleSwitch" TargetType="CheckBox">
                 <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Focusable" Value="False" />
+                <!-- v1.15.0：允许 Tab 聚焦，并给出可见的键盘焦点圈。 -->
+                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="CheckBox">
@@ -155,7 +168,8 @@
                 <Setter Property="FontSize" Value="{StaticResource FontSize.Md}" />
                 <Setter Property="Foreground" Value="{StaticResource Brush.TextSecondary}" />
                 <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Focusable" Value="False" />
+                <!-- v1.15.0：允许 Tab 聚焦，并给出可见的键盘焦点圈。 -->
+                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="RadioButton">

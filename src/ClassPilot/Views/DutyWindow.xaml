@@ -99,25 +99,25 @@
             </TabControl.Resources>
 
             <TabItem Header="本周安排" Style="{StaticResource DutyTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+                <ScrollViewer x:Name="WeekScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
                     <StackPanel x:Name="WeekHost" />
                 </ScrollViewer>
             </TabItem>
 
             <TabItem Header="岗位与分组" Style="{StaticResource DutyTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+                <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
                     <StackPanel x:Name="SetupHost" />
                 </ScrollViewer>
             </TabItem>
 
             <TabItem Header="班委 / 课代表" Style="{StaticResource DutyTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+                <ScrollViewer x:Name="RolesScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
                     <StackPanel x:Name="RolesHost" />
                 </ScrollViewer>
             </TabItem>
 
             <TabItem Header="历史与打卡" Style="{StaticResource DutyTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+                <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
                     <StackPanel x:Name="HistoryHost" />
                 </ScrollViewer>
             </TabItem>

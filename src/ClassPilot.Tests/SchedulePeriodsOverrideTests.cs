@@ -185,11 +185,11 @@ public static class SchedulePeriodsOverrideTests
     }
 
     // =========================================================================
-    // 5. 覆盖时段按 Start 排序、Index 连续 1..N
+    // 5. 覆盖时段按 Start 排序，保留原始 Index（v1.15.0：不再重编号，避免取消/替换映射错位）
     // =========================================================================
 
     [ClassPilotTest]
-    public static void 覆盖时段排序并重排Index()
+    public static void 覆盖时段按开始时间排序并保留原始Index()
     {
         var (svc, tt, _) = Create();
         tt.SetOverride(new DayOverride
@@ -200,15 +200,15 @@ public static class SchedulePeriodsOverrideTests
                 Period(9, 8, 30, 8, 50, "第二节"), // 乱序 + 乱编号
                 Period(5, 8, 0, 8, 20, "第一节")
             },
-            CourseReplacements = { [1] = "数学竞赛" } // 按重排后的第 1 节
+            CourseReplacements = { [5] = "数学竞赛" } // 按原始 Index 关联（第 5 节）
         });
 
         var snap = svc.SnapshotAt(ScheduleTestData.At(8, 10));
         Assert.Equal(2, snap.Today.Count);
-        Assert.Equal(1, snap.Today[0].PeriodIndex);
+        Assert.Equal(5, snap.Today[0].PeriodIndex);
         Assert.Equal("第一节", snap.Today[0].PeriodName);
         Assert.Equal("数学竞赛", snap.Today[0].Course);
-        Assert.Equal(2, snap.Today[1].PeriodIndex);
+        Assert.Equal(9, snap.Today[1].PeriodIndex);
         Assert.Equal("第二节", snap.Today[1].PeriodName);
         Assert.Equal(ScheduleTestData.At(8, 50), snap.SchoolEnd);
     }

@@ -17,6 +17,8 @@ public partial class AlertWindow : Window
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(4200) };
+    // v1.15（R12）：提示音约 4 秒；用独立计时器标记“提示音结束”，与“朗读结束”都完成后才恢复系统音量。
+    private readonly DispatcherTimer _cueTimer = new() { Interval = TimeSpan.FromMilliseconds(4200) };
     private readonly Func<Task<string?>>? _onConfirmReceive;
     private readonly bool _speak;
     private readonly object _speechLock = new();
@@ -25,6 +27,9 @@ public partial class AlertWindow : Window
     private SystemVolume.VolumeSnapshot? _volumeSnapshot;
     private object? _voice;
     private bool _closed;
+    private bool _cueDone;
+    private bool _speechDone;
+    private bool _volumeRestored;
 
     public AlertWindow(string sender, string text, bool speak, string attachmentId = "", string attachmentName = "",
         long attachmentSize = 0, Func<Task<string?>>? onConfirmReceive = null)
@@ -51,6 +56,7 @@ public partial class AlertWindow : Window
             HintText.Text = $"{_remaining} 秒后自动关闭";
         };
         _speechTimer.Tick += (_, _) => StartSpeech();
+        _cueTimer.Tick += (_, _) => { _cueTimer.Stop(); _cueDone = true; MaybeRestoreVolume(); };
         Loaded += OnLoaded;
         Closed += OnClosed;
         KeyDown += (_, e) =>
@@ -91,6 +97,10 @@ public partial class AlertWindow : Window
 
     private void PlayAlert()
     {
+        _volumeSnapshot = null;
+        _volumeRestored = false;
+        _cueDone = false;
+        _speechDone = false;
         try
         {
             var asm = typeof(AlertWindow).Assembly;
@@ -105,19 +115,35 @@ public partial class AlertWindow : Window
             }
         }
         catch { /* 提示音失败不影响全屏提醒 */ }
-        finally { _speechTimer.Start(); }
+        finally
+        {
+            // v1.15（R12）：提示音播完后标记 _cueDone；朗读在 4.2 秒后开始，音量保持到两者都结束（以较晚者为准）。
+            if (_soundBytes is null)
+            {
+                _cueDone = true;
+                _speechTimer.Start();
+            }
+            else
+            {
+                _cueTimer.Start();
+                _speechTimer.Start();
+            }
+        }
     }
 
     private void StartSpeech()
     {
         _speechTimer.Stop();
-        if (!_speak || string.IsNullOrWhiteSpace(BodyText.Text)) return;
+        // 窗口已关闭或不需要朗读：直接标记朗读结束（若提示音也已结束则恢复音量）。
+        if (_closed) { MarkSpeechDone(); return; }
+        if (!_speak || string.IsNullOrWhiteSpace(BodyText.Text)) { MarkSpeechDone(); return; }
         var text = BodyText.Text;
         var thread = new Thread(() =>
         {
             object? voice = null;
             try
             {
+                if (_closed) return; // 朗读开始前窗口已关闭：OnClosed 已恢复音量，不再启动朗读
                 var type = Type.GetTypeFromProgID("SAPI.SpVoice");
                 if (type is null) return;
                 voice = Activator.CreateInstance(type);
@@ -144,10 +170,47 @@ public partial class AlertWindow : Window
             {
                 lock (_speechLock) { if (ReferenceEquals(_voice, voice)) _voice = null; }
                 try { if (voice is not null && Marshal.IsComObject(voice)) Marshal.FinalReleaseComObject(voice); } catch { }
+                // 无论朗读成功、失败还是找不到语音，都标记“朗读结束”并尝试恢复音量（异常也保证恢复）。
+                MarkSpeechDoneFromThread();
             }
         }) { IsBackground = true, Name = "RemoteDecreeSpeech" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
+    }
+
+    /// <summary>朗读线程 → UI 线程：标记朗读结束（SAPI 同步朗读返回即结束；异常在 finally 中也会调用）。</summary>
+    private void MarkSpeechDoneFromThread()
+    {
+        try
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(MarkSpeechDone));
+        }
+        catch { /* 窗口/应用已退出：OnClosed 已做过强制恢复 */ }
+    }
+
+    private void MarkSpeechDone()
+    {
+        _speechDone = true;
+        MaybeRestoreVolume();
+    }
+
+    /// <summary>v1.15（R12）：提示音与朗读都结束时才恢复原音量（以较晚者为准）。</summary>
+    private void MaybeRestoreVolume()
+    {
+        if (!_cueDone || !_speechDone) return;
+        RestoreVolumeOnce();
+    }
+
+    /// <summary>幂等恢复：只真正恢复一次；关闭窗口时可再次调用。</summary>
+    private void RestoreVolumeOnce()
+    {
+        if (_volumeRestored) return;
+        _volumeRestored = true;
+        var snapshot = _volumeSnapshot;
+        _volumeSnapshot = null;
+        if (snapshot is null) return;
+        try { SystemVolume.Restore(snapshot); } catch { /* 恢复失败不影响关闭 */ }
     }
 
     private void StopSpeech()
@@ -168,14 +231,18 @@ public partial class AlertWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        // v1.15（R12）：关闭窗口时停止计时/提示音/朗读，并强制完成标记后幂等恢复音量；
+        // 若提示音/朗读已先结束，这里只是再次调用（不会重复恢复）。
         _closed = true;
         _timer.Stop();
         _speechTimer.Stop();
+        _cueTimer.Stop();
         try { PlaySoundMemory(null, IntPtr.Zero, SND_PURGE); } catch { }
-        StopSpeech();
-        SystemVolume.Restore(_volumeSnapshot);
-        _volumeSnapshot = null;
+        try { StopSpeech(); } catch { /* ignore */ }
         _soundBytes = null;
+        _cueDone = true;
+        _speechDone = true;
+        try { RestoreVolumeOnce(); } catch { /* ignore */ }
     }
 
     private async void OnReceiveClick(object sender, RoutedEventArgs e)

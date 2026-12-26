@@ -91,8 +91,13 @@ public sealed class GroupingService : IGroupingService
     }
 
     /// <summary>
-    /// 均衡模式：按成绩降序（同分随机）后蛇形分配（人数差 ≤1），
+    /// 均衡模式：按成绩降序（同分随机；无成绩的学生 Score 为 null，排到最后，不参与平均分）后分配（人数差 ≤1），
     /// 再做两两交换的局部优化，让各组平均分尽量接近。
+    ///
+    /// 注意（D20，防误改）：这里有意不是“严格蛇形”。严格蛇形 0→1→…→n-1→n-1→…→1→0 在偶数个组时，
+    /// 折返点会让端点组连续收到两人，人数差可能超过 1；本实现到达端点后“停一拍”再反向（到达端点的那一轮不换组），
+    /// 保证任意人数/组数（2~12）下各组人数差 ≤1。端点组因此会略早开始接人，这是为人数均衡的有意取舍，不是 bug；
+    /// RegressionV115Domain 的测试固定了“各组人数差 ≤1”（含 30 人/4 组、30 人/6 组），请勿改成严格蛇形。
     /// </summary>
     private static void AssignBalanced(IReadOnlyList<Student> students, IReadOnlyList<List<Student>> groups)
     {
@@ -126,7 +131,9 @@ public sealed class GroupingService : IGroupingService
 
     /// <summary>
     /// 局部交换优化：反复交换两组各一名学生，使两组平均分之差变小，直到无法再改进。
-    /// 只在有成绩的学生之间交换，不改变各组人数（人数均衡由蛇形分配保证）。
+    /// 只在有成绩的学生之间交换，不改变各组人数（人数均衡由分配阶段保证）。
+    /// 平均分口径（与 StudentGroup.AverageScore 一致）：只统计 Score 有值的学生，无成绩学生不计入分子/分母；
+    /// 整组都没有成绩（或空组）时跳过该组，AverageScore 按 DefaultIfEmpty(0).Average() 得 0。
     /// </summary>
     private static void OptimizeAverage(IReadOnlyList<List<Student>> groups)
     {

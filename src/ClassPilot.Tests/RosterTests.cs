@@ -133,8 +133,10 @@ public static class RosterTests
         Assert.Equal(PickDisplayMode.Name, reloaded.Get(roster.Id)!.DisplayModeOverride);
 
         // 清空覆盖后应恢复“跟随全局”（null）
-        reloaded.Get(roster.Id)!.DisplayModeOverride = null;
-        reloaded.Update(reloaded.Get(roster.Id)!);
+        // v1.15：Get 返回克隆，必须修改同一个取出的对象再 Update（不能改完丢弃、再 Get 一次）
+        var cleared = reloaded.Get(roster.Id)!;
+        cleared.DisplayModeOverride = null;
+        reloaded.Update(cleared);
         var reloaded2 = new RosterService(settings, file, () => FixedNow);
         Assert.Null(reloaded2.Get(roster.Id)!.DisplayModeOverride);
     }
@@ -338,7 +340,7 @@ public static class RosterTests
             "20260101,王浩然,95\r\n" +   // 学号重复 -> 跳过
             "20260102,李思远,80\r\n" +
             "20260103,,70\r\n" +         // 只有学号也保留
-            ",王浩然,60\r\n",            // 姓名已出现过（但学号不同）-> 作为独立学生保留
+            ",王浩然,60\r\n",            // 同名且无学号 -> v1.15 起按姓名去重跳过（保留先出现的一行）
             new UTF8Encoding(false));
 
         var preview = svc.PreviewImport(csv);
@@ -350,8 +352,9 @@ public static class RosterTests
             ScoreColumn = 2
         });
 
-        Assert.Equal(4, roster.Students.Count, "空行过滤 + 重复学号去重");
+        Assert.Equal(3, roster.Students.Count, "空行过滤 + 重复学号/同名学生去重");
         Assert.Equal(1, roster.Students.Count(s => s.Id == "20260101"));
+        Assert.Equal(1, roster.Students.Count(s => s.Name == "王浩然"));
     }
 
     [ClassPilotTest]

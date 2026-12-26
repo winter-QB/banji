@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
 .SYNOPSIS
     发布版 AI 验证（便携版解压 → 干净数据目录 → 加载本地 0.5B 模型 → 检查 VC++ 运行库预加载）。
@@ -58,12 +58,31 @@ function Get-DllVersionOrNull([string]$Path) {
         return [Version]($raw.Split(' ')[0])
     } catch { return $null }
 }
+function Remove-DirWithRetry([string]$Path) {
+    for ($i = 0; $i -lt 12; $i++) {
+        if (-not (Test-Path -LiteralPath $Path)) { return $true }
+        try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 }
+    }
+    return (-not (Test-Path -LiteralPath $Path))
+}
+function Invoke-CliForward([string]$ExePath, [string[]]$Arguments, [int]$TimeoutMs, [string]$What) {
+    # 第二实例把 --cmd 转发给首实例后退出；超时必须先 Kill 再 WaitForExit，才能安全读取 ExitCode
+    $p = Start-Process -FilePath $ExePath -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+    if (-not $p.WaitForExit($TimeoutMs)) {
+        try { $p.Kill() } catch { }
+        try { [void]$p.WaitForExit(5000) } catch { }
+        throw ("{0} 超时（{1} 秒）" -f $What, [int]($TimeoutMs / 1000))
+    }
+    return $p.ExitCode
+}
 
 # ---- 解压便携版到临时目录 ---------------------------------------------------------
 $work = Join-Path $env:TEMP ("classpilot-ai-release-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $appProcess = $null
 $dataDir = Join-Path $env:APPDATA ("ClassPilot-qa-" + $Suffix)
+$hadPrevSuffix = Test-Path Env:\CLASSPILOT_INSTANCE_SUFFIX
+$prevSuffix = $env:CLASSPILOT_INSTANCE_SUFFIX
 try {
     Write-Host ""
     Write-Host "  ============================================================" -ForegroundColor DarkYellow
@@ -87,7 +106,7 @@ try {
     }
 
     Write-Host "`n== 2. 准备全新数据目录 ==" -ForegroundColor Cyan
-    if (Test-Path -LiteralPath $dataDir) { Remove-Item -LiteralPath $dataDir -Recurse -Force }
+    if (Test-Path -LiteralPath $dataDir) { [void](Remove-DirWithRetry $dataDir) }
     Assert-True (-not (Test-Path -LiteralPath $dataDir)) "已清空隔离数据目录（模拟干净机器）"
 
     # ---- 启动隔离实例 -------------------------------------------------------------
@@ -108,29 +127,31 @@ try {
     if ($null -eq $logFile) { throw "实例没有生成日志，无法继续。" }
 
     # 等 IPC 就绪（日志出现“IPC 服务已启动”）
+    $ipcDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $ipcReady = $false
-    while ((Get-Date) -lt $deadline) {
+    while ((Get-Date) -lt $ipcDeadline) {
         if (Select-String -LiteralPath $logFile -Pattern "IPC 服务已启动" -Quiet -ErrorAction SilentlyContinue) { $ipcReady = $true; break }
+        if ($appProcess -and $appProcess.HasExited) { break }
         Start-Sleep -Milliseconds 500
     }
     Assert-True $ipcReady "隔离实例完成 IPC 初始化"
 
     # ---- AI 加载 ------------------------------------------------------------------
     Write-Host "`n== 3. 加载本地 0.5B 模型（验证 msvcp140 预加载）==" -ForegroundColor Cyan
-    $argList = @("--cmd", "ai-load", $ModelPath)
-    $p = Start-Process -FilePath $exe -ArgumentList $argList -PassThru -WindowStyle Hidden
-    if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { } }
-    Assert-True ($p.ExitCode -eq 0) "ai-load 命令已送达（第二实例退出码 0）"
+    $loadExit = Invoke-CliForward $exe @("--cmd", "ai-load", $ModelPath) 60000 "ai-load 命令"
+    Assert-True ($loadExit -eq 0) "ai-load 命令已送达（第二实例退出码 0，实际：$loadExit）"
 
     $vcppLine = $null
     $loadLine = $null
     $loadDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $loadDeadline) {
-        $tail = @(Get-Content -LiteralPath $logFile -Tail 400 -ErrorAction SilentlyContinue)
-        $vcpp = $tail | Select-String -Pattern "已预加载 VC\+\+ 运行库 msvcp140" | Select-Object -Last 1
-        $load = $tail | Select-String -Pattern "AI 模型加载完成" | Select-Object -Last 1
+        # 读取完整日志（不只看最后 400 行，避免日志较长时把预加载/加载完成行截掉）
+        $allLines = @(Get-Content -LiteralPath $logFile -ErrorAction SilentlyContinue)
+        $vcpp = $allLines | Select-String -Pattern "已预加载 VC\+\+ 运行库 msvcp140" | Select-Object -Last 1
+        $load = $allLines | Select-String -Pattern "AI 模型加载完成" | Select-Object -Last 1
         if ($vcpp) { $vcppLine = $vcpp.Line }
         if ($load) { $loadLine = $load.Line; break }
+        if ($appProcess -and $appProcess.HasExited) { break }
         Start-Sleep -Milliseconds 700
     }
     if ($vcppLine) { Write-Host ("   " + $vcppLine.Trim()) -ForegroundColor DarkGray }
@@ -139,21 +160,27 @@ try {
     Assert-True ($null -ne $loadLine) "日志出现「AI 模型加载完成」（模型成功加载）"
 
     # 状态行
-    $p2 = Start-Process -FilePath $exe -ArgumentList @("--cmd", "ai-status") -PassThru -WindowStyle Hidden
-    if (-not $p2.WaitForExit(30000)) { try { $p2.Kill() } catch { } }
+    $statusExit = Invoke-CliForward $exe @("--cmd", "ai-status") 30000 "ai-status 命令"
     Start-Sleep -Milliseconds 500
-    $statusLine = @(Get-Content -LiteralPath $logFile -Tail 60 -ErrorAction SilentlyContinue) |
+    $statusLine = @(Get-Content -LiteralPath $logFile -ErrorAction SilentlyContinue) |
         Select-String -Pattern "AI 状态:" | Select-Object -Last 1
     if ($statusLine) { Write-Host ("   " + $statusLine.Line.Trim()) -ForegroundColor DarkGray }
     Assert-True (($null -ne $statusLine) -and ($statusLine.Line -match "Ready")) "AI 状态为 Ready"
 } finally {
     # ---- 收尾 ---------------------------------------------------------------------
     if ($appProcess -and -not $appProcess.HasExited) {
-        try { Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try {
+            Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
+            [void]$appProcess.WaitForExit(5000)
+        } catch { }
     }
-    Remove-Item Env:\CLASSPILOT_INSTANCE_SUFFIX -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 300
-    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    # 恢复原来的环境变量（原来没有才删除），避免污染调用者会话
+    if ($hadPrevSuffix) { $env:CLASSPILOT_INSTANCE_SUFFIX = $prevSuffix }
+    else { Remove-Item Env:\CLASSPILOT_INSTANCE_SUFFIX -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 500
+    # 清理本次的隔离数据目录 %APPDATA%\ClassPilot-qa-<Suffix> 与临时解压目录
+    [void](Remove-DirWithRetry $dataDir)
+    [void](Remove-DirWithRetry $work)
 }
 
 Write-Host ""

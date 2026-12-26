@@ -28,13 +28,17 @@ public sealed class RemoteControlService : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, PairEntry> _pairs = new();
     private readonly Dictionary<string, SessionEntry> _sessions = new();
-    private TcpListener? _listener;
+    // v1.15：每个受信地址（127.0.0.1 + 局域网 IPv4）一个 TcpListener，不再监听 0.0.0.0。
+    private readonly List<TcpListener> _listeners = new();
+    private volatile string[] _listenAddresses = Array.Empty<string>();
+    // v1.15：配对尝试限流（同一来源 IP 每分钟 10 次）。
+    private readonly PairAttemptLimiter _pairLimiter = new(10, TimeSpan.FromSeconds(60));
     private CancellationTokenSource? _cts;
     private int _port;
 
     public bool IsRunning
     {
-        get { lock (_gate) return _listener is not null; }
+        get { lock (_gate) return _listeners.Count > 0; }
     }
 
     public int Port
@@ -42,7 +46,7 @@ public sealed class RemoteControlService : IDisposable
         get { lock (_gate) return _port; }
     }
 
-    /// <summary>手机可访问的地址（局域网 IPv4），服务未启动时为 null。</summary>
+    /// <summary>手机可访问的地址（首选局域网 IPv4；没有局域网地址时为 127.0.0.1），服务未启动时为 null。</summary>
     public string? Url { get; private set; }
 
     public event EventHandler? Changed;
@@ -89,57 +93,82 @@ public sealed class RemoteControlService : IDisposable
     {
         lock (_gate)
         {
-            if (_listener is not null) return true;
-            TcpListener? listener = null;
+            if (_listeners.Count > 0) return true;
+            // v1.15（R10）：只监听 127.0.0.1 + 私有局域网 IPv4（排除 100.64/10 Tailscale 与 169.254/16）。
+            // 绝不回退到 0.0.0.0；若无法确定局域网地址，就只监听回环并在日志里警告。
+            var addresses = RemoteNetwork.GetListenAddresses();
+            List<TcpListener>? listeners = null;
             var port = preferredPort;
             for (var i = 0; i < 20; i++)
             {
-                try
+                listeners = TryBindAll(preferredPort + i, addresses);
+                if (listeners is not null)
                 {
-                    var candidate = new TcpListener(IPAddress.Any, preferredPort + i);
-                    candidate.Start();
-                    listener = candidate;
                     port = preferredPort + i;
                     break;
                 }
-                catch (SocketException)
-                {
-                    // 端口被占，继续尝试下一个
-                }
             }
-            if (listener is null)
+            if (listeners is null)
             {
                 Log.Warn("手机遥控启动失败：找不到可用端口");
                 return false;
             }
 
-            _listener = listener;
+            _listeners.AddRange(listeners);
+            _listenAddresses = addresses.Select(a => a.ToString()).ToArray();
             _port = port;
-            Url = $"http://{GetLocalIPv4()}:{port}/";
+            var preferred = RemoteNetwork.PreferredIPv4();
+            Url = $"http://{preferred}:{port}/";
             _cts = new CancellationTokenSource();
-            _ = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+            foreach (var listener in listeners)
+                _ = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+            if (addresses.Count <= 1)
+                Log.Warn($"手机遥控未找到可用的局域网 IPv4，仅监听 127.0.0.1:{port}（同 Wi-Fi 手机将无法直连，可改用远程中转）");
             Log.Info($"手机遥控已启动：{Url}");
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
+    /// <summary>尝试在给定端口上把每个受信地址都绑好；任一地址失败（如端口被占）则回滚全部并返回 null。</summary>
+    private static List<TcpListener>? TryBindAll(int port, IReadOnlyList<IPAddress> addresses)
+    {
+        var bound = new List<TcpListener>();
+        foreach (var address in addresses)
+        {
+            try
+            {
+                var listener = new TcpListener(address, port);
+                listener.Start();
+                bound.Add(listener);
+            }
+            catch (SocketException)
+            {
+                foreach (var l in bound) { try { l.Stop(); } catch { /* ignore */ } }
+                return null;
+            }
+        }
+        return bound;
+    }
+
     public void Stop()
     {
-        TcpListener? listener;
+        List<TcpListener> listeners;
         CancellationTokenSource? cts;
         lock (_gate)
         {
-            listener = _listener;
+            listeners = _listeners.ToList();
             cts = _cts;
-            _listener = null;
+            _listeners.Clear();
+            _listenAddresses = Array.Empty<string>();
             _cts = null;
             _pairs.Clear();
             _sessions.Clear();
             Url = null;
+            _pairLimiter.Reset();
         }
         try { cts?.Cancel(); } catch { /* ignore */ }
-        try { listener?.Stop(); } catch { /* ignore */ }
+        foreach (var listener in listeners) { try { listener.Stop(); } catch { /* ignore */ } }
         try { Relay?.Stop(); } catch { /* ignore */ }
         Log.Info("手机遥控已停止");
         Changed?.Invoke(this, EventArgs.Empty);
@@ -259,7 +288,12 @@ public sealed class RemoteControlService : IDisposable
             try
             {
                 using var stream = client.GetStream();
-                var request = await HttpRequest.ReadAsync(stream);
+                // v1.15（R3）：记录真实客户端 IP（来自 TcpClient 远端端点）；经中继时由 X-Forwarded-For 标注。
+                var remote = client.Client.RemoteEndPoint as IPEndPoint;
+                var peer = remote?.Address;
+                var peerIsLoopback = peer is not null && IPAddress.IsLoopback(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer);
+                var peerIp = peer is null ? "" : (peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer).ToString();
+                var request = await HttpRequest.ReadAsync(stream, peerIp, peerIsLoopback);
                 if (request is null) return;
                 await RouteAsync(stream, request);
             }
@@ -277,6 +311,23 @@ public sealed class RemoteControlService : IDisposable
     private async Task RouteAsync(NetworkStream stream, HttpRequest request)
     {
         var path = request.Path;
+        // v1.15（R15）：轻量防护。Host 只允许本机/局域网地址（防 DNS rebinding）；
+        // 带 Origin 的请求必须同源（防跨站）；写操作要求 Content-Type: application/json。
+        if (!RemoteRequestGuard.IsAllowedHost(request.Host, _listenAddresses))
+        {
+            await WriteJsonAsync(stream, 403, new { ok = false, error = "Host 校验失败：请使用本机或局域网地址访问" });
+            return;
+        }
+        if (!RemoteRequestGuard.IsAllowedOrigin(request.Origin, request.Host))
+        {
+            await WriteJsonAsync(stream, 403, new { ok = false, error = "跨站请求已被拒绝" });
+            return;
+        }
+        if (request.Method is "POST" or "PUT" or "DELETE" or "PATCH" && !RemoteRequestGuard.IsJsonContentType(request.ContentType))
+        {
+            await WriteJsonAsync(stream, 415, new { ok = false, error = "请求格式不受支持（需要 Content-Type: application/json）" });
+            return;
+        }
         if (request.Method == "GET" && path == "/")
         {
             var html = request.HasQuery("legacy", "1")
@@ -432,6 +483,15 @@ public sealed class RemoteControlService : IDisposable
 
     private async Task HandlePairAsync(NetworkStream stream, HttpRequest request)
     {
+        // v1.15（R3）：按来源 IP 的配对尝试限流（每分钟 10 次）。配对码/永久码都只有 6 位数字，
+        // 必须限制猜测速度；超限返回 429 JSON（中继侧的限流见 relay/server.js）。
+        if (!_pairLimiter.TryAcquire(request.RateKey, DateTime.UtcNow))
+        {
+            await WriteJsonAsync(stream, 429, new { ok = false, error = "配对尝试过于频繁，请稍后再试", reason = "rate_limited" },
+                new Dictionary<string, string> { ["Retry-After"] = "60" });
+            return;
+        }
+
         string? code = null;
         string? clientId = null;
         string? clientName = null;
@@ -485,7 +545,9 @@ public sealed class RemoteControlService : IDisposable
 
         if (created is null)
         {
-            await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在ClassPilot上重新生成" });
+            // reason=pair_invalid 明确告诉远端：这是被主端明确拒绝的失效码/永久密钥，
+            // 而不是主端暂时不可用（503/504/超时），远端据此决定是否清除保存的永久密钥。
+            await WriteJsonAsync(stream, 401, new { ok = false, error = "配对码无效或已过期，请在ClassPilot上重新生成", reason = "pair_invalid" });
             return;
         }
 
@@ -877,42 +939,21 @@ public sealed class RemoteControlService : IDisposable
         app.Dispatcher.Invoke(action);
     }
 
-    private static string GetLocalIPv4()
-    {
-        try
-        {
-            var candidates = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == OperationalStatus.Up
-                            && n.NetworkInterfaceType is not NetworkInterfaceType.Loopback)
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
-                .Select(a => a.Address.ToString())
-                .Where(ip => !ip.StartsWith("127.") && !ip.StartsWith("169.254.") && !ip.StartsWith("100."))
-                .ToList();
-            return candidates.FirstOrDefault(ip => ip.StartsWith("192.168."))
-                   ?? candidates.FirstOrDefault(ip => ip.StartsWith("10."))
-                   ?? candidates.FirstOrDefault(ip => ip.StartsWith("172."))
-                   ?? candidates.FirstOrDefault()
-                   ?? "127.0.0.1";
-        }
-        catch
-        {
-            return "127.0.0.1";
-        }
-    }
-
-    private static async Task WriteJsonAsync(NetworkStream stream, int status, object payload)
+    private static async Task WriteJsonAsync(NetworkStream stream, int status, object payload,
+        IReadOnlyDictionary<string, string>? extraHeaders = null)
     {
         var json = JsonSerializer.Serialize(payload);
-        await WriteResponseAsync(stream, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
+        await WriteResponseAsync(stream, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json), extraHeaders);
     }
 
-    private static async Task WriteResponseAsync(NetworkStream stream, int status, string contentType, byte[] body)
+    private static async Task WriteResponseAsync(NetworkStream stream, int status, string contentType, byte[] body,
+        IReadOnlyDictionary<string, string>? extraHeaders = null)
     {
         var reason = status switch
         {
             200 => "OK", 204 => "No Content", 400 => "Bad Request",
             401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found",
+            415 => "Unsupported Media Type", 429 => "Too Many Requests",
             500 => "Internal Server Error", _ => "OK"
         };
         var header = new StringBuilder()
@@ -920,10 +961,11 @@ public sealed class RemoteControlService : IDisposable
             .Append("Content-Type: ").Append(contentType).Append("\r\n")
             .Append("Content-Length: ").Append(body.Length).Append("\r\n")
             .Append("Cache-Control: no-store\r\n")
-            .Append("Connection: close\r\n")
-            .Append("\r\n")
-            .ToString();
-        var headerBytes = Encoding.ASCII.GetBytes(header);
+            .Append("Connection: close\r\n");
+        if (extraHeaders is not null)
+            foreach (var pair in extraHeaders) header.Append(pair.Key).Append(": ").Append(pair.Value).Append("\r\n");
+        header.Append("\r\n");
+        var headerBytes = Encoding.ASCII.GetBytes(header.ToString());
         await stream.WriteAsync(headerBytes);
         if (body.Length > 0) await stream.WriteAsync(body);
         await stream.FlushAsync();
@@ -1013,13 +1055,22 @@ internal sealed class HttpRequest
     public string Path { get; private init; } = "/";
     public string Query { get; private init; } = "";
     public string? Token { get; private init; }
+    /// <summary>展示用客户端地址：真实 IP，或“经中继 · 真实 IP”。</summary>
     public string RemoteIp { get; private init; } = "";
+    /// <summary>限流用的真实来源 IP（经中继时取 X-Forwarded-For 首跳）。</summary>
+    public string RateKey { get; private init; } = "";
+    public bool ViaRelay { get; private init; }
+    public IReadOnlyDictionary<string, string> Headers { get; private init; } = new Dictionary<string, string>();
+    public string Host => Header("Host") ?? "";
+    public string Origin => Header("Origin") ?? "";
+    public string ContentType => Header("Content-Type") ?? "";
     public byte[] Body { get; private init; } = Array.Empty<byte>();
 
     public bool HasQuery(string key, string value) => string.Equals(QueryValue(Query, key), value, StringComparison.OrdinalIgnoreCase);
     public string GetQuery(string key) => QueryValue(Query, key) ?? "";
+    public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
 
-    public static async Task<HttpRequest?> ReadAsync(NetworkStream stream)
+    public static async Task<HttpRequest?> ReadAsync(NetworkStream stream, string peerIp = "", bool peerIsLoopback = false)
     {
         var buffer = new MemoryStream();
         var read = new byte[4096];
@@ -1074,6 +1125,12 @@ internal sealed class HttpRequest
             remaining -= n;
         }
         var token = headers.TryGetValue("X-ClassPilot-Token", out var headerToken) ? headerToken : QueryValue(query, "token");
+        // v1.15（R3）：默认用 TcpClient 的远端地址；只有连接来自本机回环（本机中继）时才信任 X-Forwarded-For，
+        // 防止局域网设备伪造该头。经中继的请求在会话列表显示“经中继 · 真实 IP”。
+        var normalizedPeer = string.IsNullOrWhiteSpace(peerIp) ? "未知" : peerIp;
+        var forwarded = FirstForwardedIp(headers.TryGetValue("X-Forwarded-For", out var xff) ? xff : null);
+        var viaRelay = peerIsLoopback && forwarded is not null;
+        var realIp = viaRelay ? forwarded! : normalizedPeer;
         return new HttpRequest
         {
             Method = method,
@@ -1081,8 +1138,19 @@ internal sealed class HttpRequest
             Query = query,
             Token = token,
             Body = body,
-            RemoteIp = "局域网设备"
+            Headers = headers,
+            RemoteIp = viaRelay ? "经中继 · " + realIp : realIp,
+            RateKey = realIp,
+            ViaRelay = viaRelay
         };
+    }
+
+    private static string? FirstForwardedIp(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var first = value.Split(',')[0].Trim();
+        if (first.Length is < 2 or > 45) return null;
+        return IPAddress.TryParse(first, out var ip) ? ip.ToString() : null;
     }
 
     private const int MaxHeaderBytes = 16 * 1024;

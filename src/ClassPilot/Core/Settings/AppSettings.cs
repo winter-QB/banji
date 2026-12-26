@@ -4,6 +4,28 @@ using ClassPilot.Core.Grouping;
 
 namespace ClassPilot.Core.Settings;
 
+/// <summary>
+/// v1.15.0：设置项取值范围。设置窗口的滑块/标签与 <see cref="AppSettings.Normalize"/> 共用同一组常量，
+/// 避免两边范围不一致导致界面显示值与实际生效值不同。上限沿用 Normalize 的既有口径，不收窄老用户数据。
+/// </summary>
+public static class SettingsRanges
+{
+    public const int ClassDurationMinutesMin = 1;
+    public const int ClassDurationMinutesMax = 600;
+    public const int NoticeDurationSecondsMin = 1;
+    public const int NoticeDurationSecondsMax = 60;
+    public const int EndOverrunSecondsMin = 3;
+    public const int EndOverrunSecondsMax = 120;
+    public const int IdleMinutesMin = 0;
+    public const int IdleMinutesMax = 240;
+    public const double ButtonBorderThicknessMin = 0;
+    public const double ButtonBorderThicknessMax = 8;
+    public const double BubbleBorderThicknessMin = 0;
+    public const double BubbleBorderThicknessMax = 10;
+    public const double TimerTimeoutFontSizeMin = 40;
+    public const double TimerTimeoutFontSizeMax = 300;
+}
+
 /// <summary>应用全部可自定义项。所有默认值来自开发文档，均可在设置里改。</summary>
 public sealed class AppSettings
 {
@@ -189,18 +211,18 @@ public sealed class AppSettings
         PanelScale = Math.Clamp(PanelScale, 0.4, 4.0);
         PanelOffsetX = Math.Clamp(PanelOffsetX, -800, 800);
         PanelOffsetY = Math.Clamp(PanelOffsetY, -800, 800);
-        PetIdleCollapseMinutes = Math.Clamp(PetIdleCollapseMinutes, 0, 240);
-        TimetableIdleFoldMinutes = Math.Clamp(TimetableIdleFoldMinutes, 0, 240);
+        PetIdleCollapseMinutes = Math.Clamp(PetIdleCollapseMinutes, SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax);
+        TimetableIdleFoldMinutes = Math.Clamp(TimetableIdleFoldMinutes, SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax);
         NoticeBubbleHoldSeconds = Math.Clamp(NoticeBubbleHoldSeconds, 2, 30);
         FocusNoteLengthPercent = Math.Clamp(FocusNoteLengthPercent, 20, 80);
         FocusNoteDimPercent = Math.Clamp(FocusNoteDimPercent, 0, 40);
         FocusNoteBlurRadius = Math.Clamp(FocusNoteBlurRadius, 0, 24);
         RemoteControlPort = Math.Clamp(RemoteControlPort, 1024, 65535);
         RemoteMessageHistoryLimit = Math.Clamp(RemoteMessageHistoryLimit, 20, 10000);
-        ClassDurationMinutes = Math.Clamp(ClassDurationMinutes, 1, 600);
+        ClassDurationMinutes = Math.Clamp(ClassDurationMinutes, SettingsRanges.ClassDurationMinutesMin, SettingsRanges.ClassDurationMinutesMax);
         BellOffsetSeconds = Math.Clamp(BellOffsetSeconds, -60, 60);
-        NoticeDurationSeconds = Math.Clamp(NoticeDurationSeconds, 1, 60);
-        EndOverrunSeconds = Math.Clamp(EndOverrunSeconds, 3, 120);
+        NoticeDurationSeconds = Math.Clamp(NoticeDurationSeconds, SettingsRanges.NoticeDurationSecondsMin, SettingsRanges.NoticeDurationSecondsMax);
+        EndOverrunSeconds = Math.Clamp(EndOverrunSeconds, SettingsRanges.EndOverrunSecondsMin, SettingsRanges.EndOverrunSecondsMax);
         StingVolume = Math.Clamp(StingVolume, 0.0, 1.0);
         PetRightMargin = Math.Clamp(PetRightMargin, 0, 4000);
         PetBottomMargin = Math.Clamp(PetBottomMargin, 0, 4000);
@@ -305,7 +327,7 @@ public sealed class ButtonStyleSettings
         HoverOpacityPercent = Math.Clamp(HoverOpacityPercent, 0, 100);
         PressedOpacityPercent = Math.Clamp(PressedOpacityPercent, 0, 100);
         AccentOpacityPercent = Math.Clamp(AccentOpacityPercent, 0, 100);
-        BorderThickness = Math.Clamp(BorderThickness, 0, 8);
+        BorderThickness = Math.Clamp(BorderThickness, SettingsRanges.ButtonBorderThicknessMin, SettingsRanges.ButtonBorderThicknessMax);
         CornerRadius = Math.Clamp(CornerRadius, 0, 40);
         ShadowOffset = Math.Clamp(ShadowOffset, 0, 24);
         ShadowOpacityPercent = Math.Clamp(ShadowOpacityPercent, 0, 100);
@@ -341,7 +363,7 @@ public sealed class BubbleStyleSettings
         BorderColor = PetStyleSettings.NormalizeHex(BorderColor, "#3E6BFF");
         BackgroundColor = PetStyleSettings.NormalizeHex(BackgroundColor, "#FFFFFF");
         TextColor = PetStyleSettings.NormalizeHex(TextColor, "#2E69FF");
-        BorderThickness = Math.Clamp(BorderThickness, 0, 10);
+        BorderThickness = Math.Clamp(BorderThickness, SettingsRanges.BubbleBorderThicknessMin, SettingsRanges.BubbleBorderThicknessMax);
         MaxWidth = Math.Clamp(MaxWidth, 120, 1200);
         TypewriterMsPerChar = Math.Clamp(TypewriterMsPerChar, 0, 200);
         PickBubbleDurationMs = Math.Clamp(PickBubbleDurationMs, 1000, 60000);
@@ -369,7 +391,7 @@ public sealed class NoticeStyleSettings
         ClassEndTextOpacityPercent = Math.Clamp(ClassEndTextOpacityPercent, 0, 100);
         ClassStartFontSize = Math.Clamp(ClassStartFontSize, 40, 300);
         ClassEndFontSize = Math.Clamp(ClassEndFontSize, 40, 300);
-        TimerTimeoutFontSize = Math.Clamp(TimerTimeoutFontSize, 40, 300);
+        TimerTimeoutFontSize = Math.Clamp(TimerTimeoutFontSize, SettingsRanges.TimerTimeoutFontSizeMin, SettingsRanges.TimerTimeoutFontSizeMax);
         BlurBackdropOpacityPercent = Math.Clamp(BlurBackdropOpacityPercent, 0, 100);
     }
 

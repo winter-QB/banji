@@ -27,7 +27,11 @@ public sealed class DayPeriodEdit
 /// </summary>
 public static class DayPeriodsMath
 {
-    /// <summary>解析用户输入的时间：支持 08:00 / 8:00 / 08:00:30 / 08点30分 / 全角冒号。</summary>
+    /// <summary>
+    /// v1.15.0 统一时间解析（DayPeriodsWindow 与 PeriodSettingsWindow 共用）：
+    /// 支持 08:00 / 8:00 / 08:00:30 / 8点30分 / 8时30分 / 8点 / 全角冒号 / 首尾与中间空格；
+    /// 秒可选（0~59），只接受带“: / 点 / 时”的时分写法（裸数字不接受）。
+    /// </summary>
     public static bool TryParseTime(string? text, out TimeSpan time)
     {
         time = default;
@@ -35,18 +39,35 @@ public static class DayPeriodsMath
         var normalized = text.Trim()
             .Replace('：', ':')
             .Replace("点", ":")
-            .Replace("分", "")
-            .Replace(" ", "");
-        if (!TimeSpan.TryParseExact(normalized, new[] { @"hh\:mm", @"h\:mm", @"hh\:mm\:ss", @"h\:mm\:ss" },
-                CultureInfo.InvariantCulture, out time))
-        {
-            if (!TimeSpan.TryParse(normalized, CultureInfo.InvariantCulture, out time)) return false;
-        }
-        return time >= TimeSpan.Zero && time < TimeSpan.FromDays(1);
+            .Replace("时", ":")
+            // “8点30分15秒” → 8:30:15；“8点30分” → 8:30:（末尾冒号再补 00 成 8:30:00）
+            .Replace("分", ":")
+            .Replace("秒", "")
+            .Replace(" ", "")
+            .Replace("\u3000", "")
+            .Replace("\t", "");
+        if (normalized.EndsWith(':')) normalized += "00"; // “8点”“8时”= 整点
+
+        var parts = normalized.Split(':');
+        if (parts.Length is < 2 or > 3) return false;
+        if (parts[0].Length is < 1 or > 2) return false;
+        if (parts[1].Length is < 1 or > 2) return false;
+        if (parts.Length == 3 && parts[2].Length is < 1 or > 2) return false;
+        if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours)) return false;
+        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)) return false;
+        var seconds = 0;
+        if (parts.Length == 3 && !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out seconds)) return false;
+        if (hours is < 0 or > 23 || minutes is < 0 or > 59 || seconds is < 0 or > 59) return false;
+
+        time = new TimeSpan(hours, minutes, seconds);
+        return true;
     }
 
+    /// <summary>v1.15.0 统一时间格式化：HH:mm；秒（或毫秒）非零时保留为 HH:mm:ss，避免丢秒。</summary>
     public static string FormatTime(TimeSpan time)
-        => $"{(int)time.TotalHours:00}:{time.Minutes:00}";
+        => time.Seconds == 0 && time.Milliseconds == 0
+            ? $"{(int)time.TotalHours:00}:{time.Minutes:00}"
+            : $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
 
     /// <summary>
     /// “每节 40 分钟”一键：保留各节当前开始时间（保持原有课间），结束 = 开始 + 40 分钟；
@@ -71,31 +92,44 @@ public static class DayPeriodsMath
 
     /// <summary>
     /// 组装编辑行：基础时段 + 当天 PeriodsOverride（非空时）。
-    /// 覆盖里缺少的节次 = 今天被取消（取消勾选状态），方便用户再点开恢复。
+    /// v1.15.0：保留每节课的原始 Index 与自定义名称；取消状态由显式集合
+    /// <paramref name="cancelledPeriodIndexes"/> 表示（null 且存在覆盖时按旧版“覆盖里缺失即取消”兼容读取）。
     /// </summary>
     public static List<DayPeriodEdit> BuildEditList(
-        IReadOnlyList<ClassPeriod>? basePeriods, IReadOnlyList<ClassPeriod>? periodsOverride)
+        IReadOnlyList<ClassPeriod>? basePeriods, IReadOnlyList<ClassPeriod>? periodsOverride,
+        IReadOnlyCollection<int>? cancelledPeriodIndexes = null)
     {
-        var byIndex = new Dictionary<int, ClassPeriod>();
+        var baseByIndex = new Dictionary<int, ClassPeriod>();
         foreach (var period in basePeriods ?? Array.Empty<ClassPeriod>())
-            if (period is not null) byIndex[period.Index] = period;
+            if (period is not null) baseByIndex[period.Index] = period;
 
         var hasOverride = periodsOverride is { Count: > 0 };
+        var overrideByIndex = new Dictionary<int, ClassPeriod>();
         if (hasOverride)
-        {
             foreach (var period in periodsOverride!)
-                if (period is not null) byIndex[period.Index] = period;
-        }
+                if (period is not null) overrideByIndex[period.Index] = period;
+
+        // 旧版 overrides.json 没有“取消节次集合”：退化为“覆盖里缺少的 Index = 取消”（只影响旧数据，新保存一律写显式集合）。
+        var legacyMissingMeansCancelled = cancelledPeriodIndexes is null && hasOverride;
 
         var result = new List<DayPeriodEdit>();
-        foreach (var index in byIndex.Keys.OrderBy(i => i))
+        foreach (var index in baseByIndex.Keys.Union(overrideByIndex.Keys).OrderBy(i => i))
         {
-            var source = byIndex[index];
-            var cancelled = hasOverride && (periodsOverride ?? Array.Empty<ClassPeriod>()).All(p => p.Index != index);
+            var hasBase = baseByIndex.TryGetValue(index, out var basePeriod);
+            var hasOverrideValue = overrideByIndex.TryGetValue(index, out var overridePeriod);
+            var source = hasOverrideValue ? overridePeriod! : basePeriod!;
+            var cancelled = cancelledPeriodIndexes is not null
+                ? cancelledPeriodIndexes.Contains(index)
+                : legacyMissingMeansCancelled && !hasOverrideValue;
+            var name = !string.IsNullOrWhiteSpace(source.Name)
+                ? source.Name
+                : hasBase && !string.IsNullOrWhiteSpace(basePeriod!.Name)
+                    ? basePeriod.Name
+                    : $"第{index}节";
             result.Add(new DayPeriodEdit
             {
                 Index = index,
-                Name = string.IsNullOrWhiteSpace(source.Name) ? $"第{index}节" : source.Name,
+                Name = name,
                 StartText = FormatTime(source.Start),
                 EndText = FormatTime(source.End),
                 Cancelled = cancelled
@@ -105,13 +139,21 @@ public static class DayPeriodsMath
     }
 
     /// <summary>
-    /// 校验并生成 PeriodsOverride：跳过勾选“取消”的节次，按开始时间排序并重排 Index=1..N；
-    /// 时间格式错误、结束不晚于开始、课节重叠、全部取消 都会返回中文错误。
+    /// 校验并生成 PeriodsOverride（v1.15.0）：跳过勾选“取消”的节次并输出取消索引集合；
+    /// 保留每节课的原始 Index 与自定义名称，按开始时间排序但不再重编号（Index 是课程替换/取消的关联键）；
+    /// 时间格式错误、结束不晚于开始、课节重叠、编号重复、全部取消 都会返回中文错误。
     /// </summary>
     public static bool TryBuildPeriods(
         IReadOnlyList<DayPeriodEdit>? edits, out List<ClassPeriod>? periods, out string? error)
+        => TryBuildPeriods(edits, out periods, out _, out error);
+
+    /// <summary>同 <see cref="TryBuildPeriods(IReadOnlyList{DayPeriodEdit}?, out List{ClassPeriod}?, out string?)"/>，额外输出被取消的节次 Index。</summary>
+    public static bool TryBuildPeriods(
+        IReadOnlyList<DayPeriodEdit>? edits, out List<ClassPeriod>? periods,
+        out HashSet<int> cancelledIndexes, out string? error)
     {
         periods = null;
+        cancelledIndexes = new HashSet<int>();
         error = null;
         if (edits is null || edits.Count == 0)
         {
@@ -119,9 +161,30 @@ public static class DayPeriodsMath
             return false;
         }
 
-        var active = new List<(DayPeriodEdit Edit, TimeSpan Start, TimeSpan End)>();
-        foreach (var edit in edits.Where(e => e is not null && !e.Cancelled))
+        var seenIndexes = new HashSet<int>();
+        foreach (var edit in edits.Where(e => e is not null))
         {
+            if (edit.Index <= 0)
+            {
+                error = "有课节的编号无效，请关闭窗口后重新打开。";
+                return false;
+            }
+            if (!seenIndexes.Add(edit.Index))
+            {
+                error = $"节次编号“{edit.Index}”重复，无法保存，请关闭窗口后重新打开。";
+                return false;
+            }
+        }
+
+        var active = new List<(DayPeriodEdit Edit, TimeSpan Start, TimeSpan End)>();
+        var cancelled = new HashSet<int>();
+        foreach (var edit in edits.Where(e => e is not null))
+        {
+            if (edit.Cancelled)
+            {
+                cancelled.Add(edit.Index);
+                continue;
+            }
             if (!TryParseTime(edit.StartText, out var start) || !TryParseTime(edit.EndText, out var end))
             {
                 error = $"“{edit.DisplayName}”的时间格式不对，请用 HH:mm（如 08:00）。";
@@ -141,7 +204,11 @@ public static class DayPeriodsMath
             return false;
         }
 
-        active.Sort((a, b) => a.Start.CompareTo(b.Start));
+        active.Sort((a, b) =>
+        {
+            var byStart = a.Start.CompareTo(b.Start);
+            return byStart != 0 ? byStart : a.Edit.Index.CompareTo(b.Edit.Index);
+        });
         for (var i = 1; i < active.Count; i++)
         {
             if (active[i].Start < active[i - 1].End)
@@ -151,13 +218,14 @@ public static class DayPeriodsMath
             }
         }
 
-        periods = active.Select((item, i) => new ClassPeriod
+        periods = active.Select(item => new ClassPeriod
         {
-            Index = i + 1,
-            Name = $"第{i + 1}节",
+            Index = item.Edit.Index,
+            Name = string.IsNullOrWhiteSpace(item.Edit.Name) ? $"第{item.Edit.Index}节" : item.Edit.Name.Trim(),
             Start = item.Start,
             End = item.End
         }).ToList();
+        cancelledIndexes = cancelled;
         return true;
     }
 
@@ -165,6 +233,7 @@ public static class DayPeriodsMath
     public static bool ShouldRemoveOverrideAfterClearingPeriods(DayOverride? existing)
         => existing is null || (existing.CourseReplacements.Count == 0
                                 && existing.CancelledPeriods.Count == 0
+                                && (existing.CancelledPeriodIndexes is null || existing.CancelledPeriodIndexes.Count == 0)
                                 && string.IsNullOrWhiteSpace(existing.Note));
 }
 
@@ -180,7 +249,9 @@ public partial class DayPeriodsWindow : Window
     private static readonly Brush NormalBrush = MakeBrush("#6B7280");
 
     private readonly ITimetableService _timetable;
-    private readonly DateOnly _today = DateOnly.FromDateTime(DateTime.Now);
+    // v1.15.0：不再固定为构造时刻的日期；每次加载/应用/清除前刷新，跨午夜后自动指向新的一天。
+    private DateOnly _today = DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly _loadedFor = DateOnly.FromDateTime(DateTime.Now);
     private readonly List<RowControls> _rows = new();
 
     private sealed record RowControls(int Index, string Name, TextBox StartBox, TextBox EndBox, CheckBox CancelBox);
@@ -194,6 +265,8 @@ public partial class DayPeriodsWindow : Window
 
     private void LoadRows()
     {
+        RefreshToday();
+        _loadedFor = _today;
         _rows.Clear();
         RowsPanel.Children.Clear();
 
@@ -202,7 +275,7 @@ public partial class DayPeriodsWindow : Window
             ? timetable.Periods
             : WeekTimetable.CreateDefault().Periods;
         var dayOverride = _timetable.GetOverride(_today);
-        var edits = DayPeriodsMath.BuildEditList(basePeriods, dayOverride?.PeriodsOverride);
+        var edits = DayPeriodsMath.BuildEditList(basePeriods, dayOverride?.PeriodsOverride, dayOverride?.CancelledPeriodIndexes);
 
         DateText.Text = $"今天 · {_today:yyyy 年 M 月 d 日}（{WeekdayText(_today.DayOfWeek)}）" +
                         "　仅今天生效，明天自动恢复";
@@ -347,6 +420,14 @@ public partial class DayPeriodsWindow : Window
 
     private void OnApplyClick(object sender, RoutedEventArgs e)
     {
+        RefreshToday();
+        if (_loadedFor != _today)
+        {
+            // 窗口一直开到跨天：表格里是昨天的课表，不能直接写到今天；先重新载入今天的行请用户确认。
+            LoadRows();
+            ShowMessage("已跨天，已切换为今天的课表（昨天未应用的修改已放弃），请确认后再点“应用今天”。", NormalBrush);
+            return;
+        }
         try
         {
             var edits = _rows.Select(row => new DayPeriodEdit
@@ -358,7 +439,7 @@ public partial class DayPeriodsWindow : Window
                 Cancelled = row.CancelBox.IsChecked == true
             }).ToList();
 
-            if (!DayPeriodsMath.TryBuildPeriods(edits, out var periods, out var error))
+            if (!DayPeriodsMath.TryBuildPeriods(edits, out var periods, out var cancelledIndexes, out var error))
             {
                 ShowMessage(error ?? "时间设置不合法。", ErrorBrush);
                 return;
@@ -368,11 +449,14 @@ public partial class DayPeriodsWindow : Window
             existing.Date = _today;
             existing.UpdatedAt = DateTime.Now;
             existing.PeriodsOverride = periods;
+            // v1.15.0：显式记录被取消的节次（空集合表示“新版保存且没有取消”，不再让旧版“缺失即取消”误判）
+            existing.CancelledPeriodIndexes = cancelledIndexes;
             _timetable.SetOverride(existing);
             AppServices.Current.Clock.Refresh();
 
             LoadRows();
-            ShowMessage($"已应用今天的临时时间表：{periods!.Count} 节课。仅今天生效，明天自动恢复。", OkBrush);
+            var cancelledNote = cancelledIndexes.Count > 0 ? $"，取消 {cancelledIndexes.Count} 节" : "";
+            ShowMessage($"已应用今天的临时时间表：{periods!.Count} 节课{cancelledNote}。仅今天生效，明天自动恢复。", OkBrush);
         }
         catch (Exception ex)
         {
@@ -383,16 +467,20 @@ public partial class DayPeriodsWindow : Window
 
     private void OnClearTodayClick(object sender, RoutedEventArgs e)
     {
+        RefreshToday();
         try
         {
             var existing = _timetable.GetOverride(_today);
-            if (existing?.PeriodsOverride is null or { Count: 0 })
+            if (existing is null
+                || (existing.PeriodsOverride is null or { Count: 0 }
+                    && existing.CancelledPeriodIndexes is null or { Count: 0 }))
             {
                 ShowMessage("今天没有时间段调整可清除。", NormalBrush);
                 return;
             }
 
             existing.PeriodsOverride = null;
+            existing.CancelledPeriodIndexes = null;
             if (DayPeriodsMath.ShouldRemoveOverrideAfterClearingPeriods(existing))
                 _timetable.RemoveOverride(_today);
             else
@@ -414,6 +502,9 @@ public partial class DayPeriodsWindow : Window
     // =========================================================================
     // 小工具
     // =========================================================================
+
+    /// <summary>刷新“今天”日期（跨午夜后窗口仍可正确加载/应用/清除）。</summary>
+    private void RefreshToday() => _today = DateOnly.FromDateTime(DateTime.Now);
 
     private void ShowMessage(string text, Brush brush)
     {

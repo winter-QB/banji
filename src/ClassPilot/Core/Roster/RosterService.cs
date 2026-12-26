@@ -21,6 +21,9 @@ public sealed class RosterService : IRosterService
     private ISettingsService? _settings;
     private string _fallbackActiveId = "";
 
+    /// <summary>最近一次 Import 的提示（重复学号/同名学生/缺少学号等），供导入窗口在成功提示里展示。</summary>
+    public IReadOnlyList<string> LastImportWarnings { get; private set; } = Array.Empty<string>();
+
     /// <summary>宿主（AppServices）使用的构造函数；激活状态从 AppServices 的设置服务读取。</summary>
     public RosterService()
         : this(null, null, null)
@@ -42,7 +45,8 @@ public sealed class RosterService : IRosterService
 
     public IReadOnlyList<Roster> Rosters
     {
-        get { lock (_gate) return _rosters.ToList(); }
+        // 返回克隆：调用方修改返回对象不会影响服务内部状态，必须走 Update/Save 才生效
+        get { lock (_gate) return _rosters.Select(r => r.Clone()).ToList(); }
     }
 
     public event EventHandler? Changed;
@@ -52,7 +56,7 @@ public sealed class RosterService : IRosterService
         if (string.IsNullOrWhiteSpace(rosterId)) return null;
         lock (_gate)
         {
-            return _rosters.FirstOrDefault(r => string.Equals(r.Id, rosterId, StringComparison.Ordinal));
+            return _rosters.FirstOrDefault(r => string.Equals(r.Id, rosterId, StringComparison.Ordinal))?.Clone();
         }
     }
 
@@ -62,8 +66,10 @@ public sealed class RosterService : IRosterService
         {
             lock (_gate)
             {
-                var byId = Get(ActiveRosterId);
-                return byId ?? _rosters.FirstOrDefault();
+                var activeId = ActiveRosterId;
+                var byId = _rosters.FirstOrDefault(r => string.Equals(r.Id, activeId, StringComparison.Ordinal))
+                           ?? _rosters.FirstOrDefault();
+                return byId?.Clone();
             }
         }
     }
@@ -85,6 +91,7 @@ public sealed class RosterService : IRosterService
     public Roster Add(Roster roster)
     {
         if (roster is null) throw new ArgumentNullException(nameof(roster));
+        Roster stored;
         lock (_gate)
         {
             NormalizeRoster(roster);
@@ -92,11 +99,13 @@ public sealed class RosterService : IRosterService
                 roster.Id = NewId();
             roster.CreatedAt = _now();
             roster.UpdatedAt = roster.CreatedAt;
-            _rosters.Add(roster);
+            // 存内部副本并返回另一个克隆，避免调用方继续持有内部对象
+            stored = roster.Clone();
+            _rosters.Add(stored);
             SaveCore();
         }
         RaiseChanged();
-        return roster;
+        return stored.Clone();
     }
 
     public void Update(Roster roster)
@@ -108,12 +117,12 @@ public sealed class RosterService : IRosterService
             var index = _rosters.FindIndex(r => string.Equals(r.Id, roster.Id, StringComparison.Ordinal));
             if (index < 0)
             {
-                _rosters.Add(roster);
+                _rosters.Add(roster.Clone());
             }
             else
             {
                 roster.UpdatedAt = _now();
-                _rosters[index] = roster;
+                _rosters[index] = roster.Clone();
             }
             SaveCore();
         }
@@ -323,6 +332,7 @@ public sealed class RosterService : IRosterService
     public Roster Import(string filePath, RosterImportOptions options)
     {
         if (options is null) throw new ArgumentNullException(nameof(options));
+        LastImportWarnings = Array.Empty<string>();
         var workbook = LoadWorkbook(filePath);
         var sheet = workbook.Find(options.SheetName)
                     ?? throw new InvalidOperationException("文件里没有可读取的工作表。");
@@ -335,7 +345,11 @@ public sealed class RosterService : IRosterService
         var startRow = headerRow >= 0 ? headerRow + 1 : 0;
 
         var students = new List<Student>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
+        var duplicateIdRows = 0;
+        var duplicateNameRows = 0;
+        var noIdRows = 0;
         for (var r = startRow; r < sheet.RowCount; r++)
         {
             var row = sheet.Rows[r];
@@ -345,8 +359,18 @@ public sealed class RosterService : IRosterService
             var name = ReadCell(row, options.NameColumn);
             if (id.Length == 0 && name.Length == 0) continue; // 姓名和学号都空的行直接忽略
 
-            var key = id.Length > 0 ? "I:" + id : "N:" + name;
-            if (!seen.Add(key)) continue; // 去重：同一学号（或同名）只保留第一次出现
+            // 去重：同一学号只保留先出现的一行；同名（无论学号是否相同）也视作同一人只保留先出现的一行
+            if (id.Length > 0 && !seenIds.Add(id))
+            {
+                duplicateIdRows++;
+                continue;
+            }
+            if (name.Length > 0 && !seenNames.Add(name))
+            {
+                duplicateNameRows++;
+                continue;
+            }
+            if (id.Length == 0 && options.IdColumn is not null) noIdRows++;
 
             students.Add(new Student
             {
@@ -358,6 +382,14 @@ public sealed class RosterService : IRosterService
 
         if (students.Count == 0)
             throw new InvalidOperationException("没有解析到任何学生，请检查“表头行”和“列映射”是否选对了。");
+
+        // 把“跳过了多少重复/缺学号”明确告诉调用方（日志 + UI 成功提示）
+        var warnings = new List<string>();
+        if (duplicateIdRows > 0) warnings.Add($"跳过 {duplicateIdRows} 行重复学号（保留先出现的一行）");
+        if (duplicateNameRows > 0) warnings.Add($"跳过 {duplicateNameRows} 行同名学生（保留先出现的一行）");
+        if (noIdRows > 0) warnings.Add($"{noIdRows} 名学生缺少学号（仅按姓名导入）");
+        LastImportWarnings = warnings;
+        foreach (var warning in warnings) Log.Warn("花名册导入提示：" + warning);
 
         var roster = new Roster
         {
@@ -509,13 +541,19 @@ public sealed class RosterService : IRosterService
         if (string.IsNullOrWhiteSpace(roster.Name)) roster.Name = "未命名花名册";
         if (roster.CreatedAt == default) roster.CreatedAt = _now();
         if (roster.UpdatedAt == default) roster.UpdatedAt = roster.CreatedAt;
+        // 清理空行/无效行，并按 Key（有学号用学号，否则用姓名）去重，保留先出现的一条
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var cleaned = new List<Student>(roster.Students.Count);
         foreach (var student in roster.Students)
         {
             if (student is null) continue;
-            student.Id = student.Id ?? "";
-            student.Name = student.Name ?? "";
+            student.Id = (student.Id ?? "").Trim();
+            student.Name = (student.Name ?? "").Trim();
+            if (!student.IsValid) continue;
+            if (!seen.Add(student.Key)) continue;
+            cleaned.Add(student);
         }
-        roster.Students.RemoveAll(s => s is null || !s.IsValid);
+        roster.Students = cleaned;
     }
 
     private void SaveCore() => SafeJsonStore.Save(_filePath, _rosters);

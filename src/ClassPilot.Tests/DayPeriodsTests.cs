@@ -22,6 +22,14 @@ public static class DayPeriodsTests
         Assert.Equal(new TimeSpan(8, 30, 0), d);
         Assert.True(DayPeriodsMath.TryParseTime("14点05分", out var e));
         Assert.Equal(new TimeSpan(14, 5, 0), e);
+        Assert.True(DayPeriodsMath.TryParseTime("8点30分", out var f), "v1.15 支持“8点30分”");
+        Assert.Equal(new TimeSpan(8, 30, 0), f);
+        Assert.True(DayPeriodsMath.TryParseTime("8时5分", out var g));
+        Assert.Equal(new TimeSpan(8, 5, 0), g);
+        Assert.True(DayPeriodsMath.TryParseTime("8点", out var h));
+        Assert.Equal(new TimeSpan(8, 0, 0), h);
+        Assert.True(DayPeriodsMath.TryParseTime("8点30分15秒", out var i));
+        Assert.Equal(new TimeSpan(8, 30, 15), i);
 
         Assert.False(DayPeriodsMath.TryParseTime(null, out _));
         Assert.False(DayPeriodsMath.TryParseTime("", out _));
@@ -29,7 +37,7 @@ public static class DayPeriodsTests
         Assert.False(DayPeriodsMath.TryParseTime("25:00", out _), "超过 24 小时视为非法");
 
         Assert.Equal("08:00", DayPeriodsMath.FormatTime(new TimeSpan(8, 0, 0)));
-        Assert.Equal("14:05", DayPeriodsMath.FormatTime(new TimeSpan(14, 5, 12)));
+        Assert.Equal("14:05:12", DayPeriodsMath.FormatTime(new TimeSpan(14, 5, 12)), "非零秒必须保留显示");
     }
 
     [ClassPilotTest(Name = "v1.7 每节 40 分钟：保留课间、重叠顺延")]
@@ -107,7 +115,7 @@ public static class DayPeriodsTests
         Assert.False(extra.Last().Cancelled);
     }
 
-    [ClassPilotTest(Name = "v1.7 生成 PeriodsOverride：排序/重排/校验错误")]
+    [ClassPilotTest(Name = "v1.15 生成 PeriodsOverride：排序但保留 Index/名称，校验错误")]
     public static void 生成时段覆盖()
     {
         var ok = DayPeriodsMath.TryBuildPeriods(new List<DayPeriodEdit>
@@ -119,9 +127,12 @@ public static class DayPeriodsTests
         Assert.True(ok);
         Assert.Null(error);
         Assert.Equal(2, periods!.Count, "取消的节次不写入覆盖");
-        Assert.Equal(1, periods[0].Index, "按开始时间排序后 Index 重排为 1..N");
+        // v1.15.0：按开始时间排序，但保留每节课的原始 Index 与自定义名称（不再重编号/改名）
+        Assert.Equal(2, periods[0].Index, "保留原始 Index，不重排为 1..N");
+        Assert.Equal("第2节", periods[0].Name);
         Assert.Equal(new TimeSpan(8, 0, 0), periods[0].Start);
-        Assert.Equal(2, periods[1].Index);
+        Assert.Equal(1, periods[1].Index);
+        Assert.Equal("第1节", periods[1].Name);
         Assert.Equal(new TimeSpan(10, 0, 0), periods[1].Start);
 
         Assert.False(DayPeriodsMath.TryBuildPeriods(new List<DayPeriodEdit> { Edit(1, "08:00", "08:00") },

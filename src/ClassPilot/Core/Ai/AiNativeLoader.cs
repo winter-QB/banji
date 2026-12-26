@@ -52,7 +52,8 @@ public static class AiNativeLoader
     {
         lock (Gate)
         {
-            if (_attempted) return _loaded;
+            // v1.15：成功后直接复用；失败不再永久缓存（允许下次加载/模型管理重试时重新尝试）。
+            if (_loaded) return true;
             _attempted = true;
             try
             {
@@ -65,6 +66,20 @@ public static class AiNativeLoader
                 _loaded = false;
             }
             return _loaded;
+        }
+    }
+
+    /// <summary>
+    /// v1.15：重置加载状态，供“重试加载”时重新探测/加载原生库。
+    /// 已经加载成功的模块句柄仍保留在 KeepAlive 中直到进程退出。
+    /// </summary>
+    public static void Reset()
+    {
+        lock (Gate)
+        {
+            _loaded = false;
+            _attempted = false;
+            _message = "尚未尝试加载";
         }
     }
 
@@ -110,40 +125,64 @@ public static class AiNativeLoader
             return false;
         }
 
+        // v1.15：SetDllDirectoryW 返回原目录（没有时为 NULL；失败时也可能为 NULL）。
+        // 加载完成后（包括提前 return false）在 finally 里恢复原值，不把进程级 DLL 搜索目录留给后续代码。
+        var previous = IntPtr.Zero;
+        var changed = false;
         if (OperatingSystem.IsWindows())
         {
             // 让依赖（ggml-base/ggml/msvcp 等）可以从同目录解析
-            try { NativeMethods.SetDllDirectoryW(dir); } catch { /* 非致命 */ }
-        }
-
-        var okCount = 0;
-        foreach (var file in order)
-        {
-            var full = Path.Combine(dir, file);
-            if (!File.Exists(full)) continue;
             try
             {
-                var handle = NativeLibrary.Load(full);
-                KeepAlive.Add(handle);
-                okCount++;
+                previous = NativeMethods.SetDllDirectoryW(dir);
+                changed = true;
             }
-            catch (Exception ex)
-            {
-                // 核心库（llama）失败才算失败；ggml-cpu 变体等可降级
-                if (file == expected)
-                {
-                    error = $"加载 {file} 失败：{ex.Message}";
-                    return false;
-                }
-            }
+            catch { /* 非致命 */ }
         }
 
-        if (okCount == 0)
+        try
         {
-            error = "目录中的原生库均无法加载";
-            return false;
+            var okCount = 0;
+            foreach (var file in order)
+            {
+                var full = Path.Combine(dir, file);
+                if (!File.Exists(full)) continue;
+                try
+                {
+                    var handle = NativeLibrary.Load(full);
+                    KeepAlive.Add(handle);
+                    okCount++;
+                }
+                catch (Exception ex)
+                {
+                    // 核心库（llama）失败才算失败；ggml-cpu 变体等可降级
+                    if (file == expected)
+                    {
+                        error = $"加载 {file} 失败：{ex.Message}";
+                        return false;
+                    }
+                }
+            }
+
+            if (okCount == 0)
+            {
+                error = "目录中的原生库均无法加载";
+                return false;
+            }
+            return true;
         }
-        return true;
+        finally
+        {
+            if (changed)
+            {
+                try
+                {
+                    var restore = previous == IntPtr.Zero ? null : Marshal.PtrToStringUni(previous);
+                    NativeMethods.SetDllDirectoryW(restore);
+                }
+                catch { /* 恢复失败不影响已加载的模块 */ }
+            }
+        }
     }
 
     // =========================================================================
@@ -472,8 +511,7 @@ public static class AiNativeLoader
     private static class NativeMethods
     {
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        internal static extern bool SetDllDirectoryW(string lpPathName);
+        internal static extern IntPtr SetDllDirectoryW(string? lpPathName);
     }
 }
-
 

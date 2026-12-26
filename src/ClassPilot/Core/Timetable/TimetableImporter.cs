@@ -20,6 +20,11 @@ namespace ClassPilot.Core.Timetable;
 /// 节次之间 ≥25 分钟的空档会自动识别为午休/大课间。合并单元格、Excel 时间格式已由
 /// <see cref="SpreadsheetReader"/> 提前展开。
 /// </para>
+/// <para>
+/// v1.15.0 周次二义性规则（列优先）：长表同时存在“周次/周类型/单双周”列与课程单元格末尾的
+/// (单)/(双) 等后缀时，以<b>周次列</b>为准；两者冲突（列=单周、后缀=双周 等）时仍采用列值并追加 warning；
+/// 只有当列值为空/通用（或列值无法识别被按通用处理）时，才回退采用后缀。详见 <see cref="MergeWeeks"/>。
+/// </para>
 /// </summary>
 public static class TimetableImporter
 {
@@ -466,10 +471,33 @@ public static class TimetableImporter
             var rowSection = DetectSection(leadingText);
             if (rowSection is not null) section = rowSection;
 
-            var hasCourse = dayCols.Keys.Any(c => c < row.Count && Cell(row, c).Length > 0);
+            // v1.15.0：区分“真有课程”的单元格与只写着 上午/下午/— 等占位文本的单元格。
+            // 占位行（合并单元格展开后的“上午/下午”、分隔行“—”、行内只写“午休”等）不再生成没有课程的幽灵节次。
+            bool IsRealCourseCell(int c)
+            {
+                var text = ParseCourseCell(Cell(row, c), out _);
+                return text.Length > 0 && !IsIgnorableCourse(text) && !ContainsBreakKeyword(text);
+            }
+            var hasRealCourse = dayCols.Keys.Any(IsRealCourseCell);
             if (index is null && start is null)
             {
-                if (!hasCourse) continue; // 标题行 / 装饰行
+                if (!hasRealCourse)
+                {
+                    // 行内只写“午休/大课间”等（没有节次与时间）：仍记录为课间（挂在前一节之后），但不新增节次
+                    var breakCell = dayCols.Keys.OrderBy(c => c)
+                        .Where(c => c < row.Count)
+                        .Select(c => ParseCourseCell(Cell(row, c), out _))
+                        .FirstOrDefault(t => t.Length > 0 && ContainsBreakKeyword(t));
+                    if (breakCell is not null)
+                        grid.Breaks.Add(new BreakDraft
+                        {
+                            Name = BreakName(breakCell),
+                            Start = start,
+                            End = end,
+                            AfterPeriodIndex = lastIndex > 0 ? lastIndex : null
+                        });
+                    continue; // 标题行 / 上午下午占位行 / 分隔行
+                }
                 index = anyPeriod ? lastIndex + 1 : 1;
                 grid.Warn($"第 {r + 1} 行没有节次/时间，已按顺序推算为第 {index} 节。");
             }
@@ -1135,7 +1163,15 @@ public static class TimetableImporter
         return stripped.Length > 40 ? stripped[..40] + "…" : stripped;
     }
 
-    /// <summary>列方式与单元格后缀同时出现：优先列方式（可识别值），冲突时给 warning。</summary>
+    /// <summary>
+    /// 列方式与单元格后缀同时出现时的周次合并规则（v1.15.0 明确，列优先）：
+    /// <list type="number">
+    ///   <item>后缀为通用（无后缀）→ 用列值；</item>
+    ///   <item>列值为通用（空/“通用”）→ 用后缀（列没有给出限制）；</item>
+    ///   <item>两者相同 → 用该值；</item>
+    ///   <item>两者冲突（如列=单周、后缀=双周）→ <b>用列值</b>，<paramref name="conflict"/>=true，调用方追加 warning。</item>
+    /// </list>
+    /// </summary>
     private static WeekType MergeWeeks(WeekType columnWeeks, WeekType suffixWeeks, out bool conflict)
     {
         conflict = false;
@@ -1234,4 +1270,23 @@ public static class TimetableImporter
         DayOfWeek.Saturday => "周六",
         _ => "周日"
     };
+}
+
+/// <summary>
+/// v1.15.0：<see cref="ITimetableService"/> 的“带工作表”预览重载。
+/// <para>
+/// 冻结的接口契约（Core/Abstractions/Services.cs 中 <c>PreviewImport(string)</c>）不允许改签名，
+/// 这里用扩展方法补齐重载：导入窗口的首次预览、切换工作表预览统一走 <c>Timetable.PreviewImport(path, sheet)</c>，
+/// 内部与 <see cref="TimetableService.PreviewImport(string)"/> 一样委托给 <see cref="TimetableImporter.Preview"/>，
+/// 保证“预览”和“确认导入（<c>Timetable.Import(path, sheet)</c>）”使用同一套解析口径。
+/// </para>
+/// </summary>
+public static class TimetablePreviewExtensions
+{
+    /// <summary>解析预览（不落盘）：<paramref name="sheetName"/> 为 null/空时自动选择识别效果最好的工作表。</summary>
+    public static TimetableImportPreview PreviewImport(this ITimetableService service, string filePath, string? sheetName)
+    {
+        if (service is null) throw new ArgumentNullException(nameof(service));
+        return TimetableImporter.Preview(filePath, sheetName);
+    }
 }

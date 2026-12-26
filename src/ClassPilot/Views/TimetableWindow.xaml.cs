@@ -195,7 +195,10 @@ public partial class TimetableWindow : Window
 
                 if (todayOverride is not null && day == today)
                 {
-                    if (todayOverride.CancelledPeriods.Contains(period.Index))
+                    // v1.15.0：今天的临时取消有两种来源——临时换课面板的“取消”（CancelledPeriods）
+                    // 与临时时间表窗口的“取消节次”（CancelledPeriodIndexes）；两者在周视图都显示“已取消”。
+                    if (todayOverride.CancelledPeriods.Contains(period.Index)
+                        || todayOverride.CancelledPeriodIndexes?.Contains(period.Index) == true)
                     {
                         cancelled = true;
                         displayCourse = "已取消";
@@ -218,7 +221,8 @@ public partial class TimetableWindow : Window
 
                 var cell = BuildCourseCell(
                     day, period.Index, displayCourse, cancelled, replaced, highlighted, active,
-                    parityEnabled && page != WeekType.All, displaySpecific, page);
+                    parityEnabled && page != WeekType.All, displaySpecific, page,
+                    todayOverridden: cancelled || replaced);
                 Grid.SetRow(cell, row + 1);
                 Grid.SetColumn(cell, i + 1);
                 WeekHost.Children.Add(cell);
@@ -282,7 +286,7 @@ public partial class TimetableWindow : Window
 
     private Border BuildCourseCell(
         DayOfWeek day, int periodIndex, string course, bool cancelled, bool replaced, bool highlighted, bool active,
-        bool parityPage, bool weekSpecific, WeekType page)
+        bool parityPage, bool weekSpecific, WeekType page, bool todayOverridden = false)
     {
         var textBlock = new TextBlock
         {
@@ -334,26 +338,50 @@ public partial class TimetableWindow : Window
             MinHeight = 54,
             Child = grid,
             Cursor = Cursors.Hand,
-            ToolTip = parityPage
-                ? "点击编辑本页课程（回车保存，Esc 取消）；右键可“恢复为通用”"
-                : "点击编辑课程名（回车保存，Esc 取消）"
+            ToolTip = todayOverridden
+                ? "今天这一节已临时取消/换课，不能直接在这里修改周课表；请到右侧“临时换课”面板修改"
+                : parityPage
+                    ? "点击编辑本页课程（回车保存，Esc 取消）；右键可“恢复为通用”"
+                    : "点击编辑课程名（回车保存，Esc 取消）"
         };
         border.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
+            // v1.15.0：今天有临时取消/换课覆盖的格禁止内联编辑——格子里显示的是覆盖后的内容，
+            // 直接编辑会把覆盖文本写回周课表，容易误改。引导用户去右侧“临时换课”面板修改。
+            if (todayOverridden)
+            {
+                ShowTodayOverrideHint();
+                return;
+            }
             BeginEdit(border, grid, textBlock, day, periodIndex, course, page, stack, badge);
         };
 
         // v1.4.0：右键菜单（单/双页签可把本格恢复为通用）
         var menu = new ContextMenu();
-        var restore = new MenuItem { Header = "恢复为通用（删除本页专用）", IsEnabled = parityPage && weekSpecific };
+        // 覆盖格上的右键菜单同样会改周课表，一并禁用，避免绕过内联编辑限制
+        var restore = new MenuItem { Header = "恢复为通用（删除本页专用）", IsEnabled = parityPage && weekSpecific && !todayOverridden };
         restore.Click += (_, _) => RestoreCellToAll(day, periodIndex);
-        var clear = new MenuItem { Header = "清空本格" };
+        var clear = new MenuItem { Header = "清空本格", IsEnabled = !todayOverridden };
         clear.Click += (_, _) => ClearCell(day, periodIndex, page);
         menu.Items.Add(restore);
         menu.Items.Add(clear);
         border.ContextMenu = menu;
         return border;
+    }
+
+    /// <summary>今天这一节是否有临时覆盖（课程取消 / 时段取消 / 换课，含替换成空课）。</summary>
+    public static bool IsCellOverriddenToday(DayOverride? todayOverride, int periodIndex)
+        => todayOverride is not null
+           && (todayOverride.CancelledPeriods.Contains(periodIndex)
+               || todayOverride.CancelledPeriodIndexes?.Contains(periodIndex) == true
+               || todayOverride.CourseReplacements.ContainsKey(periodIndex));
+
+    private void ShowTodayOverrideHint()
+    {
+        MessageBox.Show(this,
+            "今天这一节已有临时取消或换课，不能直接在这里修改周课表。\n\n请到右侧“临时换课”面板修改或删除今天的临时安排；删除后即可正常编辑周课表。",
+            "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // =========================================================================
@@ -425,6 +453,7 @@ public partial class TimetableWindow : Window
         var stack = _editingStack;
         var badge = _editingBadge;
         _committing = true;
+        var saved = false;
         try
         {
             _editingBox = null;
@@ -440,6 +469,7 @@ public partial class TimetableWindow : Window
                 try
                 {
                     SaveCell(target.Value.Day, target.Value.PeriodIndex, page, text);
+                    saved = true;
                 }
                 catch (Exception ex)
                 {
@@ -452,7 +482,15 @@ public partial class TimetableWindow : Window
                 }
             }
 
-            // 编辑结束后按当前页签规则刷新该格（专用/通用、标记、颜色）
+            if (saved)
+            {
+                // v1.15.0：保存成功后全量刷新，让同行高亮、单双周统计/重复提示、今日临时覆盖展示都立即更新；
+                // 此时编辑状态已清空，_committing 仍为 true（避免 Changed 事件重入），页签/视图保持不变。
+                RefreshAllPreservingScroll();
+                return;
+            }
+
+            // 未改动或保存失败：编辑结束后按当前页签规则仅刷新该格（专用/通用、标记、颜色）
             if (textBlock is not null)
             {
                 var enabled = IsParityEnabled();
@@ -468,6 +506,20 @@ public partial class TimetableWindow : Window
         {
             _committing = false;
         }
+    }
+
+    /// <summary>全量刷新并恢复周视图/今天视图的滚动位置（重建子元素后 ScrollViewer 偏移可能被重置）。</summary>
+    private void RefreshAllPreservingScroll()
+    {
+        var weekVertical = WeekScroll.VerticalOffset;
+        var weekHorizontal = WeekScroll.HorizontalOffset;
+        var todayVertical = TodayScroll.VerticalOffset;
+        RefreshAll();
+        WeekScroll.UpdateLayout();
+        WeekScroll.ScrollToVerticalOffset(weekVertical);
+        WeekScroll.ScrollToHorizontalOffset(weekHorizontal);
+        TodayScroll.UpdateLayout();
+        TodayScroll.ScrollToVerticalOffset(todayVertical);
     }
 
     /// <summary>按页签保存：通用页写 All；单/双页写专用（与通用相同或清空则删除专用条目恢复通用）。</summary>
@@ -1062,10 +1114,18 @@ public partial class TimetableWindow : Window
         try
         {
             var date = OverrideDate.SelectedDate?.Date ?? DateTime.Today;
+            var dateValue = DateOnly.FromDateTime(date);
+            // v1.15.0：保存“临时换课/取消”时保留同一天已有的临时时间表与“取消节次”信息
+            // （DayOverride 是整天一份；旧代码 new 一个空对象会把 DayPeriodsWindow 保存的 PeriodsOverride 冲掉）。
+            var existing = _timetable.GetOverride(dateValue);
             var dayOverride = new DayOverride
             {
-                Date = DateOnly.FromDateTime(date),
-                Note = string.IsNullOrWhiteSpace(OverrideNote.Text) ? null : OverrideNote.Text.Trim()
+                Date = dateValue,
+                Note = string.IsNullOrWhiteSpace(OverrideNote.Text) ? null : OverrideNote.Text.Trim(),
+                PeriodsOverride = existing?.PeriodsOverride?.Select(p => p.Clone()).ToList(),
+                CancelledPeriodIndexes = existing?.CancelledPeriodIndexes is null
+                    ? null
+                    : new HashSet<int>(existing.CancelledPeriodIndexes)
             };
             foreach (var (index, box) in _replacementBoxes)
             {
@@ -1077,12 +1137,17 @@ public partial class TimetableWindow : Window
             foreach (var (index, check) in _cancelChecks)
                 if (check.IsChecked == true) dayOverride.CancelledPeriods.Add(index);
 
-            var empty = dayOverride.IsEmpty;
+            var swapsEmpty = dayOverride.CourseReplacements.Count == 0 && dayOverride.CancelledPeriods.Count == 0
+                             && string.IsNullOrWhiteSpace(dayOverride.Note);
+            var keepsPeriods = dayOverride.PeriodsOverride is { Count: > 0 }
+                               || dayOverride.CancelledPeriodIndexes is { Count: > 0 };
             _timetable.SetOverride(dayOverride);
             RefreshAll();
             OverrideStatus.Foreground = Success;
-            OverrideStatus.Text = empty
-                ? $"已清除 {date:MM 月 dd 日} 的临时换课。"
+            OverrideStatus.Text = swapsEmpty
+                ? keepsPeriods
+                    ? $"已清除 {date:MM 月 dd 日} 的临时换课/取消（当天临时时间表保留）。"
+                    : $"已清除 {date:MM 月 dd 日} 的临时换课。"
                 : $"已保存 {date:MM 月 dd 日} 的临时换课（优先于周课表生效）。";
         }
         catch (Exception ex)

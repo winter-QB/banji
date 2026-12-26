@@ -136,6 +136,40 @@
                     <TextBox x:Name="PasteBox" Style="{StaticResource Input.TextBox}" Height="84"
                              AcceptsReturn="True" TextWrapping="NoWrap"
                              VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+
+                    <!-- 粘贴解析预览：确认后才写入表格；可在这里调整列顺序（如 姓名/成绩/备注） -->
+                    <StackPanel x:Name="PastePreviewPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PastePreviewHint" Grid.Column="0" FontSize="11.5" Foreground="#3A4252"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="列顺序" FontSize="11" Foreground="#8A93A3" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox x:Name="PasteOrderCombo" Width="200" FontSize="12" SelectedIndex="0"
+                                          SelectionChanged="OnPasteOrderChanged" />
+                            </StackPanel>
+                        </Grid>
+                        <DataGrid x:Name="PastePreviewGrid" Height="140" RowHeight="28" Margin="0,6,0,0"
+                                  IsReadOnly="True" CanUserAddRows="False" CanUserSortColumns="False"
+                                  HeadersVisibility="Column" AutoGenerateColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="学号" Width="150" Binding="{Binding Id}" />
+                                <DataGridTextColumn Header="姓名" Width="*" Binding="{Binding Name}" />
+                                <DataGridTextColumn Header="成绩" Width="90" Binding="{Binding Score}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="确认导入" Style="{StaticResource Button.Form}" FontSize="12" Padding="14,6"
+                                    Click="OnConfirmPasteClick" />
+                            <Button Content="取消" Style="{StaticResource Button.FormGhost}" FontSize="12" Padding="14,6"
+                                    Margin="8,0,0,0" Click="OnCancelPasteClick" />
+                            <TextBlock Text="预览最多显示前 5 行；确认后才会添加到上方表格" FontSize="11"
+                                       Foreground="#8A93A3" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
                 <Button Grid.Column="1" Content="解析并添加" Style="{StaticResource Button.FormGhost}"
                         FontSize="12" Padding="12,8" Margin="12,20,0,0" VerticalAlignment="Top"

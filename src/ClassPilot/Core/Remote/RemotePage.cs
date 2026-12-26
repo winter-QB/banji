@@ -275,20 +275,42 @@ async function api(path, options = {}) {
   if (token) headers["X-ClassPilot-Token"] = token;
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   const target = path.startsWith("/") ? API_BASE + path.slice(1) : API_BASE + path;
-  const res = await fetch(target, { ...options, headers });
+  let res;
+  try { res = await fetch(target, { ...options, headers }); }
+  catch (e) { return { status: 0, data: { ok:false, error:"网络连接失败：" + (e && e.message ? e.message : "请检查网络") } }; }
+  // v1.15（R5）：中继 503/504/413/429 已统一为 JSON；这里仍兜底处理非 JSON 响应，显示 HTTP 状态与文本摘要。
+  const text = await res.text().catch(() => "");
   let data = null;
-  try { data = await res.json(); } catch (e) { data = { ok:false, error:"网络响应异常" }; }
+  try { data = JSON.parse(text); } catch (e) { data = null; }
+  if (!data || typeof data !== "object") {
+    const summary = (text || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    data = { ok:false, error: "HTTP " + res.status + (summary ? "：" + summary : "（网络响应异常）") };
+  }
   if (res.status === 401) { logout(false); showToast("配对已过期，请重新连接"); }
   return { status: res.status, data };
 }
 
 async function pair() {
+  // v1.15（R8）：配对按钮是用户手势，借机解锁 AudioContext 与 speechSynthesis，后续全屏传旨才能出声。
+  unlockDecreeAudio();
   const code = ($("codeInput").value || "").trim();
   if (!/^\d{6}$/.test(code)) { $("pairHint").textContent = "请输入 6 位数字配对码"; return; }
   $("pairHint").textContent = "连接中…";
-  const r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({code, clientId:getClientId(), clientName:detectClientName(), clientType:"web"}) });
-  const data = await r.json().catch(() => ({ ok:false, error:"网络异常" }));
+  let r;
+  try {
+    r = await fetch(API_BASE + "api/pair", { method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({code, clientId:getClientId(), clientName:detectClientName(), clientType:"web"}) });
+  } catch (e) {
+    $("pairHint").textContent = "网络连接失败：" + (e && e.message ? e.message : "请检查网络");
+    return;
+  }
+  const pairText = await r.text().catch(() => "");
+  let data = null;
+  try { data = JSON.parse(pairText); } catch (e) { data = null; }
+  if (!data || typeof data !== "object") {
+    const summary = (pairText || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    data = { ok:false, error: "HTTP " + r.status + (summary ? "：" + summary : "（网络响应异常）") };
+  }
   if (!data.ok) { $("pairHint").textContent = data.error || "配对失败"; return; }
   token = data.token;
   localStorage.setItem(TOKEN_KEY, token);
@@ -303,8 +325,7 @@ function enterApp() {
   if (uiTimer) clearInterval(uiTimer);
   chatLastId = 0;
   chatInitialized = false;
-  chatAlertQueue.length = 0;
-  closeDecreeAlert();
+  resetDecreeAlerts();
   if ($("msgList")) $("msgList").innerHTML = "";
   timer = setInterval(refresh, 5000);
   uiTimer = setInterval(renderCountdown, 1000);
@@ -320,8 +341,7 @@ function logout(show = true) {
   if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
   if (window.msgTimer) { clearInterval(window.msgTimer); window.msgTimer = null; }
   chatInitialized = false;
-  chatAlertQueue.length = 0;
-  closeDecreeAlert();
+  resetDecreeAlerts();
   $("app").classList.add("hidden");
   $("pairCard").classList.remove("hidden");
   if (show) showToast("已断开");
@@ -414,6 +434,7 @@ function render() {
 
 async function act(action, payload = {}) {
   if (!token) return;
+  unlockDecreeAudio();
   const { data } = await api("/api/action", { method:"POST", body: JSON.stringify({ action, ...payload }) });
   if (!data) return;
   if (!data.ok) { showToast(data.error || "操作失败"); return; }
@@ -427,6 +448,7 @@ function startTimer() {
 }
 
 async function sendDecree() {
+  unlockDecreeAudio();
   const text = ($("decreeText").value || "").trim();
   if (!text) { showToast("先输入要传的话"); return; }
   const signature = ($("decreeSignature").value || "").trim();
@@ -530,6 +552,7 @@ let chatHistoryLimit = 500;
 const chatAlertQueue = [];
 let chatAlertShowing = false;
 let chatAlertTimer = null;
+let chatAlertCloseTimer = null; // v1.15（R8）：关闭后到下一条之间的唯一调度句柄，防止 200ms 空档内并发重复弹
 let chatAlertMsg = null;
 let chatSaving = false;
 const BASE_TITLE = "ClassPilot · 手机遥控";
@@ -624,6 +647,7 @@ async function uploadChatFile(file) {
 }
 async function sendChatMessage() {
   if (!token) return;
+  unlockDecreeAudio();
   const text = ($("msgText").value || "").trim();
   const files = Array.from(($("msgFile").files || []));
   if (!text && files.length === 0) return;
@@ -687,11 +711,43 @@ async function receiveChatFile(m, btn) {
   }
 }
 
+// v1.15（R8）：共享 AudioContext，并在首次用户手势时 resume / 静默解锁 speechSynthesis。
+let decreeAudioCtx = null;
+let decreeSpeechUnlocked = false;
+function unlockDecreeAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      if (!decreeAudioCtx) decreeAudioCtx = new AC();
+      if (decreeAudioCtx.state === "suspended" && decreeAudioCtx.resume) {
+        const p = decreeAudioCtx.resume();
+        if (p && p.catch) p.catch(function () { });
+      }
+    }
+  } catch (e) { }
+  try {
+    if (window.speechSynthesis) {
+      if (!decreeSpeechUnlocked) {
+        decreeSpeechUnlocked = true;
+        const u = new SpeechSynthesisUtterance(" ");
+        u.volume = 0; u.lang = "zh-CN";
+        speechSynthesis.speak(u);
+      }
+      if (speechSynthesis.paused && speechSynthesis.resume) speechSynthesis.resume();
+    }
+  } catch (e) { }
+}
+
 function playDecreeCue(m) {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) {
-      const ctx = new AC();
+      if (!decreeAudioCtx) decreeAudioCtx = new AC();
+      const ctx = decreeAudioCtx;
+      if (ctx.state === "suspended" && ctx.resume) {
+        const p = ctx.resume();
+        if (p && p.catch) p.catch(function () { });
+      }
       const now = ctx.currentTime;
       [0, 0.35, 0.7].forEach((t, i) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
@@ -701,7 +757,6 @@ function playDecreeCue(m) {
         g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.28);
         o.connect(g); g.connect(ctx.destination); o.start(now + t); o.stop(now + t + 0.32);
       });
-      setTimeout(() => { try { ctx.close(); } catch (e) { } }, 1800);
     }
   } catch (e) { }
   try {
@@ -722,10 +777,13 @@ function playDecreeCue(m) {
 
 function enqueueDecreeAlert(m) {
   chatAlertQueue.push(m);
-  if (!chatAlertShowing) showNextDecreeAlert();
+  // 只有在既没有正在显示、也没有已排队的关闭调度时才立刻弹出；否则统一交给 closeDecreeAlert 的唯一 setTimeout。
+  if (!chatAlertShowing && !chatAlertCloseTimer) showNextDecreeAlert();
 }
 
 function showNextDecreeAlert() {
+  if (chatAlertShowing) return; // 防重入：已在显示时绝不叠加第二层
+  if (chatAlertCloseTimer) { clearTimeout(chatAlertCloseTimer); chatAlertCloseTimer = null; }
   const m = chatAlertQueue.shift();
   if (!m) { chatAlertShowing = false; $("decreeOverlay").classList.add("hidden"); return; }
   chatAlertShowing = true;
@@ -761,8 +819,17 @@ function closeDecreeAlert() {
   if ($("decreeOverlay")) $("decreeOverlay").classList.add("hidden");
   document.title = BASE_TITLE;
   chatAlertMsg = null;
-  chatAlertShowing = false;
-  if (chatAlertQueue.length) setTimeout(showNextDecreeAlert, 200);
+  chatAlertShowing = false; // 先置 false，再只用一个 timeout 调度下一条
+  if (chatAlertQueue.length && !chatAlertCloseTimer) {
+    chatAlertCloseTimer = setTimeout(function () { chatAlertCloseTimer = null; showNextDecreeAlert(); }, 200);
+  }
+}
+
+// 进入应用/退出登录时清空提醒队列并取消尚未触发的调度（避免旧会话的传旨弹到新会话上）。
+function resetDecreeAlerts() {
+  chatAlertQueue.length = 0;
+  if (chatAlertCloseTimer) { clearTimeout(chatAlertCloseTimer); chatAlertCloseTimer = null; }
+  closeDecreeAlert();
 }
 
 async function confirmAlertFile() {
@@ -775,6 +842,7 @@ async function confirmAlertFile() {
   $("decreeAttachHint").textContent = "";
   $("decreeHint").textContent = "正在接收附件";
   const saved = await receiveChatFile(m, btn);
+  if (chatAlertMsg !== m) return; // 等待保存期间用户已关闭或已切到下一条：不要改写新提醒的提示
   if (!saved) {
     btn.disabled = false;
     btn.textContent = "确认接收…";
@@ -787,6 +855,10 @@ async function confirmAlertFile() {
 }
 
 // URL 里带 ?pair=123456 时自动配对（扫码直接进）
+// v1.15（R8）：任意首次用户手势都尝试解锁音频/朗读（capture 阶段，不影响按钮自身逻辑）。
+["click", "touchend", "keydown"].forEach(function (evt) {
+  document.addEventListener(evt, unlockDecreeAudio, true);
+});
 const params = new URLSearchParams(location.search);
 const autoPair = params.get("pair");
 if (autoPair) { $("codeInput").value = autoPair; pair(); }

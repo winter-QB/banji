@@ -69,7 +69,7 @@ node relay/server.js --port=8090 --token=classpilot-relay-test
 --cmd remote-start
 --cmd relay-test
 # 3) 验证
-curl http://127.0.0.1:8090/health          # JSON：rooms/agents/classpilotVersions
+curl http://127.0.0.1:8090/health          # JSON：rooms/agents/classpilotVersions（版本号数组，不含房间码）
 curl http://127.0.0.1:8090/               # 手机页面
 ```
 
@@ -82,20 +82,50 @@ curl http://127.0.0.1:8090/               # 手机页面
   "relaySha": "<中继自身文件的 sha256>", "relayBytes": 15588,
   "startedAt": 1797174893738, "uptimeSeconds": 3600,
   "classpilotVersion": null,
-  "classpilotVersions": { "5MSRX6VC": "1.9.6" }
+  "classpilotVersions": ["1.9.6"]
 }
 ```
 
 - **没有 `version` 字段是故意的**：版本号由 ClassPilot 应用与发布流程统一管理，中继不自造版本号，避免和应用版本混淆；中继是哪一份，看 `relaySha`。
 - `relaySha` / `relayBytes` 是中继**启动时**读取自身文件算出来的，部署方按它校验「线上跑的到底是哪份」；
-- `classpilotVersion` 是旧版单教室模式ClassPilot在 `hello` 里上报的应用版本；`classpilotVersions` 按房间存；
-- ClassPilot没上报版本（≤1.9.6 的旧客户端）时对应值为 `null`；
+- `classpilotVersion` 是旧版单教室模式ClassPilot在 `hello` 里上报的应用版本；`classpilotVersions` 是各房间在 `hello` 里上报过的版本号**去重排序后的数组**（v1.15 起不再以房间码为键，避免公网 `/health` 泄露房间码）；房间数量看 `rooms`；
+- ClassPilot没上报版本（≤1.9.6 的旧客户端）时 `classpilotVersion` 为 `null`，对应房间不计入数组；
 - 公网可见，所以**只放哈希/连接状态/启动时间**，不放 token、路径、密钥；
 - 还需要老的纯文本格式（`ok rooms=.. agents=..`）就加 `?format=text`。
+
+## gy7 升级到 v1.15（尚未部署；由 lead 安排）
+1. 备份 gy7 上现有 `D:\classpilot-relay\server.js`。
+2. 用本仓库 v1.15 的 `relay/server.js` 覆盖，**保持原 NSSM 启动参数 `--token=...` 不变**（旧版单教室客户端仍能连）；新参数均有默认值，可不加：`--max-body-mb=8`（请求体上限，1–64）、`--room-reserve-hours=24`（房间离线占位期，1–720）、`--request-timeout-ms=25000`。
+3. `nssm restart ClassPilotRelay`（不要杀其他服务；不要改 tailscale funnel 的 `/banji` 配置）。
+4. 验证：`curl -s http://127.0.0.1:8090/health` 中 `classpilotVersions` 已是**数组**且响应文本不含任何房间码；`/health?format=text` 仍以 `ok rooms=.. agents=.. legacy=.. mode=multiroom` 开头；已连接的旧主端 4 秒内自动重连。
+5. 回滚：放回备份的 `server.js` 并 `nssm restart ClassPilotRelay`。
+6. 兼容性：新中继兼容旧版 ClassPilot 主端（仍读 `token`/`contentType`，忽略 `headers`/`forwardedFor`）；但方法透传（PUT/PATCH/HEAD 等）、真实 IP、“主端明确拒绝永久码”的 `reason=pair_invalid` 需要主端/Windows 远端同步升级到 v1.15 才完整生效。旧的 v1.14.1 主端在配对失败时返回的仍是旧文案“配对码无效或已过期…”，新版远端可按旧文案识别明确拒绝。
+
+## 协议与限制（v1.15）
+- **请求体上限**：默认 `8 MB`，可用 `--max-body-mb=<1..64>`（或环境变量 `CLASSPILOT_RELAY_MAX_BODY_MB`）调整；超限返回 `413 {"ok":false,"error":"请求体过大（上限 8 MB）"}`。手机网页与 Windows 远端仍按 400KB 原始数据分块上传（base64 后约 534KB），远小于该上限；不要靠调大上限来放大单次内存占用（gy7 只有约 3.9GB 内存）。
+- **错误响应统一为 JSON**：`503`（房间/ClassPilot 未连接）、`504`（ClassPilot 响应超时）、`413`（请求体过大）、`429`（尝试过于频繁）、`400`（地址格式错误）、`500`（中继内部错误）都返回 `{"ok":false,"error":"中文说明"}`，`Content-Type: application/json; charset=utf-8`；成功响应（手机页面、主端 API 的 JSON/附件）原样透传。
+- **WebSocket 帧**：
+  - 主端 → 中继：`{"type":"hello","name":"ClassPilot","version":"1.15.0"}`；`{"type":"res","id":N,"status":200,"contentType":"...","headers":{...},"body":"<base64>"}`。
+  - 中继 → 主端：`{"type":"req","id":N,"method":"GET|POST|PUT|DELETE|HEAD|PATCH","path":"/api/...","token":"...","contentType":"...","headers":{...},"forwardedFor":"<客户端 IP>","body":"<base64>"}`。
+  - 旧版主端仍可只读 `token` / `contentType` / `body`；旧版中继仍可只读 `headers["set-cookie"]` 与 `contentType`（向后兼容）。
+- **请求头白名单**（中继 → 主端）：`Authorization`、`X-ClassPilot-Token`、`Content-Type`、`Accept`、`Range`、`If-Range`、`If-None-Match`、`If-Modified-Since`、`Cache-Control`；不转发 `Cookie`、`Host`、`Origin`、`Referer` 等。
+- **响应头白名单**（主端 → 中继 → 手机）：`Content-Type`、`Content-Disposition`、`Cache-Control`、`Set-Cookie`（多条时为数组）；不转发 `Content-Length` 等 hop-by-hop 头，由中继按实际正文重算。
+- **HTTP 方法**：`GET/POST/PUT/DELETE/HEAD/PATCH` 原样透传到主端本机服务（旧版客户端只认 POST/GET，其余按 GET 处理；建议中继与主端一起升级）。
+- `forwardedFor`：中继从 `X-Forwarded-For` 首跳（Tailscale Funnel 反代时）或 socket 地址取得真实客户端 IP，随 `req` 帧传给主端；主端用它在会话列表显示真实 IP，并对经中继的请求标注“经中继 · ip”。
+
+## 房间占位与密钥绑定（v1.15）
+- 房间首次被某台ClassPilot用 `secret` 创建后，**即使 agent 离线也会保留 24 小时占位期**（`lastSeen` 取最近一次 agent 连接/断开或手机访问时间）；可用 `--room-reserve-hours=<小时>` 调整（默认 24，范围 1–720）。
+- 占位期内：同名房间只有**原 secret** 能重连；别人用新 secret 连 `/<room>/agent?secret=...` 会得到 `403 Forbidden`。这是为了堵住“空房 15 分钟清理后，别人用新 secret 抢占老师发出去的房间码/邀请链接”。
+- 占位期满且无 agent 在线时，房间才会被清理；之后同名房间可被新 secret 重新认领。
+- agent 在线时，同一 room + 同一 secret 的新连接仍会顶掉旧连接（ClassPilot 重启/换机场景）。
+- 因此：**换教室电脑/重装后若仍在 24 小时内，需要沿用原 `RemoteRelaySecret`，或换一个新的房间码**；在ClassPilot端重新点“生成房间 → 保存并连接”使用新房间码即可。
+- 中继与主端都对配对尝试做了限流：同一来源 IP 每分钟超过 10 次配对/错 secret 尝试会被拒绝（中继/主端返回 `429`）。
 
 ## 安全与注意
 - 中继必须绑 `127.0.0.1`，由 tailscaled 反代；**不要**直接监听公网 `0.0.0.0`。
 - 中转密钥只用于「ClassPilot ↔ 中继」认证；手机操作仍要ClassPilot配对码/永久密码。
+- **权限等级（产品契约）**：配对码是 6 位数字（一次性、默认 10 分钟有效）；永久授权密码同样是 6 位数字、永久有效，登录后角色固定为 **Manager**（可传旨、改课、管理永久密码、删除自己的授权码）。开发者固定码是设计中预留的后门（仅用于维护，不可删除），请勿外传。
+- 由于 6 位数字空间只有 90 万种，防暴力猜测依赖限流（每分钟 10 次/IP）与一次性配对码短有效期；请勿在公网关闭限流或直接暴露主端 HTTP 端口。
 - 访问日志不要记录 token；`server.js` 目前只打印连接/断开，不打印 token 与请求体。
 - Funnel 是公网入口，`/health` 只返回连接状态与版本/哈希，不含路径、token、密钥；建议后续加 IP/频率限制。
 - gy7 内存较紧（约 0.3GB 空闲）；中继常驻约 30–60MB，若频繁换页请先清理不用的远控软件。

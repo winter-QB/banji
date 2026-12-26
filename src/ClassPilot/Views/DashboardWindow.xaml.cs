@@ -311,7 +311,8 @@ public partial class DashboardWindow : Window
             var active = svc.Rosters.Active;
             var top = active is null ? Array.Empty<StudentPoints>() : svc.Rosters.TopPoints(active.Id, 5).ToArray();
 
-            var signature = $"{active?.Id}|{active?.Name}|" + string.Join(";", top.Select(p => $"{p.StudentKey}:{p.Points}"));
+            // v1.15.0：签名包含学生显示名与学号，改名/改学号后积分榜会立即刷新。
+            var signature = BuildPointsSignature(active?.Id, active?.Name, top);
             if (signature == _pointsSignature) return;
             _pointsSignature = signature;
 
@@ -405,7 +406,8 @@ public partial class DashboardWindow : Window
             var growth = AppServices.Current.Growth;
             var stats = growth.Stats;
             var achievements = growth.Achievements.Count;
-            var signature = $"{stats.DaysUsed}|{stats.PatCount}|{stats.PickCount}|{stats.GroupCount}|{stats.NoticeCount}|{achievements}";
+            // v1.15.0：签名包含首次使用日期与成就标题，日期/成就变化后养成统计会立即刷新。
+            var signature = BuildGrowthSignature(stats, growth.Achievements.Select(a => a.Title));
             if (signature == _growthSignature) return;
             _growthSignature = signature;
 
@@ -526,20 +528,19 @@ public partial class DashboardWindow : Window
         try
         {
             var svc = AppServices.Current;
-            var events = svc.Settings.Current.CountdownEvents;
+            var events = svc.Settings.Current.CountdownEvents ?? new List<CountdownEventItem>();
             var today = DateOnly.FromDateTime(DateTime.Now);
+            // v1.15.0：签名包含所有事件的名称、颜色、启用状态与剩余天数，改名/改色/启停后倒计时会立即刷新。
+            var signature = BuildCountdownSignature(events, today);
+            if (signature == _countdownSignature) return;
+            _countdownSignature = signature;
+
             var next = NextCountdownEvent(events, today);
-            var enabled = (events ?? new List<CountdownEventItem>())
+            var enabled = events
                 .Where(e => e is { Enabled: true } && !string.IsNullOrWhiteSpace(e.Name))
                 .OrderBy(e => e.DaysLeft(today) < 0 ? int.MaxValue : e.DaysLeft(today))
                 .ThenByDescending(e => e.DaysLeft(today))
                 .ToList();
-
-            var signature = next is null
-                ? "none"
-                : $"{next.Id}|{next.DaysLeft(today)}|" + string.Join(";", enabled.Select(e => $"{e.Id}:{e.DaysLeft(today)}"));
-            if (signature == _countdownSignature) return;
-            _countdownSignature = signature;
 
             DdayListPanel.Children.Clear();
             if (next is null)
@@ -620,6 +621,39 @@ public partial class DashboardWindow : Window
         if (upcoming is not null) return upcoming;
 
         return enabled.OrderByDescending(e => e.DaysLeft(today)).First();
+    }
+
+    /// <summary>
+    /// v1.15.0：积分排行缓存签名——包含当前花名册名称与学生显示名/学号，改名、改学号或分数变化都会刷新。
+    /// （纯函数，便于单测。）
+    /// </summary>
+    public static string BuildPointsSignature(string? activeId, string? activeName, IEnumerable<StudentPoints>? top)
+    {
+        var items = top ?? Array.Empty<StudentPoints>();
+        return $"{activeId}|{activeName}|" +
+               string.Join(";", items.Select(p => $"{p.StudentKey}:{p.StudentName}:{p.StudentId}:{p.Points}"));
+    }
+
+    /// <summary>
+    /// v1.15.0：养成统计缓存签名——包含首次使用日期与已解锁成就标题，日期/成就变化都会刷新。
+    /// （纯函数，便于单测。）
+    /// </summary>
+    public static string BuildGrowthSignature(PetGrowthStats stats, IEnumerable<string>? achievementTitles)
+    {
+        return $"{stats.DaysUsed}|{stats.PatCount}|{stats.PickCount}|{stats.GroupCount}|{stats.NoticeCount}|" +
+               $"{stats.FirstUseDate:yyyy-MM-dd}|{string.Join("、", achievementTitles ?? Array.Empty<string>())}";
+    }
+
+    /// <summary>
+    /// v1.15.0：考试倒计时缓存签名——包含所有事件的名称、颜色、启用状态与剩余天数，改名/改色/启停都会刷新。
+    /// （纯函数，便于单测。）
+    /// </summary>
+    public static string BuildCountdownSignature(IEnumerable<CountdownEventItem>? events, DateOnly today)
+    {
+        var list = (events ?? Array.Empty<CountdownEventItem>()).Where(e => e is not null).ToList();
+        var next = NextCountdownEvent(list, today);
+        return (next?.Id ?? "none") + "|" + string.Join(";",
+            list.Select(e => $"{e.Id}:{e.Name}:{e.Color}:{(e.Enabled ? 1 : 0)}:{e.DaysLeft(today)}"));
     }
 
     // =========================================================================

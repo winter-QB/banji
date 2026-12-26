@@ -55,6 +55,31 @@ public sealed class AiDownloadProgress
     public double Percent => TotalBytes <= 0 ? 0 : Math.Clamp(BytesReceived * 100.0 / TotalBytes, 0, 100);
 }
 
+/// <summary>v1.15：模型下载的最终结果（把“下载成功”和“下载后自动加载成功”分开）。</summary>
+public enum AiDownloadOutcome
+{
+    Failed = 0,
+    /// <summary>文件已下载并通过校验，但自动加载失败（可手动点「加载」重试）。</summary>
+    DownloadedButLoadFailed = 1,
+    /// <summary>文件已下载并通过校验，且已自动加载就绪。</summary>
+    DownloadedAndLoaded = 2,
+    /// <summary>用户取消下载（保留 .part 供断点续传）。</summary>
+    Canceled = 3
+}
+
+/// <summary>v1.15：<see cref="IAiService.DownloadModelWithResultAsync"/> 的返回值。</summary>
+public sealed class AiDownloadResult
+{
+    public AiDownloadOutcome Outcome { get; init; } = AiDownloadOutcome.Failed;
+    /// <summary>中文结果说明（UI 可直接显示）。</summary>
+    public string Message { get; init; } = "";
+    /// <summary>目标模型文件路径（校验通过后才有值）。</summary>
+    public string? ModelPath { get; init; }
+    public bool DownloadSucceeded =>
+        Outcome == AiDownloadOutcome.DownloadedAndLoaded || Outcome == AiDownloadOutcome.DownloadedButLoadFailed;
+    public bool Loaded => Outcome == AiDownloadOutcome.DownloadedAndLoaded;
+}
+
 /// <summary>
 /// 端侧生成式 AI：模型管理（下载/加载/卸载）、聊天生成、宠物台词生成。
 /// 不需要联网才能聊天；只有下载模型时需要网络。模型加载在后台线程，不阻塞 UI。
@@ -80,6 +105,21 @@ public interface IAiService
 
     /// <summary>下载模型到 %APPDATA%\ClassPilot\models，并写入设置、自动加载。</summary>
     Task<bool> DownloadModelAsync(AiModelOption option, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// v1.15：下载模型并区分“下载完成并已加载 / 下载完成但自动加载失败 / 失败 / 取消”。
+    /// 原 <see cref="DownloadModelAsync"/> 保留，等价于本方法结果的 <see cref="AiDownloadResult.DownloadSucceeded"/>。
+    /// </summary>
+    Task<AiDownloadResult> DownloadModelWithResultAsync(AiModelOption option, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// v1.15：等待已卸载权重的后台释放完成（正在推理时会等这次推理结束）。
+    /// 删除/覆盖模型文件前调用，避免“文件正被占用”。不会抛出异常。
+    /// </summary>
+    Task WaitForWeightsReleaseAsync();
+
+    /// <summary>v1.15：清理模型目录里超过 <paramref name="maxAge"/> 的残留 .part，返回删除数量。</summary>
+    int CleanupStaleParts(TimeSpan maxAge);
 
     /// <summary>
     /// 生成聊天回复。onDelta 会在生成过程中收到增量文本（可在 UI 线程外调用）。

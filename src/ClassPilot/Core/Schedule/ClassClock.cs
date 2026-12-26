@@ -166,45 +166,68 @@ public sealed class ClassClock : IClassClock
 
     private sealed record PendingEvent(DateTime Time, int Priority, ClassTransitionEventArgs Args);
 
-    /// <summary>收集 (prevNow, now] 内跨过的所有边界事件，按时间排序。</summary>
+    /// <summary>一次事件扫描使用的“某一天课次 + 对应快照”（跨午夜时可能同时有前一天与当天）。</summary>
+    private sealed record EventDay(IReadOnlyList<CourseOccurrence> Today, ScheduleSnapshot Snapshot);
+
+    /// <summary>
+    /// 收集 (prevNow, now] 内跨过的所有边界事件，按时间排序。
+    /// v1.15.0：跨午夜时把 prev 快照（前一天）的课次结束边界也纳入窗口，避免 23:59 还在上的最后一节
+    /// 在 00:00 的下课/放学事件丢失；事件上下文使用该课次所属那天的快照（放学时间/下一节才正确）。
+    /// </summary>
     private static List<ClassTransitionEventArgs> BuildEvents(
         DateTime prevNow, DateTime now, ScheduleSnapshot prev, ScheduleSnapshot current)
     {
         var pending = new List<PendingEvent>();
-        var today = current.Today;
-        if (today.Count > 0)
+        var days = new List<EventDay>();
+        if (prev.Now.Date != current.Now.Date && prev.Today.Count > 0)
+            days.Add(new EventDay(prev.Today, prev));
+        if (current.Today.Count > 0)
+            days.Add(new EventDay(current.Today, current));
+
+        // 进入休息相位的真实边界：窗口内最近一次“课次结束”（而不是本次采样时刻 now）
+        DateTime? breakBoundary = null;
+        foreach (var day in days)
+            foreach (var occ in day.Today)
+                if (occ.End > prevNow && occ.End <= now && (breakBoundary is null || occ.End > breakBoundary.Value))
+                    breakBoundary = occ.End;
+
+        foreach (var day in days)
         {
+            var today = day.Today;
+            var context = day.Snapshot;
             var first = today[0];
             var last = today[^1];
             foreach (var occ in today)
             {
-                var isFirst = occ.PeriodIndex == first.PeriodIndex;
-                var isLast = occ.PeriodIndex == last.PeriodIndex;
+                var isFirst = ReferenceEquals(occ, first);
+                var isLast = ReferenceEquals(occ, last);
 
                 if (InWindow(occ.Start, prevNow, now))
                 {
                     if (isFirst)
-                        pending.Add(new PendingEvent(occ.Start, 1, MakeArgs(ClassTransitionKind.SchoolStarted, occ.Start, occ, current)));
-                    pending.Add(new PendingEvent(occ.Start, 3, MakeArgs(ClassTransitionKind.ClassStarted, occ.Start, occ, current)));
+                        pending.Add(new PendingEvent(occ.Start, 1, MakeArgs(ClassTransitionKind.SchoolStarted, occ.Start, occ, context)));
+                    pending.Add(new PendingEvent(occ.Start, 3, MakeArgs(ClassTransitionKind.ClassStarted, occ.Start, occ, context)));
                 }
 
                 if (InWindow(occ.End, prevNow, now))
                 {
-                    pending.Add(new PendingEvent(occ.End, 0, MakeArgs(ClassTransitionKind.ClassEnded, occ.End, occ, current)));
+                    pending.Add(new PendingEvent(occ.End, 0, MakeArgs(ClassTransitionKind.ClassEnded, occ.End, occ, context)));
                     if (isLast)
-                        pending.Add(new PendingEvent(occ.End, 2, MakeArgs(ClassTransitionKind.SchoolEnded, occ.End, occ, current)));
+                        pending.Add(new PendingEvent(occ.End, 2, MakeArgs(ClassTransitionKind.SchoolEnded, occ.End, occ, context)));
                 }
             }
         }
 
         // 大课间 / 午休：快照里没有单独的时间线，只能在“进入 Break/LunchBreak 相位”时补一个事件。
-        // 时间取本次采样时刻（sleep 恢复时作为“最近状态”处理也合理）。
+        // v1.15.0：Time 用实际进入休息的边界时间（上一节结束时刻；找不到边界才退回 now），
+        // 这样 1 秒采样抖动或 3 秒内跨秒都不会让午休/大课间提示的时间漂移。
         if (IsBreakPhase(current.Phase) && !IsBreakPhase(prev.Phase))
         {
-            pending.Add(new PendingEvent(now, 4, new ClassTransitionEventArgs
+            var time = breakBoundary ?? prev.Current?.End ?? now;
+            pending.Add(new PendingEvent(time, 4, new ClassTransitionEventArgs
             {
                 Kind = ClassTransitionKind.BreakStarted,
-                Time = now,
+                Time = time,
                 Current = prev.Current,
                 Next = current.Next,
                 Snapshot = current
@@ -244,10 +267,11 @@ public sealed class ClassClock : IClassClock
 
         if (IsBreakPhase(current.Phase) && !IsBreakPhase(prev.Phase))
         {
+            // v1.15.0：最近一次休息状态也用真实边界时间（刚结束的那节课的 End），不再取采样 now
             return new ClassTransitionEventArgs
             {
                 Kind = ClassTransitionKind.BreakStarted,
-                Time = now,
+                Time = prev.Current?.End ?? now,
                 Current = prev.Current,
                 Next = current.Next,
                 Snapshot = current

@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-"""把 v1.1 QA 全屏截图裁剪成 README 用的应用截图（第二轮）。
+"""把 v1.1 历史 QA 全屏截图裁剪成 README 用的应用截图（第二轮）。
 
 - 窗口类截图：自动检测浅色窗口区域（ClassPilot窗口浅色主题、QA 桌面深色）；
 - 全屏提示：等比缩小；
 - 宠物类截图：按相对坐标裁剪屏幕右侧区域。
+
+注意：本脚本只服务于历史上的 v1.1 截图再生成，依赖 logs/acceptance-v11、logs/zoom-v11-*.png 等
+旧 QA 产物；新克隆仓库或新版 QA 不再生成这些文件（缺失时会打印“[跳过] 源文件不存在”）。
+这些是历史素材，不代表当前版本界面；最新截图请用 tools/capture-*.ps1 重新拍摄。
 
 输出到 assets/screenshots/app-*.png。
 用法：<workspace-python> build/crop_v11_screenshots.py

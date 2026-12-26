@@ -1,12 +1,15 @@
-﻿# -*- coding: utf-8 -*-
-"""把 v1.3 QA 截图整理成 README 用的应用截图（第三轮）。
+# -*- coding: utf-8 -*-
+"""把 v1.3 历史 QA 截图整理成 README 用的应用截图（第三轮）。
 
-v1.3 截图来源（pet-ui / core-schedule 的窗口级/局部截图）：
+v1.3 历史截图来源（logs/v13-*，pet-ui / core-schedule 的窗口级/局部截图；新 QA 不再生成）：
 - logs/v13-notice-bubble-qa-start.png / -end.png  → 从全屏截图中裁出宠物旁的提醒气泡
 - logs/v13-notice-timeout-qa.png                  → 计时器超时全屏（保留）
 - logs/v13-arc-win.png                            → 宠物收进侧边成粗弧线
 - logs/v13-folded-timetable-win.png               → 课表自动折叠态
 - logs/v13-rightclick-menu.png                    → v1.3 菜单（右击打开）
+
+注意：本脚本是历史素材再生成工具，源文件来自旧版本 QA 的 logs/（默认不入库）；
+缺失时会逐项打印“[跳过] 源文件不存在”，不会生成当前版本界面。
 
 输出到 assets/screenshots/app-*.png。
 用法：<workspace-python> build/crop_v13_screenshots.py
@@ -46,24 +49,36 @@ def main() -> None:
     end = LOGS / "v13-notice-bubble-qa-end.png"
     if start.exists():
         region_crop(start, "app-notice-start.png", bubble_box, 720)
+    else:
+        print(f"[跳过] 源文件不存在：{start.relative_to(ROOT)}")
     if end.exists():
         region_crop(end, "app-notice-end.png", bubble_box, 720)
+    else:
+        print(f"[跳过] 源文件不存在：{end.relative_to(ROOT)}")
 
     timeout = LOGS / "v13-notice-timeout-qa.png"
     if timeout.exists():
         scale_copy(timeout, "app-timer-timeout.png", 1400)
+    else:
+        print(f"[跳过] 源文件不存在：{timeout.relative_to(ROOT)}")
 
     arc = LOGS / "v13-arc-win.png"
     if arc.exists():
         scale_copy(arc, "app-pet-collapsed.png", 520)
+    else:
+        print(f"[跳过] 源文件不存在：{arc.relative_to(ROOT)}")
 
     folded = LOGS / "v13-folded-timetable-win.png"
     if folded.exists():
         scale_copy(folded, "app-timetable-folded.png", 520)
+    else:
+        print(f"[跳过] 源文件不存在：{folded.relative_to(ROOT)}")
 
     menu = LOGS / "v13-rightclick-menu.png"
     if menu.exists():
         scale_copy(menu, "app-menu.png", 640)
+    else:
+        print(f"[跳过] 源文件不存在：{menu.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

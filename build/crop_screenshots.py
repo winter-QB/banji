@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-"""把 QA 全屏截图裁剪成 README 用的应用截图。
+"""把历史 QA 全屏截图裁剪成 README 用的应用截图。
 
 - 窗口类截图：自动检测浅色窗口区域（ClassPilot窗口都是浅色主题，QA 桌面背景是深色）；
 - 全屏提示：直接等比缩小；
 - 宠物类截图：按固定区域裁剪屏幕右侧。
+
+注意：这是**历史截图再生成脚本**，依赖仓库 logs/ 下由旧版本 QA 留下的截图（logs 默认不入库，
+新克隆的仓库里通常没有）。源文件不存在时会逐项打印“[跳过] 源文件不存在”并继续，
+不会凭空生成当前版本界面；需要最新截图请用 tools/capture-*.ps1 重新拍摄。
 
 输出到 assets/screenshots/app-*.png。
 用法：<workspace-python> build/crop_screenshots.py
@@ -87,6 +91,8 @@ def main() -> None:
     for name, path in logs.items():
         if path.exists():
             window_crop(path, f"app-{name}.png")
+        else:
+            print(f"[跳过] 源文件不存在：{path.relative_to(ROOT)}")
 
     notices = {
         "notice-start": (LOGS / "acceptance" / "10-notice-start.png", 1400),
@@ -96,10 +102,18 @@ def main() -> None:
     for name, (path, width) in notices.items():
         if path.exists():
             scale_copy(path, f"app-{name}.png", width)
+        else:
+            print(f"[跳过] 源文件不存在：{path.relative_to(ROOT)}")
 
-    # 课表管理窗口（如果 acceptance 截图里没抓到窗口，用队友 QA 图）
-    if (LOGS / "acceptance" / "09b-periods.png").exists():
-        window_crop(LOGS / "schedule-period-settings.png", "app-periods.png")
+    # 课表管理/课堂时段窗口：优先用队友的窗口级 QA 图；没有时回退到 acceptance 里的 09b-periods.png
+    # （v1.15 修复：以前判断的是 09b-periods.png 是否存在，裁剪的却是另一个文件，条件与源不一致）
+    periods_source = LOGS / "schedule-period-settings.png"
+    if not periods_source.exists():
+        periods_source = LOGS / "acceptance" / "09b-periods.png"
+    if periods_source.exists():
+        window_crop(periods_source, "app-periods.png")
+    else:
+        print("[跳过] 源文件不存在：logs/schedule-period-settings.png、logs/acceptance/09b-periods.png")
 
     # 宠物相关：屏幕右侧区域（宠物、课表面板、信息框、气泡、菜单都在右侧）
     pet_sources = {
@@ -112,6 +126,8 @@ def main() -> None:
     for name, (path, box) in pet_sources.items():
         if path.exists():
             region_crop(path, f"app-{name}.png", box, 720)
+        else:
+            print(f"[跳过] 源文件不存在：{path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

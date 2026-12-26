@@ -41,10 +41,16 @@ public sealed class RosterSheetAnalysis
 /// <summary>
 /// 花名册表格启发式分析器：自动识别表头行、姓名/学号/成绩列，支持无表头自动推断。
 /// 同时被 <see cref="RosterService.PreviewImport"/> 与导入窗口使用。
+/// 姓名不再按“2~4 个汉字”限定，而是按内容特征判断（1~30 字符，可含汉字、拉丁字母、空格、间隔号、连字符、撇号、括号等），
+/// 因此 10 多个字的中文名、少数民族长名、带空格的英文全名都能逐行正常识别。
 /// </summary>
 public static class RosterImportAnalyzer
 {
     public const int MaxSampleRows = 12;
+    public const int MinNameLength = 1;
+    public const int MaxNameLength = 30;
+    public const double MaxScoreValue = 1000;
+
     private const int ScanRows = 40;
 
     // 表头同义词（匹配前会去掉空白/括号内容/常见标点并转小写）
@@ -63,8 +69,30 @@ public static class RosterImportAnalyzer
         "成绩", "分数", "得分", "总分", "score", "grade", "point", "分"
     };
 
-    private static readonly Regex ChineseNameRegex = new(@"^[\u4e00-\u9fa5]{2,4}(?:[·•][\u4e00-\u9fa5]{1,6})*$", RegexOptions.Compiled);
+    /// <summary>成绩表头里可出现在任意位置的强关键词（“分”单独处理，避免“分组/分层”误判）。</summary>
+    private static readonly string[] ScoreHeaderWords =
+    {
+        "成绩", "分数", "得分", "总分", "score", "grade", "point"
+    };
+
     private static readonly Regex PureDigitsRegex = new(@"^\d+$", RegexOptions.Compiled);
+    private static readonly Regex DigitRunRegex = new(@"\d{3,}", RegexOptions.Compiled);
+    private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
+
+    /// <summary>姓名里允许出现的分隔符（间隔号/点）；分段后每段都必须至少含一个汉字或字母。</summary>
+    private static readonly char[] NameSegmentSeparators = { '·', '•', '・', '.', '．' };
+
+    /// <summary>姓名里允许出现的标点（连字符、撇号、常见括号）。</summary>
+    private static readonly HashSet<char> NamePunctuation = new()
+    {
+        '\'', '’', '‘', '`', '-', '－', '–', '—', '(', ')', '（', '）', '[', ']', '【', '】'
+    };
+
+    /// <summary>明显属于学号/成绩列的词，出现在候选姓名里直接排除。</summary>
+    private static readonly string[] NameRejectWords =
+    {
+        "成绩", "分数", "得分", "学号", "考号", "排名", "总分", "score", "grade"
+    };
 
     private static readonly Regex StripHeaderRegex = new(@"[\s\(\)（）\[\]【】:：,，.。\-_/\\]+", RegexOptions.Compiled);
 
@@ -79,21 +107,133 @@ public static class RosterImportAnalyzer
         return s.ToLowerInvariant();
     }
 
+    /// <summary>
+    /// 判断一个单元格内容是否像“人的姓名”（内容特征，不限定 2~4 个汉字）：
+    /// 长度 1~30；可含汉字/拉丁字母（含带音标字母与组合音标）/空格/间隔号/点/连字符/撇号/常见括号；
+    /// 至少一个汉字或字母；首尾不能是分隔符；不能是纯数字或以数字为主；不能含 3 位以上连续数字或“成绩/学号”等词。
+    /// </summary>
+    public static bool LooksLikePersonName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        // 连续空白压成一个空格再判长度（"John  Smith" 与 "John Smith" 等价）
+        var s = WhitespaceRegex.Replace(raw.Trim(), " ");
+        if (s.Length < MinNameLength || s.Length > MaxNameLength) return false;
+
+        // 纯数字、长数字串（学号/序号/考号）和“95分/100分”这类成绩形态直接排除
+        if (PureDigitsRegex.IsMatch(s)) return false;
+        if (DigitRunRegex.IsMatch(s)) return false;
+
+        var lower = s.ToLowerInvariant();
+        if (NameRejectWords.Any(w => lower.Contains(w, StringComparison.Ordinal))) return false;
+
+        var letters = 0;
+        var digits = 0;
+        var roundOpen = 0;
+        var roundClose = 0;
+        var squareOpen = 0;
+        var squareClose = 0;
+        foreach (var ch in s)
+        {
+            if (IsHan(ch) || char.IsLetter(ch))
+            {
+                letters++;
+            }
+            else if (ch >= '0' && ch <= '9')
+            {
+                digits++;
+            }
+            else if (char.IsWhiteSpace(ch) || IsCombiningMark(ch))
+            {
+                // 空格与组合音标（é = e + ́ 这种分解形式）允许，不计数
+            }
+            else if (ch == '(' || ch == '（') roundOpen++;
+            else if (ch == ')' || ch == '）') roundClose++;
+            else if (ch == '[' || ch == '【') squareOpen++;
+            else if (ch == ']' || ch == '】') squareClose++;
+            else if (Array.IndexOf(NameSegmentSeparators, ch) >= 0 || NamePunctuation.Contains(ch))
+            {
+                // 间隔号/点/连字符/撇号等允许
+            }
+            else
+            {
+                // 逗号、分号、冒号、感叹号、问号、括号以外的符号等 → 不是姓名（更像备注/句子）
+                return false;
+            }
+        }
+
+        if (letters == 0) return false; // 至少要有一个汉字或字母
+
+        // 数字只能占少数：纯数字/数字为主/一半是数字都不算姓名（如 "20260101张三"、"张三12345"）
+        if (digits > 0 && digits * 2 >= letters) return false;
+
+        // 括号要成对（允许“张三（大）”“李四(小名)”这种带括号说明的姓名）
+        if (roundOpen != roundClose || squareOpen != squareClose) return false;
+
+        // 首尾必须是汉字/字母，或成对的括号（不能以间隔号、连字符、空格、数字开头/结尾）
+        var first = s[0];
+        var last = s[^1];
+        var firstOk = IsHan(first) || char.IsLetter(first) || first == '(' || first == '（' || first == '[' || first == '【';
+        var lastOk = IsHan(last) || char.IsLetter(last) || last == ')' || last == '）' || last == ']' || last == '】';
+        if (!firstOk || !lastOk) return false;
+
+        // 用间隔号/点分出的每一段都至少要有 1 个汉字或字母（"阿卜杜勒··热合曼" 不算姓名）
+        var segmentHasLetter = false;
+        foreach (var ch in s)
+        {
+            if (Array.IndexOf(NameSegmentSeparators, ch) >= 0)
+            {
+                if (!segmentHasLetter) return false;
+                segmentHasLetter = false;
+            }
+            else if (IsHan(ch) || char.IsLetter(ch))
+            {
+                segmentHasLetter = true;
+            }
+        }
+        return segmentHasLetter;
+    }
+
+    private static bool IsHan(char ch) => (ch >= '\u4e00' && ch <= '\u9fff') || (ch >= '\u3400' && ch <= '\u4dbf');
+
+    /// <summary>组合音标/变音符（char 没有 IsMark，用 UnicodeCategory 判断）。</summary>
+    private static bool IsCombiningMark(char ch)
+    {
+        var category = CharUnicodeInfo.GetUnicodeCategory(ch);
+        return category == UnicodeCategory.NonSpacingMark
+               || category == UnicodeCategory.SpacingCombiningMark
+               || category == UnicodeCategory.EnclosingMark;
+    }
+
     /// <summary>按表头文字匹配列角色（不支持时返回 Unknown）。</summary>
     public static RosterColumnKind MatchHeaderCell(string? text)
     {
         var h = NormalizeHeader(text);
         if (h.Length == 0) return RosterColumnKind.Unknown;
 
-        // 顺序很重要：“学号/学生学号”不能在“学生”上先命中了姓名
-        if (IdWords.Any(w => h == w)) return RosterColumnKind.StudentId;
-        if (NameWords.Any(w => h == w)) return RosterColumnKind.Name;
-        if (ScoreWords.Any(w => h == w)) return RosterColumnKind.Score;
+        // 含数字的单元格更像数据（“95分”“20260101”“1”“100”），不能当表头关键词
+        if (h.Any(char.IsAsciiDigit)) return RosterColumnKind.Unknown;
 
-        if (IdWords.Any(w => h.Contains(w) && !h.Contains("序号"))) return RosterColumnKind.StudentId;
-        if (NameWords.Any(w => h.Contains(w) && !h.Contains("课"))) return RosterColumnKind.Name;
-        if (ScoreWords.Any(w => h.Contains(w))) return RosterColumnKind.Score;
+        // 精确匹配顺序：学号 → 成绩 → 姓名。
+        // “学生成绩/学生分数”这类包含“学生”的列必须先命中成绩，否则会被泛化的“学生”抢成姓名列。
+        if (IdWords.Any(w => h == w)) return RosterColumnKind.StudentId;
+        if (ScoreWords.Any(w => h == w)) return RosterColumnKind.Score;
+        if (NameWords.Any(w => h == w)) return RosterColumnKind.Name;
+
+        // 包含匹配：学号词优先；成绩词（成绩/分数/得分/总分/score/grade/point 或“××分”）优先于泛化的“学生/姓名”；
+        // 最后才把包含“姓名/名字/学生”的列当姓名。
+        if (IdWords.Any(w => w.Length >= 2 && h.Contains(w, StringComparison.Ordinal) && !h.Contains("序号", StringComparison.Ordinal)))
+            return RosterColumnKind.StudentId;
+        if (IsScoreHeader(h)) return RosterColumnKind.Score;
+        if (NameWords.Any(w => w.Length >= 2 && h.Contains(w, StringComparison.Ordinal) && !h.Contains("课", StringComparison.Ordinal)))
+            return RosterColumnKind.Name;
         return RosterColumnKind.Unknown;
+    }
+
+    private static bool IsScoreHeader(string h)
+    {
+        if (ScoreHeaderWords.Any(w => h.Contains(w, StringComparison.Ordinal))) return true;
+        // 单独的“分”或以“分”结尾的成绩列名（语文分/考试分）；“分组/分层/积分榜”等不在这里误判
+        return h == "分" || h.EndsWith("分", StringComparison.Ordinal);
     }
 
     /// <summary>分析一个工作表。</summary>
@@ -275,12 +415,17 @@ public static class RosterImportAnalyzer
             var row = rows[r];
             if (row.All(string.IsNullOrWhiteSpace)) continue;
             var map = new Dictionary<int, RosterColumnKind>();
+            var strongHits = 0;
             for (var c = 0; c < row.Count; c++)
             {
                 var kind = MatchHeaderCell(row[c]);
-                if (kind != RosterColumnKind.Unknown) map[c] = kind;
+                if (kind == RosterColumnKind.Unknown) continue;
+                map[c] = kind;
+                // 单独一个“分”字太弱（数据行备注里也可能出现），不能据此把数据行当表头
+                if (NormalizeHeader(row[c]) != "分") strongHits++;
             }
-            if (map.Count >= 1)
+            // 表头行本身不应混有纯数字/分数/成绩形态的单元格（避免把数据行误判为表头）
+            if (map.Count >= 1 && strongHits >= 1 && !row.Any(IsNumericLikeCell))
             {
                 kinds = map;
                 return r;
@@ -314,6 +459,17 @@ public static class RosterImportAnalyzer
         return -1;
     }
 
+    /// <summary>数据形态的单元格：纯数字、小数、或“95分/100 分”这类成绩写法。</summary>
+    private static bool IsNumericLikeCell(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var t = raw.Trim();
+        if (PureDigitsRegex.IsMatch(t)) return true;
+        if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return true;
+        var stripped = t.TrimEnd('分').TrimEnd();
+        return stripped != t && stripped.Length > 0 && double.TryParse(stripped, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+    }
+
     private static (int? Id, int? Name, int? Score) InferColumnsFromData(
         IReadOnlyList<IReadOnlyList<string>> rows,
         int dataStart,
@@ -327,16 +483,18 @@ public static class RosterImportAnalyzer
         int? idColumn = null;
         int? scoreColumn = null;
 
-        // 姓名列：中文姓名比例最高
+        // 姓名列：按内容特征判定的“像姓名”比例最高（长中文名/少数民族名/英文全名都算）；
+        // 纯数字学号列、数值成绩列这里 NameRatio 为 0，不会被误判为姓名。
         var nameBest = stats
             .Select((s, i) => (s, i))
             .Where(x => x.s.Count >= 1 && x.s.NameRatio >= 0.6)
             .OrderByDescending(x => x.s.NameRatio)
+            .ThenByDescending(x => x.s.PureNameHits)
             .ThenBy(x => x.i)
             .ToList();
         if (nameBest.Count > 0) nameColumn = nameBest[0].i;
 
-        // 学号列：长数字优先；其次“连续唯一短数字”
+        // 学号列：长数字优先；其次“整列唯一且基本连续的短数字”（如 1、2、3…）
         var nameIdx = nameColumn;
         var idCandidates = stats
             .Select((s, i) => (s, i))
@@ -346,11 +504,11 @@ public static class RosterImportAnalyzer
             .ToList();
         if (idCandidates.Count > 0) idColumn = idCandidates[0].i;
 
-        // 成绩列：0~150 数值（排除已选的学号/姓名列）
+        // 成绩列：0~1000 的数值（排除已选的学号/姓名列、长纯数字和连续序号列）
         var idIdx = idColumn;
         var scoreCandidates = stats
             .Select((s, i) => (s, i))
-            .Where(x => x.i != nameIdx && x.i != idIdx && x.s.Count >= 1 && x.s.ScoreRatio >= 0.6)
+            .Where(x => x.i != nameIdx && x.i != idIdx && x.s.Count >= 1 && x.s.ScoreRatio >= 0.6 && !x.s.IsSequentialShort)
             .OrderByDescending(x => x.s.ScoreRatio)
             .ThenBy(x => x.i)
             .ToList();
@@ -372,7 +530,7 @@ public static class RosterImportAnalyzer
         {
             if (c == idColumn || c == nameColumn) continue;
             var stats = ColumnStats.Build(rows, dataStart, c);
-            if (stats.Count > 0 && stats.ScoreRatio > bestRatio)
+            if (stats.Count > 0 && !stats.IsSequentialShort && stats.ScoreRatio > bestRatio)
             {
                 bestRatio = stats.ScoreRatio;
                 best = c;
@@ -393,8 +551,12 @@ public static class RosterImportAnalyzer
     {
         public int Count { get; private set; }
         public double NameRatio { get; private set; }
+        /// <summary>命中“像姓名”的绝对数量，姓名比例打平时优先选命中更多的列。</summary>
+        public int PureNameHits { get; private set; }
         public double IdRatio { get; private set; }
         public double ScoreRatio { get; private set; }
+        /// <summary>整列是基本连续的短数字（1,2,3…），更像序号/短学号而不是成绩。</summary>
+        public bool IsSequentialShort { get; private set; }
 
         public static ColumnStats Build(IReadOnlyList<IReadOnlyList<string>> rows, int dataStart, int column)
         {
@@ -416,18 +578,20 @@ public static class RosterImportAnalyzer
             var longIdHits = 0;
             var shortIdHits = 0;
             var sequential = true;
+            var allShortDigits = values.All(v => PureDigitsRegex.IsMatch(v) && v.Length >= 1 && v.Length <= 4);
             double? previous = null;
 
             foreach (var v in values)
             {
-                if (ChineseNameRegex.IsMatch(v)) nameHits++;
+                if (LooksLikePersonName(v)) nameHits++;
 
                 var isDigits = PureDigitsRegex.IsMatch(v);
                 if (isDigits)
                 {
                     if (v.Length >= 5) longIdHits++;
-                    else if (v.Length >= 2)
+                    else
                     {
+                        // 1~4 位纯数字都算“短数字”（连续序号 1,2,3… 也常被当作学号/序号列）
                         shortIdHits++;
                         if (double.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
                         {
@@ -437,13 +601,15 @@ public static class RosterImportAnalyzer
                     }
                 }
 
-                if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
-                    && d >= 0 && d <= 150 && !(isDigits && v.Length >= 7))
+                // 成绩：0~1000 的数值；排除 5 位及以上的纯数字（学号/考号等长数字）
+                if (double.TryParse(v.TrimEnd('分').Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+                    && d >= 0 && d <= MaxScoreValue && !(isDigits && v.Length >= 5))
                 {
                     numeric.Add(d);
                 }
             }
 
+            stats.PureNameHits = nameHits;
             stats.NameRatio = (double)nameHits / values.Count;
             stats.ScoreRatio = (double)numeric.Count / values.Count;
 
@@ -457,6 +623,7 @@ public static class RosterImportAnalyzer
             {
                 // 短数字列（如序号 1、2、3…）也常见作学号；必须“整列唯一且基本连续”，否则更像成绩
                 stats.IdRatio = sequential ? 0.9 : 0.3;
+                stats.IsSequentialShort = sequential && allShortDigits;
             }
             else
             {

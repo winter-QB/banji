@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -12,6 +13,7 @@ public partial class MainWindow : Window
     private readonly InstallerEngine _engine = new();
     private string _installDir = "";
     private bool _installing;
+    private CancellationTokenSource? _modelDownloadCts;
 
     public MainWindow()
     {
@@ -113,21 +115,39 @@ public partial class MainWindow : Window
             {
                 TxtProgressTitle.Text = "正在下载本地 Qwen 模型…";
                 TxtStatus.Text = "准备下载模型…";
+                BtnCancelModel.IsEnabled = true;
+                BtnCancelModel.Visibility = Visibility.Visible;
+                _modelDownloadCts = new CancellationTokenSource();
+                var token = _modelDownloadCts.Token;
                 try
                 {
                     var model = ModelDownloader.Recommended();
-                    TxtStatus.Text = $"下载 {model.Name}（{model.ExpectedSize / 1024 / 1024} MB）…";
-                    await Task.Run(() => ModelDownloader.DownloadAsync(
-                        model,
-                        new Progress<int>(p => progress.Report(new InstallProgress(p, $"下载 {model.Name} {p}%")))));
-                    TxtStatus.Text = "本地 Qwen 模型下载完成。";
+                    TxtStatus.Text = $"下载 {model.Name}（约 {model.ExpectedSize / 1024 / 1024} MB，支持断点续传）…";
+                    var modelProgress = new Progress<int>(p =>
+                        progress.Report(new InstallProgress(p, $"下载 {model.Name} {p}%（可点下方按钮取消）")));
+                    var savedPath = await Task.Run(() => ModelDownloader.DownloadAsync(model, modelProgress, token));
+                    TxtStatus.Text = $"本地 Qwen 模型下载完成：{Path.GetFileName(savedPath)}";
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    TxtStatus.Text = "已取消模型下载（已下载的部分会保留，之后可继续）。";
+                    MessageBox.Show(this,
+                        "已取消本地 Qwen 模型下载。\n\nClassPilot 已正常安装，取消下载不影响使用；" +
+                        "已下载的部分会保留，之后可在应用「设置 → 端侧 AI → 打开模型管理」中继续下载，或重新运行安装器。",
+                        "已取消模型下载", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception modelEx)
                 {
                     MessageBox.Show(this,
                         "ClassPilot 已安装，但本地 Qwen 模型下载失败：\n" + modelEx.Message +
-                        "\n\n不影响使用，之后可在应用设置中重新下载。",
+                        "\n\n不影响使用，之后可在应用「设置 → 端侧 AI → 打开模型管理」中重新下载（会从已下载的部分继续）。",
                         "模型下载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                finally
+                {
+                    BtnCancelModel.Visibility = Visibility.Collapsed;
+                    _modelDownloadCts?.Dispose();
+                    _modelDownloadCts = null;
                 }
             }
             TxtProgressTitle.Text = "安装完成";
@@ -154,12 +174,26 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void CancelModel_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _modelDownloadCts?.Cancel();
+            BtnCancelModel.IsEnabled = false;
+            TxtStatus.Text = "正在取消模型下载…";
+        }
+        catch (ObjectDisposedException)
+        {
+            // 下载刚好完成，忽略
+        }
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (_installing)
         {
             e.Cancel = true;
-            MessageBox.Show(this, "安装正在进行中，请等安装完成后再关闭窗口。", "ClassPilot 安装程序",
+            MessageBox.Show(this, "安装或模型下载正在进行中，请等完成后再关闭窗口（模型下载可先点「取消下载模型」）。", "ClassPilot 安装程序",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

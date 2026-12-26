@@ -222,6 +222,12 @@ public interface IDutyService
     /// <summary>值日打卡（可选；AwardPointsOnCheckIn 时给参与学生加积分）。</summary>
     void CheckIn(DateOnly date);
 
+    /// <summary>
+    /// 撤销某天的值日打卡：删除打卡记录；该次打卡加过积分时扣回同样分值。
+    /// 返回是否找到并删除了当天的打卡记录。
+    /// </summary>
+    bool UndoCheckIn(DateOnly date);
+
     /// <summary>宠物面板展示行（含黑板类置顶、放学后轮值信息替换逻辑由 PetWindow 配合）。</summary>
     IReadOnlyList<string> GetPetPanelLines(DateOnly date);
 

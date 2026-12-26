@@ -147,6 +147,7 @@ public partial class AiModelDialog : Window
             DeleteCurrentButton.IsEnabled = !string.IsNullOrWhiteSpace(selectedPath)
                                             && File.Exists(selectedPath)
                                             && _downloadCts is null;
+            CleanupPartsButton.IsEnabled = _downloadCts is null;
 
             ModelDirText.Text = _ai.ModelDirectory;
 
@@ -162,15 +163,8 @@ public partial class AiModelDialog : Window
     {
         var path = AiModelCatalog.GetModelPath(_ai.ModelDirectory, vm.Option);
         var part = path + ".part";
-        bool downloaded;
-        try
-        {
-            downloaded = File.Exists(path) && new FileInfo(path).Length > AiModelCatalog.MinGgufSizeBytes;
-        }
-        catch
-        {
-            downloaded = false;
-        }
+        // v1.15：与 ValidateGgufFile / AiService.IsModelDownloaded 统一为 ≥ 10 MiB 边界
+        var downloaded = AiModelCatalog.IsUsableModelFile(path);
 
         vm.IsDownloaded = downloaded;
         vm.HasPart = !downloaded && File.Exists(part) && new FileInfo(part).Length > 0;
@@ -223,10 +217,10 @@ public partial class AiModelDialog : Window
 
             var token = _downloadCts.Token;
             var option = vm.Option;
-            var ok = false;
+            AiDownloadResult? result = null;
             try
             {
-                ok = await Task.Run(() => _ai.DownloadModelAsync(option, token), token);
+                result = await Task.Run(() => _ai.DownloadModelWithResultAsync(option, token), token);
             }
             catch (OperationCanceledException)
             {
@@ -239,17 +233,30 @@ public partial class AiModelDialog : Window
             }
 
             if (_closed) return;
-            if (ok)
+            if (result is not null)
             {
-                var downloadedPath = Path.Combine(_ai.ModelDirectory, option.FileName);
-                FooterStatusText.Text = _ai.IsModelLoaded && string.Equals(_ai.LoadedModelPath, downloadedPath, StringComparison.OrdinalIgnoreCase)
-                    ? $"下载完成并已加载：{option.Name}"
-                    : $"下载完成，但自动加载失败：{option.Name}，请在卡片上点「加载」重试";
+                // v1.15：按结果类型精确提示，不再把“下载成功但自动加载失败”显示成成功加载
+                switch (result.Outcome)
+                {
+                    case AiDownloadOutcome.DownloadedAndLoaded:
+                        FooterStatusText.Text = $"下载完成并已加载：{option.Name}";
+                        break;
+                    case AiDownloadOutcome.DownloadedButLoadFailed:
+                        FooterStatusText.Text = $"下载完成，但自动加载失败：{option.Name}，请在卡片上点「加载」重试";
+                        break;
+                    case AiDownloadOutcome.Canceled:
+                        FooterStatusText.Text = "下载已取消（可点「继续下载」断点续传）";
+                        break;
+                    default:
+                        // 失败原因可能已由进度事件写入 FooterStatusText（如“校验失败：文件头…”），保留更具体的那条
+                        if (string.IsNullOrWhiteSpace(FooterStatusText.Text) || FooterStatusText.Text.StartsWith("开始"))
+                        {
+                            var message = string.IsNullOrWhiteSpace(result.Message) ? "下载失败，请检查网络后重试" : result.Message;
+                            FooterStatusText.Text = message.StartsWith("下载失败") ? message : "下载失败：" + message;
+                        }
+                        break;
+                }
             }
-            else if (!token.IsCancellationRequested)
-                FooterStatusText.Text = string.IsNullOrEmpty(FooterStatusText.Text) || FooterStatusText.Text.StartsWith("开始")
-                    ? "下载失败，请检查网络后重试"
-                    : FooterStatusText.Text;
         }
         finally
         {
@@ -335,7 +342,7 @@ public partial class AiModelDialog : Window
         RefreshAll();
     }
 
-    private void OnDeleteCurrentClick(object sender, RoutedEventArgs e)
+    private async void OnDeleteCurrentClick(object sender, RoutedEventArgs e)
     {
         var path = CurrentModelPath();
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -349,7 +356,18 @@ public partial class AiModelDialog : Window
         var fullPath = Path.GetFullPath(path);
         if (!fullPath.StartsWith(modelDir, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(_ai.LoadedModelPath, path, StringComparison.OrdinalIgnoreCase)) _ai.Unload();
+            // 外部文件不删除，只卸载；同样等待权重释放完成，避免界面状态与后台释放不一致
+            DeleteCurrentButton.IsEnabled = false;
+            FooterStatusText.Text = "正在等待推理结束…";
+            try
+            {
+                _ai.Unload();
+                await _ai.WaitForWeightsReleaseAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("等待 AI 模型卸载完成失败：" + ex.Message);
+            }
             MessageBox.Show(this,
                 "这个模型来自外部路径，ClassPilot 不会删除外部文件（只卸载模型）。\n\n如需删除，请在资源管理器中自行处理：\n" + path,
                 "删除模型", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -364,7 +382,11 @@ public partial class AiModelDialog : Window
 
         try
         {
-            if (string.Equals(_ai.LoadedModelPath, path, StringComparison.OrdinalIgnoreCase)) _ai.Unload();
+            // v1.15：先卸载并等待推理结束、权重真正释放完成，再删除文件（否则会因“文件正被占用”失败）。
+            DeleteCurrentButton.IsEnabled = false;
+            FooterStatusText.Text = "正在等待推理结束…";
+            _ai.Unload();
+            await _ai.WaitForWeightsReleaseAsync();
             if (File.Exists(path)) File.Delete(path);
             var part = path + ".part";
             if (File.Exists(part)) File.Delete(part);
@@ -372,8 +394,33 @@ public partial class AiModelDialog : Window
         }
         catch (Exception ex)
         {
+            FooterStatusText.Text = "删除模型失败";
             Log.Error("删除 AI 模型文件失败", ex);
             MessageBox.Show(this, "删除失败：" + ShortMessage(ex), "ClassPilot", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshAll();
+    }
+
+    /// <summary>v1.15：清理下载中断后留下的 .part 临时文件（下载进行中或正在等待释放时不允许清理）。</summary>
+    private void OnCleanupPartsClick(object sender, RoutedEventArgs e)
+    {
+        if (_downloadCts is not null)
+        {
+            MessageBox.Show(this, "模型正在下载中，请等下载结束或先取消，再清理残留文件。", "ClassPilot",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try
+        {
+            var cleaned = _ai.CleanupStaleParts(TimeSpan.Zero);
+            FooterStatusText.Text = cleaned > 0
+                ? $"已清理 {cleaned} 个残留的未完成下载文件"
+                : "没有发现残留的未完成下载文件";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("清理 AI 模型残留文件失败", ex);
+            FooterStatusText.Text = "清理残留文件失败：" + ShortMessage(ex);
         }
         RefreshAll();
     }

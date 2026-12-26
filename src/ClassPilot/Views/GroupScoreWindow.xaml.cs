@@ -31,7 +31,7 @@ public partial class GroupScoreWindow : Window
         _ready = true;
         _cfg = Svc.Settings.Current.GroupScore.Clone();
         _cfg.Normalize();
-        GroupCountCombo.SelectedIndex = _cfg.Groups.Count switch { 4 => 0, 8 => 2, _ => 1 };
+        SyncGroupCountCombo(_cfg.Groups.Count);
         if (_cfg.Groups.Count == 0) GenerateGroups();
         RefreshCards();
         if (_cfg.Groups.Count > 0)
@@ -61,6 +61,7 @@ public partial class GroupScoreWindow : Window
                 Members = g.Students.Select(s => s.DisplayName).ToList()
             }).ToList();
             Persist();
+            SyncGroupCountCombo(_cfg.Groups.Count);
             Subtitle.Text = $"{roster.Name} · {_cfg.Groups.Count} 个小组";
         }
         catch (Exception ex)
@@ -68,6 +69,28 @@ public partial class GroupScoreWindow : Window
             Log.Error("生成小组积分分组失败", ex);
             Subtitle.Text = "生成分组失败：" + ex.Message;
         }
+    }
+
+    /// <summary>
+    /// 让“组数”下拉框显示磁盘上实际的小组数：4/6/8 用固定项，其它组数（如 5、7、10、12）动态加入一项并选中。
+    /// 之前用 switch 把非 4/8 的组数一律显示成 6，会误导用户以为当前是 6 组。
+    /// </summary>
+    private void SyncGroupCountCombo(int count)
+    {
+        if (count <= 0)
+        {
+            GroupCountCombo.SelectedIndex = 0;
+            return;
+        }
+        var tag = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var item = GroupCountCombo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, tag, StringComparison.Ordinal));
+        if (item is null)
+        {
+            item = new ComboBoxItem { Content = tag, Tag = tag };
+            GroupCountCombo.Items.Add(item);
+        }
+        GroupCountCombo.SelectedItem = item;
     }
 
     private void Persist()
@@ -140,8 +163,9 @@ public partial class GroupScoreWindow : Window
                 Content = new TextBlock { Text = "−1", Foreground = Ink, FontSize = 15 },
                 Width = 68, Height = 36, Margin = new Thickness(8, 0, 0, 0)
             };
-            plus.Click += (_, _) => ChangeScore(g.Name, 1);
-            minus.Click += (_, _) => ChangeScore(g.Name, -1);
+            // 按组对象（而不是组名）加减分：重名小组不会串分
+            plus.Click += (_, _) => ChangeScore(g, 1);
+            minus.Click += (_, _) => ChangeScore(g, -1);
             buttons.Children.Add(plus);
             buttons.Children.Add(minus);
             Grid.SetColumn(buttons, 3);
@@ -152,17 +176,28 @@ public partial class GroupScoreWindow : Window
         }
     }
 
-    private void ChangeScore(string name, int delta)
+    private void ChangeScore(GroupScoreItem group, int delta)
     {
-        var g = _cfg.Groups.FirstOrDefault(x => x.Name == name);
-        if (g is null) return;
-        g.Score += delta;
+        // 用对象引用定位到 _cfg.Groups 里的原始条目；同名小组互不影响
+        var index = _cfg.Groups.FindIndex(x => ReferenceEquals(x, group));
+        if (index < 0) return;
+        _cfg.Groups[index].Score += delta;
         Persist();
         RefreshCards();
     }
 
     private void OnGenerateClick(object sender, RoutedEventArgs e)
     {
+        if (_cfg.Groups.Count > 0)
+        {
+            var total = _cfg.Groups.Sum(g => Math.Max(0, g.Score));
+            var message = total > 0
+                ? $"重新生成分组会覆盖当前 {_cfg.Groups.Count} 个小组，并清空已累计的 {total} 分。\n\n确定继续吗？"
+                : $"重新生成分组会覆盖当前 {_cfg.Groups.Count} 个小组及其成员名单。\n\n确定继续吗？";
+            if (MessageBox.Show(this, message, "重新生成分组", MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+        }
         GenerateGroups();
         RefreshCards();
     }

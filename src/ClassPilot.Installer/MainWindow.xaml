@@ -55,7 +55,8 @@
                             <TextBlock Text="临时时间表 · 独立课表 · 专注便签 · 值周值日 · 端侧 AI 聊天"
                                        FontSize="12.5" Foreground="{StaticResource Brush.BrandOrangeDark}" />
                         </Border>
-                        <TextBlock x:Name="TxtVersion" Text="版本 v1.9.0" Style="{StaticResource Text.Sub}"
+                        <!-- 版本号占位留空，运行时由 MainWindow.xaml.cs 按程序集版本写入，避免与 csproj 版本脱节 -->
+                        <TextBlock x:Name="TxtVersion" Text="" Style="{StaticResource Text.Sub}"
                                    HorizontalAlignment="Center" Margin="0,14,0,0" />
                         <TextBlock Text="安装程序会一并安装 HarmonyOS Sans SC 字体（遵循 HarmonyOS Sans Fonts License Agreement）。本地 Qwen 模型默认不下载，只有勾选下面的选项才会下载。"
                                    Style="{StaticResource Text.Sub}" FontSize="11.5" HorizontalAlignment="Center"
@@ -140,6 +141,9 @@
                         </Grid>
                         <TextBlock Text="安装过程中请不要关闭窗口。" Style="{StaticResource Text.Sub}" FontSize="12"
                                    HorizontalAlignment="Center" Margin="0,24,0,0" />
+                        <Button x:Name="BtnCancelModel" Content="取消下载模型" Style="{StaticResource Button.Secondary}"
+                                HorizontalAlignment="Center" Margin="0,12,0,0" Visibility="Collapsed"
+                                Click="CancelModel_Click" />
                     </StackPanel>
                 </Grid>
 

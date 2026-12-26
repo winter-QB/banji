@@ -28,6 +28,10 @@ public partial class TimetableImportWindow : Window
     private string? _initialFilePath;
     private TimetableImportPreview? _preview;
     private bool _loadingSheets;
+    // v1.15.0：记录“当前预览对应的文件/工作表/文件修改时间”，确认导入前校验，避免预览与导入不一致。
+    private string? _previewPath;
+    private string? _previewSheet;
+    private DateTime _previewWriteTimeUtc;
 
     /// <summary>可选：打开时直接加载的文件路径（AppServices / QA 使用）。</summary>
     public string? InitialFilePath
@@ -126,7 +130,8 @@ public partial class TimetableImportWindow : Window
         try
         {
             SetStatus("正在解析课表…", false);
-            var preview = AppServices.Current.Timetable.PreviewImport(path);
+            // 统一走服务的预览入口（带工作表重载；sheet 传 null 表示自动选择效果最好的工作表）
+            var preview = AppServices.Current.Timetable.PreviewImport(path, null);
             ApplyPreview(preview, path);
         }
         catch (Exception ex)
@@ -141,6 +146,9 @@ public partial class TimetableImportWindow : Window
     private void ApplyPreview(TimetableImportPreview preview, string path)
     {
         _preview = preview;
+        _previewPath = NormalizePath(string.IsNullOrWhiteSpace(preview.FilePath) ? path : preview.FilePath);
+        _previewSheet = preview.SuggestedSheet;
+        _previewWriteTimeUtc = SafeGetWriteTimeUtc(path);
         FilePathBox.Text = path;
 
         // 工作表列表（避免选择过程中反复触发）
@@ -205,7 +213,8 @@ public partial class TimetableImportWindow : Window
 
         try
         {
-            var preview = TimetableImporter.Preview(FilePathBox.Text, sheetName);
+            // v1.15.0：切换工作表也走服务的同一预览入口（不再用静态 TimetableImporter.Preview）
+            var preview = AppServices.Current.Timetable.PreviewImport(FilePathBox.Text, sheetName);
             ApplyPreview(preview, FilePathBox.Text);
         }
         catch (Exception ex)
@@ -357,6 +366,24 @@ public partial class TimetableImportWindow : Window
         var sheet = SheetCombo.SelectedItem as string;
         try
         {
+            // v1.15.0：确认前校验预览仍对应当前文件/工作表（以及文件未被改写）；
+            // 不一致则按当前路径重新解析（路径变了就让服务重新自动挑最佳工作表），
+            // 随后导入必须使用与预览一致的 path + sheet。
+            var pathChanged = !PreviewSourceMatches(_previewPath, _previewWriteTimeUtc, path, SafeGetWriteTimeUtc(path));
+            var sheetChanged = !PreviewSheetMatches(_previewSheet, sheet);
+            if (_preview?.Candidate is null || pathChanged || sheetChanged)
+            {
+                SetStatus("预览与当前文件/工作表不一致，正在重新解析…", false);
+                var refreshed = AppServices.Current.Timetable.PreviewImport(path, pathChanged ? null : sheet);
+                ApplyPreview(refreshed, path);
+                if (refreshed.Candidate is null)
+                {
+                    SetStatus("重新解析后没有可导入的课表，请检查文件和所选工作表。", true);
+                    return;
+                }
+                sheet = refreshed.SuggestedSheet;
+            }
+
             var timetable = AppServices.Current.Timetable.Import(path, sheet);
             SetStatus($"导入成功：{timetable.Periods.Count} 节课、{timetable.Days.Count} 天课程已保存，可在“课堂时段设置”中微调时间。", false, success: true);
             Log.Info($"课表导入成功：{Path.GetFileName(path)} / {sheet}，{timetable.Periods.Count} 节，{timetable.Days.Count} 天");
@@ -402,6 +429,36 @@ public partial class TimetableImportWindow : Window
         DayOfWeek.Saturday => "周六",
         _ => "周日"
     };
+
+    private static string NormalizePath(string? path)
+    {
+        var trimmed = (path ?? "").Trim();
+        if (trimmed.Length == 0) return "";
+        try { return Path.GetFullPath(trimmed); }
+        catch { return trimmed; }
+    }
+
+    /// <summary>预览对应的文件（规范化路径 + 文件修改时间）是否仍是当前文件。</summary>
+    public static bool PreviewSourceMatches(string? previewPath, DateTime previewWriteTimeUtc, string? currentPath, DateTime currentWriteTimeUtc)
+        => string.Equals(NormalizePath(previewPath), NormalizePath(currentPath), StringComparison.OrdinalIgnoreCase)
+           && previewWriteTimeUtc == currentWriteTimeUtc;
+
+    /// <summary>预览对应的实际解析工作表是否仍是当前下拉选择的工作表。</summary>
+    public static bool PreviewSheetMatches(string? previewSheet, string? currentSheet)
+        => string.Equals(previewSheet ?? "", currentSheet ?? "", StringComparison.Ordinal);
+
+    private static DateTime SafeGetWriteTimeUtc(string? path)
+    {
+        try
+        {
+            var trimmed = (path ?? "").Trim();
+            return trimmed.Length > 0 && File.Exists(trimmed) ? File.GetLastWriteTimeUtc(trimmed) : DateTime.MinValue;
+        }
+        catch
+        {
+            return DateTime.MinValue;
+        }
+    }
 
     private static Brush MakeBrush(string hex)
     {

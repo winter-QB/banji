@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ClassPilot.Core.Abstractions;
 using ClassPilot.Core.Boot;
 using ClassPilot.Core.Infrastructure;
@@ -197,10 +199,12 @@ public partial class DutyWindow : Window
 
     private void RebuildWeekTab()
     {
+        var viewState = CaptureView(WeekScroll);
         WeekHost.Children.Clear();
         try
         {
             var view = Duty.GetSchedule(Today);
+            var isDaily = _draft.Mode == DutyMode.Daily;
             var weekRange = $"{CurrentMonday:MM-dd} ~ {CurrentMonday.AddDays(6):MM-dd}";
             var statusCard = Card(
                 new DockPanel
@@ -212,12 +216,12 @@ public partial class DutyWindow : Window
                         {
                             Children =
                             {
-                                Text("本周安排", "DutyCardTitle"),
-                                Text(view.IsPaused ? "本周暂停" : (string.IsNullOrWhiteSpace(view.GroupName) ? "未配置" : view.GroupName!),
+                                Text(isDaily ? "今日安排" : "本周安排", "DutyCardTitle"),
+                                Text(view.IsPaused ? (isDaily ? "今日暂停" : "本周暂停") : (string.IsNullOrWhiteSpace(view.GroupName) ? "未配置" : view.GroupName!),
                                     big: true),
                                 Hint($"{(_draft.Mode == DutyMode.Weekly ? "值周制 · 每周换组" : "值日制 · 每天换组")} · " +
-                                     $"本周 {weekRange} · 今日任务 {view.Tasks.Count} 项" +
-                                     (view.IsPaused ? " · 本周已暂停，下周自动继续轮换" : ""))
+                                     $"{(isDaily ? $"今天 {Today:MM-dd}" : $"本周 {weekRange}")} · 今日任务 {view.Tasks.Count} 项" +
+                                     (view.IsPaused ? (isDaily ? " · 今天已暂停，明天自动继续轮换" : " · 本周已暂停，下周自动继续轮换") : ""))
                             }
                         },
                         BuildWeekActions()
@@ -261,19 +265,33 @@ public partial class DutyWindow : Window
             }
             WeekHost.Children.Add(tasksCard);
 
-            // 下周预告
-            var previewCard = Card(Text("下周预告", "DutyCardTitle"));
+            // 预告：值周看下周同一组，值日看明天
+            var previewCard = Card(Text(isDaily ? "明日预告" : "下周预告", "DutyCardTitle"));
             var nextText = Hint("暂无下周轮换信息（需要先配置分组/岗位，且值周服务实现轮换预览）。");
             try
             {
                 var preview = Duty.GetRotationPreview(Today, 2);
-                var next = preview?.FirstOrDefault(w => w.WeekMonday == NextMonday);
-                if (next is not null)
+                if (isDaily)
                 {
-                    nextText = Text(next.Paused
-                        ? "下周：暂停值日 / 值周"
-                        : $"下周：{(string.IsNullOrWhiteSpace(next.GroupName) ? "未配置" : next.GroupName)}" +
-                          (string.IsNullOrWhiteSpace(next.Note) ? "" : $"（{next.Note}）"), medium: true);
+                    var tomorrow = preview?.Skip(1).FirstOrDefault();
+                    if (tomorrow is not null)
+                    {
+                        nextText = Text(tomorrow.Paused
+                            ? "明天：暂停值日"
+                            : $"明天：{(string.IsNullOrWhiteSpace(tomorrow.GroupName) ? "未配置" : tomorrow.GroupName)}" +
+                              (string.IsNullOrWhiteSpace(tomorrow.Note) ? "" : $"（{tomorrow.Note}）"), medium: true);
+                    }
+                }
+                else
+                {
+                    var next = preview?.FirstOrDefault(w => w.WeekMonday == NextMonday);
+                    if (next is not null)
+                    {
+                        nextText = Text(next.Paused
+                            ? "下周：暂停值日 / 值周"
+                            : $"下周：{(string.IsNullOrWhiteSpace(next.GroupName) ? "未配置" : next.GroupName)}" +
+                              (string.IsNullOrWhiteSpace(next.Note) ? "" : $"（{next.Note}）"), medium: true);
+                    }
                 }
             }
             catch (Exception ex)
@@ -288,36 +306,40 @@ public partial class DutyWindow : Window
             Log.Error("构建本周安排页失败", ex);
             WeekHost.Children.Add(Card(Hint("读取本周安排失败：" + ex.Message)));
         }
+        RestoreView(WeekScroll, viewState);
     }
 
     private FrameworkElement BuildWeekActions()
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        var isDaily = _draft.Mode == DutyMode.Daily;
+        // 值日模式：覆盖/暂停以“今天”为键；值周模式：以“本周周一”为键
+        DateOnly OverrideKey() => _draft.Mode == DutyMode.Daily ? Today : CurrentMonday;
 
         var groupBox = new ComboBox { Width = 120, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         foreach (var group in _draft.Groups) groupBox.Items.Add(group.Name);
         if (groupBox.Items.Count > 0) groupBox.SelectedIndex = 0;
         panel.Children.Add(groupBox);
 
-        var swap = Btn("换组", () =>
+        var swap = Btn(isDaily ? "换组（今日）" : "换组", () =>
         {
             if (groupBox.SelectedIndex < 0 || groupBox.SelectedIndex >= _draft.Groups.Count) return;
             var group = _draft.Groups[groupBox.SelectedIndex];
-            Duty.SetWeekOverride(CurrentMonday, group.Id, false, "手动换组");
+            Duty.SetWeekOverride(OverrideKey(), group.Id, false, isDaily ? "手动换组（当天）" : "手动换组");
             ReloadDraft();
             BuildAll();
         });
         panel.Children.Add(swap);
 
-        panel.Children.Add(Btn("暂停本周", () =>
+        panel.Children.Add(Btn(isDaily ? "暂停今日" : "暂停本周", () =>
         {
-            Duty.SetWeekOverride(CurrentMonday, null, true, "手动暂停");
+            Duty.SetWeekOverride(OverrideKey(), null, true, isDaily ? "手动暂停（当天）" : "手动暂停");
             ReloadDraft();
             BuildAll();
         }));
         panel.Children.Add(Btn("恢复自动", () =>
         {
-            Duty.SetWeekOverride(CurrentMonday, null, false, null);
+            Duty.SetWeekOverride(OverrideKey(), null, false, null);
             ReloadDraft();
             BuildAll();
         }));
@@ -350,6 +372,26 @@ public partial class DutyWindow : Window
             tip.Margin = new Thickness(6, 0, 0, 0);
             panel.Children.Add(tip);
         }
+
+        // 今日已有打卡记录 → 提供撤销入口（加过积分的扣回，未加积分的只删记录）
+        var todayCheckIn = _draft.CheckIns.FirstOrDefault(c => c.Date == Today);
+        if (todayCheckIn is not null)
+        {
+            panel.Children.Add(Btn("撤销今日打卡", () =>
+            {
+                var effect = todayCheckIn.Points > 0
+                    ? $"并扣回已加的 {todayCheckIn.Points} 分课堂积分"
+                    : "（该次打卡未加积分，只删除记录）";
+                var confirm = MessageBox.Show(
+                    $"确定撤销今天的值日/值周打卡吗？\n\n将删除 {Today:yyyy-MM-dd} 的打卡记录，{effect}。",
+                    "撤销今日打卡", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (confirm != MessageBoxResult.Yes) return;
+                var ok = Duty.UndoCheckIn(Today);
+                ReloadDraft();
+                BuildAll();
+                Info(ok ? "已撤销今天的打卡" + (todayCheckIn.Points > 0 ? "，并已扣回对应积分。" : "。") : "今天没有可撤销的打卡记录。");
+            }));
+        }
         return panel;
     }
 
@@ -373,9 +415,11 @@ public partial class DutyWindow : Window
 
     private void RebuildSetupTab()
     {
+        var viewState = CaptureView(SetupScroll);
         SetupHost.Children.Clear();
         SetupHost.Children.Add(BuildTasksCard());
         SetupHost.Children.Add(BuildGroupsCard());
+        RestoreView(SetupScroll, viewState);
     }
 
     private FrameworkElement BuildTasksCard()
@@ -411,12 +455,14 @@ public partial class DutyWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var nameBox = Input(task.Name, 130);
+            nameBox.Tag = $"task-name:{task.Id}";
             nameBox.LostFocus += (_, _) => CommitTask(task, nameBox, null, null, null);
             nameBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitTask(task, nameBox, null, null, null); e.Handled = true; } };
             Grid.SetColumn(nameBox, 0);
             row.Children.Add(nameBox);
 
             var categoryBox = new ComboBox { Width = 88, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            categoryBox.Tag = $"task-cat:{task.Id}";
             foreach (var category in new[] { "卫生", "值周", "班委", "课代表", "其他" }) categoryBox.Items.Add(category);
             categoryBox.SelectedItem = string.IsNullOrWhiteSpace(task.Category) ? "其他" : task.Category;
             categoryBox.SelectionChanged += (_, _) => CommitTask(task, null, categoryBox, null, null);
@@ -424,6 +470,7 @@ public partial class DutyWindow : Window
             row.Children.Add(categoryBox);
 
             var countBox = Input(task.RequiredCount.ToString(), 44);
+            countBox.Tag = $"task-count:{task.Id}";
             countBox.ToolTip = "每组需要几人；0 = 停用";
             countBox.LostFocus += (_, _) => CommitTask(task, null, null, countBox, null);
             countBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitTask(task, null, null, countBox, null); e.Handled = true; } };
@@ -431,6 +478,7 @@ public partial class DutyWindow : Window
             row.Children.Add(countBox);
 
             var noteBox = Input(task.Note, 160);
+            noteBox.Tag = $"task-note:{task.Id}";
             noteBox.Margin = new Thickness(8, 0, 8, 0);
             noteBox.ToolTip = "说明（可留空）";
             noteBox.LostFocus += (_, _) => CommitTask(task, null, null, null, noteBox);
@@ -570,10 +618,15 @@ public partial class DutyWindow : Window
             SaveDraft();
             RebuildSetupTab();
         }));
-        if (_draft.AssignmentMode == DutyAssignmentMode.AutoByOrder && _draft.Groups.Count > 1)
+        // “同步复制第 1 组分配”只在“每组各自固定”模式有意义（自动分配模式下服务不使用组内分配）
+        if (_draft.AssignmentMode == DutyAssignmentMode.FixedPerGroup && _draft.Groups.Count > 1)
         {
             autoPanel.Children.Add(Btn("用第 1 组分配同步所有组", () =>
             {
+                var confirm = MessageBox.Show(
+                    "将用第 1 组的岗位分配覆盖其它所有组的组内分配（不影响成员名单、不影响“所有组共用自动分配”模式）。\n\n确定继续吗？",
+                    "同步分配", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (confirm != MessageBoxResult.Yes) return;
                 var first = _draft.Groups[0];
                 foreach (var group in _draft.Groups.Skip(1))
                     group.Assignments = first.Assignments.Select(a => a.Clone()).ToList();
@@ -607,6 +660,7 @@ public partial class DutyWindow : Window
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var nameBox = Input(group.Name, 108);
+        nameBox.Tag = $"group-name:{group.Id}";
         nameBox.LostFocus += (_, _) =>
         {
             var name = nameBox.Text.Trim();
@@ -643,7 +697,12 @@ public partial class DutyWindow : Window
         Grid.SetColumn(ops, 2);
         header.Children.Add(ops);
         stack.Children.Add(header);
-        stack.Children.Add(Hint("组内任务分配（一个岗位可安排多人；允许一人多岗）："));
+        // “所有组共用自动分配”模式下不展示/编辑组内固定分配：服务按“任务顺序 → 组员顺序”自动计算
+        var autoMode = _draft.AssignmentMode == DutyAssignmentMode.AutoByOrder;
+        if (autoMode)
+            stack.Children.Add(Warn("当前为“所有组共用自动分配”：按任务顺序 → 组员顺序自动排班（成员不足时一人多岗），不需要逐组手动分配。若要逐组指定岗位成员，请把上方切回“每组各自固定”。"));
+        else
+            stack.Children.Add(Hint("组内任务分配（一个岗位可安排多人；允许一人多岗）："));
 
         var tasks = _draft.Tasks.Where(t => t.RequiredCount > 0).OrderBy(t => t.Sort).ToList();
         foreach (var task in tasks)
@@ -681,7 +740,7 @@ public partial class DutyWindow : Window
             });
             Grid.SetColumn(pick, 2);
             row.Children.Add(pick);
-            stack.Children.Add(row);
+            if (!autoMode) stack.Children.Add(row);
         }
 
         // 自动分配本组
@@ -693,7 +752,7 @@ public partial class DutyWindow : Window
         });
         auto.HorizontalAlignment = HorizontalAlignment.Left;
         auto.Margin = new Thickness(0, 6, 0, 4);
-        stack.Children.Add(auto);
+        if (!autoMode) stack.Children.Add(auto);
 
         // 未分配提示：优先用 core-roster 的 DutyService.CheckAssignments（中文 Summary）
         try
@@ -786,9 +845,11 @@ public partial class DutyWindow : Window
 
     private void RebuildRolesTab()
     {
+        var viewState = CaptureView(RolesScroll);
         RolesHost.Children.Clear();
         RolesHost.Children.Add(BuildCommitteeCard());
         RolesHost.Children.Add(BuildSubjectRepCard());
+        RestoreView(RolesScroll, viewState);
     }
 
     private FrameworkElement BuildCommitteeCard()
@@ -874,6 +935,8 @@ public partial class DutyWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var typeBox = Input(isCommittee ? committee!.Type : subject!.Subject, 130);
+        var roleTag = isCommittee ? "c:" + committee!.Type : "s:" + subject!.Subject;
+        typeBox.Tag = $"role-type:{roleTag}";
         typeBox.LostFocus += (_, _) => CommitRole(committee, subject, typeBox, null);
         typeBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitRole(committee, subject, typeBox, null); e.Handled = true; } };
         Grid.SetColumn(typeBox, 0);
@@ -881,6 +944,7 @@ public partial class DutyWindow : Window
 
         var count = isCommittee ? committee!.Count : subject!.Count;
         var countBox = Input(count.ToString(), 44);
+        countBox.Tag = $"role-count:{roleTag}";
         countBox.ToolTip = "人数 0~4";
         countBox.LostFocus += (_, _) => CommitRole(committee, subject, null, countBox);
         countBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { CommitRole(committee, subject, null, countBox); e.Handled = true; } };
@@ -951,6 +1015,7 @@ public partial class DutyWindow : Window
 
     private void RebuildHistoryTab()
     {
+        var viewState = CaptureView(HistoryScroll);
         HistoryHost.Children.Clear();
 
         var setupCard = Card(Text("首次配置", "DutyCardTitle"));
@@ -971,7 +1036,8 @@ public partial class DutyWindow : Window
         HistoryHost.Children.Add(setupCard);
 
         // 周覆盖
-        var overrideCard = Card(Text("周覆盖记录（换组 / 暂停）", "DutyCardTitle"));
+        var isDaily = _draft.Mode == DutyMode.Daily;
+        var overrideCard = Card(Text(isDaily ? "每日覆盖记录（换组 / 暂停当天）" : "周覆盖记录（换组 / 暂停）", "DutyCardTitle"));
         var overrideStack = (StackPanel)overrideCard.Child;
         var overrides = _draft.WeekOverrides
             .Where(w => w.Paused || !string.IsNullOrWhiteSpace(w.GroupId))
@@ -989,7 +1055,7 @@ public partial class DutyWindow : Window
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var date = Text($"{item.WeekMonday:yyyy-MM-dd} 起那周", medium: true);
+                var date = Text(isDaily ? $"{item.WeekMonday:yyyy-MM-dd}（当天）" : $"{item.WeekMonday:yyyy-MM-dd} 起那周", medium: true);
                 date.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(date, 0);
                 row.Children.Add(date);
@@ -1041,6 +1107,71 @@ public partial class DutyWindow : Window
             "v1.4 按用户要求不做打印 / CSV 导出；需要发班级群时使用顶部“复制本周文本”。\n" +
             "值日/值周提醒为可选功能（默认关闭），可在「设置 → 值日与轮值」开启。"));
         HistoryHost.Children.Add(noteCard);
+        RestoreView(HistoryScroll, viewState);
+    }
+
+    // =========================================================================
+    // 重建页签时保留滚动位置与焦点
+    // =========================================================================
+
+    private sealed class ViewState
+    {
+        public double Offset { get; init; }
+        public string? FocusTag { get; init; }
+        public int Caret { get; init; }
+    }
+
+    /// <summary>在清空/重建页签内容之前，记录滚动位置与当前获得焦点的输入控件（按 Tag 识别）。</summary>
+    private static ViewState CaptureView(ScrollViewer? scroll)
+    {
+        var focused = Keyboard.FocusedElement as FrameworkElement;
+        return new ViewState
+        {
+            Offset = scroll?.VerticalOffset ?? 0,
+            FocusTag = focused?.Tag as string,
+            Caret = focused is TextBox textBox ? textBox.CaretIndex : 0
+        };
+    }
+
+    /// <summary>重建后等布局完成再恢复滚动位置；若之前焦点在带 Tag 的输入框上，也重新聚焦并还原光标。</summary>
+    private void RestoreView(ScrollViewer? scroll, ViewState state)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                if (scroll is not null && state.Offset > 0)
+                    scroll.ScrollToVerticalOffset(state.Offset);
+                if (!string.IsNullOrEmpty(state.FocusTag))
+                {
+                    var target = FindByTag(this, state.FocusTag!);
+                    if (target is not null)
+                    {
+                        target.Focus();
+                        if (target is TextBox textBox)
+                            textBox.CaretIndex = Math.Min(state.Caret, textBox.Text.Length);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("恢复值日窗口滚动位置/焦点失败：" + ex.Message);
+            }
+        }), DispatcherPriority.Loaded);
+    }
+
+    private static FrameworkElement? FindByTag(DependencyObject root, string tag)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement element && string.Equals(element.Tag as string, tag, StringComparison.Ordinal))
+                return element;
+            var found = FindByTag(child, tag);
+            if (found is not null) return found;
+        }
+        return null;
     }
 
     // =========================================================================

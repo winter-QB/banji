@@ -30,6 +30,13 @@ public sealed class AiService : IAiService, IDisposable
 {
     private static readonly HttpClient Http = CreateHttpClient();
 
+    // v1.15：下载超时参数。总时长上限覆盖“下载 + 等待响应 + 写入”；读取空闲超时防止连接假死时无限等待。
+    private static readonly TimeSpan DownloadOverallTimeout = TimeSpan.FromHours(3);
+    private static readonly TimeSpan DownloadResponseHeadersTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan DownloadReadIdleTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>启动时自动清理超过 72 小时的残留 .part（更近的保留给断点续传；也可在模型管理页手动清理）。</summary>
+    public static readonly TimeSpan AutoCleanupPartMaxAge = TimeSpan.FromHours(72);
+
     private readonly ISettingsService _settings;
     private readonly List<AiModelOption> _options;
     private readonly object _gate = new();
@@ -38,6 +45,8 @@ public sealed class AiService : IAiService, IDisposable
     private readonly SemaphoreSlim _generateLock = new(1, 1);
     private readonly SemaphoreSlim _downloadLock = new(1, 1);
     private int _unloadEpoch;
+    /// <summary>v1.15：已卸载权重后台释放任务的链；<see cref="WaitForWeightsReleaseAsync"/> 等待它完成。</summary>
+    private Task _releaseChain = Task.CompletedTask;
     private readonly Queue<string> _quipCache = new();
     /// <summary>v1.4：值日场景专用台词缓存（优先给“放学后/值日提醒”场景）。</summary>
     private readonly Queue<string> _dutyQuipCache = new();
@@ -70,6 +79,20 @@ public sealed class AiService : IAiService, IDisposable
         {
             Log.Warn("创建 AI 模型目录失败（稍后下载会重试）：" + ex.Message);
         }
+
+        // v1.15：启动时清理超过 72 小时的残留 .part；更近的保留用于断点续传（模型管理页也可手动清理）。
+        try
+        {
+            var cleaned = CleanupStaleParts(AutoCleanupPartMaxAge);
+            if (cleaned > 0) Log.Info($"AI 模型目录：启动时清理了 {cleaned} 个过期残留 .part 文件");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("清理过期 AI 模型残留文件失败（已忽略）：" + ex.Message);
+        }
+
+        // v1.15：旧版 settings.json 里的明文 API Key 迁移为 Windows DPAPI 密文（dpapi:<base64>）并立即落盘。
+        TryMigrateApiKeyToProtectedStorage();
 
         try { AppDomain.CurrentDomain.ProcessExit += OnProcessExit; }
         catch { /* ignore */ }
@@ -130,7 +153,8 @@ public sealed class AiService : IAiService, IDisposable
         {
             if (option is null || string.IsNullOrWhiteSpace(option.FileName)) return false;
             var path = AiModelCatalog.GetModelPath(ModelDirectory, option);
-            return File.Exists(path) && new FileInfo(path).Length > AiModelCatalog.MinGgufSizeBytes;
+            // v1.15：与 ValidateGgufFile 统一为 ≥ 10 MiB 边界
+            return AiModelCatalog.IsUsableModelFile(path);
         }
         catch
         {
@@ -143,6 +167,14 @@ public sealed class AiService : IAiService, IDisposable
         => option is null || string.IsNullOrWhiteSpace(option.FileName)
             ? ModelDirectory
             : AiModelCatalog.GetModelPath(ModelDirectory, option);
+
+    /// <summary>v1.15：清理模型目录里超过 <paramref name="maxAge"/> 的残留 .part，返回删除数量（UI「清理残留」用 0 清理全部）。</summary>
+    public int CleanupStaleParts(TimeSpan maxAge)
+    {
+        var cleaned = AiModelCatalog.CleanupStaleParts(ModelDirectory, maxAge);
+        if (cleaned > 0) Log.Info($"AI 模型目录：已清理 {cleaned} 个残留 .part 文件");
+        return cleaned;
+    }
 
     // =========================================================================
     // 模型加载 / 卸载 / 自动加载
@@ -273,7 +305,8 @@ public sealed class AiService : IAiService, IDisposable
             }
             ClearQuipCache();
 
-            try { old?.Dispose(); } catch (Exception ex) { Log.Warn("释放旧模型失败：" + ex.Message); }
+            // v1.15：旧权重释放与 Unload 走同一条“等生成锁后 Dispose”的路径（不阻塞加载返回）。
+            if (old is not null) ReleaseWeights(old);
 
             // 记住当前模型，下次启动可自动加载
             UpdateSettingsSafe(x =>
@@ -334,28 +367,63 @@ public sealed class AiService : IAiService, IDisposable
         else
         {
             // 若正好在推理，必须等推理真正结束再释放，避免访问已释放的原生句柄（不能超时后强行 Dispose）。
-            if (_generateLock.Wait(0))
-            {
-                try { old.Dispose(); } catch (Exception ex) { Log.Warn("释放 AI 模型失败：" + ex.Message); }
-                finally { _generateLock.Release(); }
-            }
-            else
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await _generateLock.WaitAsync().ConfigureAwait(false);
-                        try { old.Dispose(); } catch (Exception ex) { Log.Warn("后台释放 AI 模型失败：" + ex.Message); }
-                        finally { _generateLock.Release(); }
-                    }
-                    catch (Exception ex) { Log.Warn("后台等待生成锁失败：" + ex.Message); }
-                });
-            }
+            ReleaseWeights(old);
             Log.Info("AI 模型已卸载，内存已释放");
         }
 
         RaiseStatusChanged();
+    }
+
+    /// <summary>
+    /// v1.15：等待所有已卸载权重的后台释放完成（正在推理时会等这次推理结束）。
+    /// 删除/覆盖模型文件前调用，调用方不需要自己轮询；任何释放失败都已在后台记录，不会抛出。
+    /// </summary>
+    public async Task WaitForWeightsReleaseAsync()
+    {
+        while (true)
+        {
+            Task pending;
+            lock (_gate) pending = _releaseChain;
+            try { await pending.ConfigureAwait(false); }
+            catch { /* 释放任务内部已捕获并记录日志 */ }
+            lock (_gate)
+            {
+                if (ReferenceEquals(pending, _releaseChain)) return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// v1.15：释放权重（Unload 与 LoadModelAsync 替换旧模型共用）。
+    /// 生成锁空闲时立即 Dispose；若正在推理，排到后台等这次推理结束再 Dispose，不阻塞调用方。
+    /// 等待释放的调用方可使用 <see cref="WaitForWeightsReleaseAsync"/>。
+    /// </summary>
+    private void ReleaseWeights(LLamaWeights weights)
+    {
+        if (_generateLock.Wait(0))
+        {
+            try { weights.Dispose(); }
+            catch (Exception ex) { Log.Warn("释放 AI 模型失败：" + ex.Message); }
+            finally { try { _generateLock.Release(); } catch { /* ignore */ } }
+            return;
+        }
+
+        // 推理进行中：等生成锁释放后再 Dispose（不能超时后强行释放，否则推理线程会访问已释放的原生句柄）。
+        var release = Task.Run(async () =>
+        {
+            try
+            {
+                await _generateLock.WaitAsync().ConfigureAwait(false);
+                try { weights.Dispose(); }
+                catch (Exception ex) { Log.Warn("后台释放 AI 模型失败：" + ex.Message); }
+                finally { try { _generateLock.Release(); } catch { /* ignore */ } }
+            }
+            catch (Exception ex) { Log.Warn("后台等待生成锁失败：" + ex.Message); }
+        });
+        lock (_gate)
+        {
+            _releaseChain = Task.WhenAll(_releaseChain, release);
+        }
     }
 
     public void TryAutoLoad()
@@ -399,25 +467,36 @@ public sealed class AiService : IAiService, IDisposable
     // 模型下载（流式 + 断点续传）
     // =========================================================================
 
+    /// <summary>
+    /// v1.15：保留原签名给既有调用者（如命令行 QA）。返回 true 只代表“下载并通过校验”，
+    /// 不代表自动加载成功；需要区分时请用 <see cref="DownloadModelWithResultAsync"/>。
+    /// </summary>
     public async Task<bool> DownloadModelAsync(AiModelOption option, CancellationToken cancellationToken = default)
+        => (await DownloadModelWithResultAsync(option, cancellationToken).ConfigureAwait(false)).DownloadSucceeded;
+
+    public async Task<AiDownloadResult> DownloadModelWithResultAsync(AiModelOption option,
+        CancellationToken cancellationToken = default)
     {
+        static AiDownloadResult Fail(string message, string? path = null)
+            => new() { Outcome = AiDownloadOutcome.Failed, Message = message, ModelPath = path };
+
         if (option is null)
         {
             Log.Warn("AI 模型下载失败：模型选项为空");
-            return false;
+            return Fail("下载失败：模型选项为空");
         }
         if (string.IsNullOrWhiteSpace(option.Url) || string.IsNullOrWhiteSpace(option.FileName))
         {
             Log.Warn($"AI 模型下载失败：模型 {option.Id} 缺少下载地址或文件名");
             RaiseDownloadProgress(0, 0, "下载失败：模型配置不完整");
-            return false;
+            return Fail("下载失败：模型配置不完整");
         }
         if (!Uri.TryCreate(option.Url, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             Log.Warn($"AI 模型下载失败：下载地址不合法（{option.Url}）");
             RaiseDownloadProgress(0, 0, "下载失败：下载地址不合法");
-            return false;
+            return Fail("下载失败：下载地址不合法");
         }
 
         string targetPath;
@@ -430,7 +509,7 @@ public sealed class AiService : IAiService, IDisposable
         {
             Log.Error("AI 模型下载失败：无法创建模型目录", ex);
             RaiseDownloadProgress(0, 0, "下载失败：无法创建模型目录");
-            return false;
+            return Fail("下载失败：无法创建模型目录");
         }
 
         var partPath = targetPath + ".part";
@@ -441,12 +520,12 @@ public sealed class AiService : IAiService, IDisposable
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return new AiDownloadResult { Outcome = AiDownloadOutcome.Canceled, Message = "下载已取消", ModelPath = targetPath };
         }
         if (!acquired)
         {
             Log.Warn("AI 模型下载：已有另一个下载任务在进行，忽略本次请求");
-            return false;
+            return Fail("已有另一个下载任务在进行");
         }
 
         try
@@ -455,12 +534,13 @@ public sealed class AiService : IAiService, IDisposable
             var result = await DownloadCoreAsync(option, uri, targetPath, partPath, cancellationToken).ConfigureAwait(false);
             if (!result)
             {
-                // 失败/取消时保留 .part 以便下次断点续传；仅当文件被判定损坏时 DownloadCoreAsync 会自行清理
-                return false;
+                // 失败/取消时保留 .part 以便下次断点续传；仅当文件被判定损坏/校验不合格时 DownloadCoreAsync 会自行清理
+                return Fail("模型下载未完成", null);
             }
 
-            RaiseDownloadProgress(new FileInfo(targetPath).Length, new FileInfo(targetPath).Length, "已完成");
-            Log.Info($"AI 模型下载完成：{option.Name}（{AiModelCatalog.FormatSize(new FileInfo(targetPath).Length)}）");
+            var finalSize = GetFileLengthSafe(targetPath);
+            RaiseDownloadProgress(finalSize, finalSize, "已完成");
+            Log.Info($"AI 模型下载完成：{option.Name}（{AiModelCatalog.FormatSize(finalSize)}）");
 
             UpdateSettingsSafe(x =>
             {
@@ -472,19 +552,34 @@ public sealed class AiService : IAiService, IDisposable
             // 下载完成后自动加载（取消令牌已不适用，避免用户取消下载连带取消加载）
             var loaded = await LoadModelAsync(targetPath, CancellationToken.None).ConfigureAwait(false);
             Log.Info($"AI 下载后自动加载结果：{(loaded ? "成功" : "失败")}");
-            return true;
+            // v1.15：下载成功与自动加载结果分开返回，UI 不再把“下载完成但加载失败”误报成加载成功。
+            return loaded
+                ? new AiDownloadResult
+                {
+                    Outcome = AiDownloadOutcome.DownloadedAndLoaded, ModelPath = targetPath,
+                    Message = "下载完成并已加载"
+                }
+                : new AiDownloadResult
+                {
+                    Outcome = AiDownloadOutcome.DownloadedButLoadFailed, ModelPath = targetPath,
+                    Message = "下载完成，但自动加载失败，请在卡片上点「加载」重试"
+                };
         }
         catch (OperationCanceledException)
         {
             Log.Info("AI 模型下载已取消（已保留 .part，可断点续传）");
             RaiseDownloadProgress(GetFileLengthSafe(partPath), option.SizeBytes, "已取消");
-            return false;
+            return new AiDownloadResult
+            {
+                Outcome = AiDownloadOutcome.Canceled, Message = "下载已取消（可继续下载断点续传）", ModelPath = targetPath
+            };
         }
         catch (Exception ex)
         {
             Log.Error($"AI 模型下载失败：{option.Name}", ex);
-            RaiseDownloadProgress(GetFileLengthSafe(partPath), option.SizeBytes, "下载失败：" + ShortMessage(ex));
-            return false;
+            var message = "下载失败：" + ShortMessage(ex);
+            RaiseDownloadProgress(GetFileLengthSafe(partPath), option.SizeBytes, message);
+            return Fail(message);
         }
         finally
         {
@@ -498,148 +593,193 @@ public sealed class AiService : IAiService, IDisposable
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var existing = GetFileLengthSafe(partPath);
-            if (existing > 0 && option.SizeBytes > 0 && existing > option.SizeBytes + 1024 * 1024)
+            var optionTolerance = AiModelCatalog.GetSizeTolerance(option.SizeBytes);
+            if (existing > 0 && option.SizeBytes > 0 && existing > option.SizeBytes + optionTolerance)
             {
                 // .part 比预期还大，肯定不可信，重新下载
                 TryDeleteFile(partPath);
                 existing = 0;
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("ClassPilot/1.2.0 (Windows; classroom pet; GGUF downloader)");
-            if (existing > 0)
+            // 单次尝试的总时长上限（与用户取消令牌链接）：即使服务器持续缓慢吐数据，也不会无限下载。
+            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attemptCts.CancelAfter(DownloadOverallTimeout);
+            var ct = attemptCts.Token;
+            try
             {
-                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
-                Log.Info($"AI 模型断点续传：从 {AiModelCatalog.FormatSize(existing)} 处继续（可能的总大小 {option.SizeText}）");
-            }
-
-            RaiseDownloadProgress(existing, option.SizeBytes, existing > 0 ? "准备中（断点续传）" : "准备中");
-
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing > 0)
-            {
-                var remoteTotal = ParseTotalBytes(response, 0);
-                if (remoteTotal > 0 && existing >= remoteTotal)
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                request.Headers.UserAgent.ParseAdd("ClassPilot/1.2.0 (Windows; classroom pet; GGUF downloader)");
+                // 下载的是二进制模型文件：禁止内容编码，否则 Content-Length 可能是压缩后长度，不能用于完整性校验。
+                request.Headers.AcceptEncoding.ParseAdd("identity");
+                if (existing > 0)
                 {
-                    // .part 已经完整，直接进入校验/落盘
-                    Log.Info("AI 模型下载：服务器返回 416，但本地 .part 已达到总大小，按完整文件处理");
-                    return await FinalizeDownloadAsync(option, partPath, targetPath, remoteTotal, cancellationToken)
-                        .ConfigureAwait(false);
+                    request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+                    Log.Info($"AI 模型断点续传：从 {AiModelCatalog.FormatSize(existing)} 处继续（可能的总大小 {option.SizeText}）");
                 }
-                Log.Warn("AI 模型下载：服务器拒绝断点续传（416），删除 .part 后重试完整下载");
-                TryDeleteFile(partPath);
-                continue;
-            }
 
-            if (!response.IsSuccessStatusCode)
-            {
-                Log.Error($"AI 模型下载 HTTP 失败：{(int)response.StatusCode} {response.ReasonPhrase}（{uri}）");
-                RaiseDownloadProgress(existing, option.SizeBytes, $"下载失败：HTTP {(int)response.StatusCode}");
-                return false;
-            }
+                RaiseDownloadProgress(existing, option.SizeBytes, existing > 0 ? "准备中（断点续传）" : "准备中");
 
-            var isResume = response.StatusCode == HttpStatusCode.PartialContent && existing > 0;
-            var startOffset = isResume ? existing : 0;
-            if (!isResume) existing = 0;
+                // 等待响应头也有独立超时（默认 60 秒），避免服务器接受连接后一直不返回。
+                using var response = await SendDownloadRequestAsync(request, ct).ConfigureAwait(false);
 
-            long total;
-            if (isResume)
-            {
-                total = ParseTotalBytes(response, startOffset + (response.Content.Headers.ContentLength ?? 0));
-            }
-            else
-            {
-                total = response.Content.Headers.ContentLength ?? option.SizeBytes;
-            }
-            if (total <= 0) total = option.SizeBytes;
-
-            var mode = isResume && File.Exists(partPath) ? FileMode.Append : FileMode.Create;
-            await using var fileStream = new FileStream(partPath, mode, FileAccess.Write, FileShare.None,
-                1024 * 128, useAsync: true);
-
-            await using var network = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var buffer = new byte[1024 * 128];
-            var received = startOffset;
-            var sw = Stopwatch.StartNew();
-            var lastReport = TimeSpan.Zero;
-            long lastBytes = received;
-            long lastUiReport = 0;
-
-            RaiseDownloadProgress(received, total, "下载中");
-
-            while (true)
-            {
-                var read = await network.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
-                    .ConfigureAwait(false);
-                if (read <= 0) break;
-
-                await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                received += read;
-
-                var now = sw.Elapsed;
-                if ((now - lastReport).TotalMilliseconds >= 200)
+                if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existing > 0)
                 {
-                    var speedMb = lastReport.TotalSeconds > 0
-                        ? (received - lastBytes) / (now - lastReport).TotalSeconds / (1024.0 * 1024.0)
-                        : 0;
-                    lastReport = now;
-                    lastBytes = received;
-                    RaiseDownloadProgress(received, total, $"下载中 {speedMb:0.0} MB/s");
-                    lastUiReport = received;
+                    var remoteTotal = ParseTotalBytes(response, 0);
+                    if (remoteTotal > 0 && existing == remoteTotal)
+                    {
+                        // .part 已经完整，直接进入校验/落盘
+                        Log.Info("AI 模型下载：服务器返回 416，但本地 .part 已达到总大小，按完整文件处理");
+                        return await FinalizeDownloadAsync(option, partPath, targetPath, remoteTotal, ct)
+                            .ConfigureAwait(false);
+                    }
+                    Log.Warn("AI 模型下载：服务器拒绝断点续传（416），删除 .part 后重试完整下载");
+                    TryDeleteFile(partPath);
+                    continue;
                 }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    Log.Error($"AI 模型下载 HTTP 失败：{(int)response.StatusCode} {response.ReasonPhrase}（{uri}）");
+                    RaiseDownloadProgress(existing, option.SizeBytes, $"下载失败：HTTP {(int)response.StatusCode}");
+                    return false;
+                }
+
+                var isResume = response.StatusCode == HttpStatusCode.PartialContent && existing > 0;
+                var startOffset = isResume ? existing : 0;
+                if (!isResume) existing = 0;
+
+                // 服务器声明的总大小（Content-Length / Content-Range）；拿不到时为 0，改用选项里的近似体积 + 容差校验。
+                long serverTotal;
+                if (isResume)
+                {
+                    serverTotal = ParseTotalBytes(response, startOffset + (response.Content.Headers.ContentLength ?? 0));
+                }
+                else
+                {
+                    serverTotal = response.Content.Headers.ContentLength ?? 0;
+                }
+                if (serverTotal <= 0) serverTotal = 0;
+                var progressTotal = serverTotal > 0 ? serverTotal : option.SizeBytes;
+
+                var mode = isResume && File.Exists(partPath) ? FileMode.Append : FileMode.Create;
+                long finalSize;
+                var sw = Stopwatch.StartNew();
+                await using (var fileStream = new FileStream(partPath, mode, FileAccess.Write, FileShare.None,
+                                 1024 * 128, useAsync: true))
+                {
+                    await using var network = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                    var buffer = new byte[1024 * 128];
+                    var received = startOffset;
+                    var lastReport = TimeSpan.Zero;
+                    long lastBytes = received;
+
+                    RaiseDownloadProgress(received, progressTotal, "下载中");
+
+                    while (true)
+                    {
+                        // 读取空闲超时：60 秒没有新数据视为连接假死；用户取消/总时长超时由外层 ct 触发。
+                        var read = await ReadWithIdleTimeoutAsync(network, buffer, DownloadReadIdleTimeout, ct)
+                            .ConfigureAwait(false);
+                        if (read <= 0) break;
+
+                        await fileStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        received += read;
+
+                        var now = sw.Elapsed;
+                        if ((now - lastReport).TotalMilliseconds >= 200)
+                        {
+                            var speedMb = lastReport.TotalSeconds > 0
+                                ? (received - lastBytes) / (now - lastReport).TotalSeconds / (1024.0 * 1024.0)
+                                : 0;
+                            lastReport = now;
+                            lastBytes = received;
+                            RaiseDownloadProgress(received, progressTotal, $"下载中 {speedMb:0.0} MB/s");
+                        }
+                    }
+
+                    await fileStream.FlushAsync(ct).ConfigureAwait(false);
+                    sw.Stop();
+                    finalSize = GetFileLengthSafe(partPath);
+                }
+                // 写入流已离开 using 作用域并释放，FinalizeDownloadAsync 移动/复制 .part 时不会“文件正被占用”。
+
+                var incomplete = serverTotal > 0
+                    ? finalSize < serverTotal
+                    : (option.SizeBytes > 0 && finalSize < option.SizeBytes - optionTolerance);
+                if (incomplete)
+                {
+                    Log.Warn($"AI 模型下载不完整：已收到 {finalSize} / {progressTotal} 字节，保留 .part 以便续传");
+                    RaiseDownloadProgress(finalSize, progressTotal, "下载不完整（已保留进度，可继续下载）");
+                    if (attempt == 0) continue; // 再来一次（会走续传）
+                    return false;
+                }
+                if (!AiModelCatalog.HasMinimumGgufSize(finalSize))
+                {
+                    Log.Error($"AI 模型下载失败：文件只有 {finalSize} 字节（不足 10 MiB），已删除 .part");
+                    TryDeleteFile(partPath);
+                    RaiseDownloadProgress(0, progressTotal, "下载失败：文件不完整");
+                    return false;
+                }
+
+                var avgSpeed = finalSize / Math.Max(0.001, sw.Elapsed.TotalSeconds) / (1024.0 * 1024.0);
+                Log.Info($"AI 模型下载数据接收完成：{AiModelCatalog.FormatSize(finalSize)}，平均 {avgSpeed:0.0} MB/s，耗时 {sw.Elapsed.TotalSeconds:0.0}s");
+                return await FinalizeDownloadAsync(option, partPath, targetPath, serverTotal, ct).ConfigureAwait(false);
             }
-
-            await fileStream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            sw.Stop();
-            // 必须先释放写入流，否则 FinalizeDownloadAsync 移动/复制 .part 时会报“文件正被占用”。
-            await fileStream.DisposeAsync().ConfigureAwait(false);
-
-            var finalSize = GetFileLengthSafe(partPath);
-            if (total > 0 && finalSize < total)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                Log.Warn($"AI 模型下载不完整：已收到 {finalSize} / {total} 字节，保留 .part 以便续传");
-                RaiseDownloadProgress(finalSize, total, "下载中（连接中断）");
-                if (attempt == 0) continue; // 再来一次（会走续传）
+                // 用户没有取消 → 是总时长超时（attemptCts）。保留 .part 供稍后续传。
+                Log.Warn($"AI 模型下载超时（单次总时长超过 {DownloadOverallTimeout.TotalHours:0} 小时），保留 .part 以便续传");
+                RaiseDownloadProgress(GetFileLengthSafe(partPath), option.SizeBytes, "下载超时（已保留进度，可继续下载）");
                 return false;
             }
-            if (finalSize <= AiModelCatalog.MinGgufSizeBytes)
+            catch (TimeoutException ex)
             {
-                Log.Error($"AI 模型下载失败：文件只有 {finalSize} 字节，已删除");
-                TryDeleteFile(partPath);
-                RaiseDownloadProgress(0, total, "下载失败：文件不完整");
+                Log.Warn("AI 模型下载超时：" + ex.Message);
+                RaiseDownloadProgress(GetFileLengthSafe(partPath), option.SizeBytes, "下载超时（已保留进度，可继续下载）");
+                if (attempt == 0) continue; // 响应头/读取短暂卡顿：续传重试一次
                 return false;
             }
-
-            var avgSpeed = finalSize / Math.Max(0.001, sw.Elapsed.TotalSeconds) / (1024.0 * 1024.0);
-            Log.Info($"AI 模型下载数据接收完成：{AiModelCatalog.FormatSize(finalSize)}，平均 {avgSpeed:0.0} MB/s，耗时 {sw.Elapsed.TotalSeconds:0.0}s");
-            return await FinalizeDownloadAsync(option, partPath, targetPath, total > 0 ? total : finalSize, cancellationToken)
-                .ConfigureAwait(false);
+            catch (HttpRequestException ex) when (attempt == 0)
+            {
+                Log.Warn("AI 模型下载网络错误，将续传重试一次：" + ShortMessage(ex));
+            }
         }
 
         return false;
     }
 
     private async Task<bool> FinalizeDownloadAsync(AiModelOption option, string partPath, string targetPath,
-        long totalBytes, CancellationToken cancellationToken)
+        long serverTotalBytes, CancellationToken cancellationToken)
     {
         var partSize = GetFileLengthSafe(partPath);
-        if (totalBytes > 0 && partSize != totalBytes)
+        var expectedTotal = serverTotalBytes > 0 ? serverTotalBytes : option.SizeBytes;
+        RaiseDownloadProgress(partSize, expectedTotal, "校验中");
+
+        // v1.15：大小校验（服务器总长必须精确一致；只有近似体积时按容差）→ 不合格删除 .part 并失败。
+        if (!AiModelCatalog.ValidateDownloadedSize(partSize, serverTotalBytes, option.SizeBytes, out var sizeReason))
         {
-            Log.Warn($"AI 模型下载校验失败：期望 {totalBytes} 字节，实际 {partSize} 字节（保留 .part 以便续传）");
-            RaiseDownloadProgress(partSize, totalBytes, "下载中（等待续传）");
+            Log.Warn($"AI 模型下载校验失败：{sizeReason}（已删除 .part）");
+            TryDeleteFile(partPath);
+            RaiseDownloadProgress(0, expectedTotal, "下载失败：" + sizeReason);
             return false;
         }
 
-        RaiseDownloadProgress(partSize, totalBytes, "校验中");
+        // v1.15：GGUF 魔数校验（前 4 字节必须是 ASCII "GGUF"）→ 不合格删除 .part（例如下载源返回了错误页）。
+        if (!AiModelCatalog.HasGgufMagic(partPath))
+        {
+            Log.Warn($"AI 模型下载校验失败：文件头不是 GGUF 魔数（{partSize} 字节，已删除 .part）");
+            TryDeleteFile(partPath);
+            RaiseDownloadProgress(0, expectedTotal, "下载失败：文件头校验未通过，不是有效的 GGUF 模型");
+            return false;
+        }
 
-        // 若目标文件正被当前加载的模型内存映射占用，先卸载
+        // 若目标文件正被当前加载的模型内存映射占用，先卸载；等待释放链（含推理中的延迟释放）完成后才覆盖。
         if (string.Equals(LoadedModelPath, targetPath, StringComparison.OrdinalIgnoreCase))
         {
-            Log.Info("AI 模型下载：目标模型正在使用，先卸载再覆盖");
+            Log.Info("AI 模型下载：目标模型正在使用，先卸载并等待权重释放再覆盖");
             Unload();
         }
+        await WaitForWeightsReleaseAsync().ConfigureAwait(false);
 
         try
         {
@@ -657,15 +797,47 @@ public sealed class AiService : IAiService, IDisposable
             catch (Exception ex2)
             {
                 Log.Error("AI 模型文件落盘失败", ex2);
-                RaiseDownloadProgress(partSize, totalBytes, "下载失败：无法写入模型文件");
+                RaiseDownloadProgress(partSize, expectedTotal, "下载失败：无法写入模型文件");
                 return false;
             }
         }
 
         await Task.Yield();
-        RaiseDownloadProgress(totalBytes > 0 ? totalBytes : GetFileLengthSafe(targetPath),
-            totalBytes > 0 ? totalBytes : GetFileLengthSafe(targetPath), "已完成");
+        var finalSize = GetFileLengthSafe(targetPath);
+        RaiseDownloadProgress(finalSize, finalSize, "已完成");
         return true;
+    }
+
+    /// <summary>发送下载请求并等待响应头：响应头超时（默认 60 秒）换算为 <see cref="TimeoutException"/>，用户取消仍抛 OCE。</summary>
+    private static async Task<HttpResponseMessage> SendDownloadRequestAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        using var headersCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headersCts.CancelAfter(DownloadResponseHeadersTimeout);
+        try
+        {
+            return await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headersCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"连接超时（{DownloadResponseHeadersTimeout.TotalSeconds:0} 秒内没有收到服务器响应）");
+        }
+    }
+
+    /// <summary>带空闲超时的读取：<paramref name="idleTimeout"/> 内没有新数据则抛 <see cref="TimeoutException"/>。</summary>
+    private static async Task<int> ReadWithIdleTimeoutAsync(Stream network, byte[] buffer, TimeSpan idleTimeout,
+        CancellationToken ct)
+    {
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idleCts.CancelAfter(idleTimeout);
+        try
+        {
+            return await network.ReadAsync(buffer.AsMemory(0, buffer.Length), idleCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"读取超时（{idleTimeout.TotalSeconds:0} 秒内没有收到新数据）");
+        }
     }
 
     // =========================================================================
@@ -710,7 +882,7 @@ public sealed class AiService : IAiService, IDisposable
             var budget = AiPromptBuilder.ComputePromptBudget((int)context.ContextSize, maxTokens);
             var dynamicContext = TryCaptureDynamicContextBlock();
             if (!string.IsNullOrEmpty(dynamicContext))
-                Log.Info("AI 动态上下文：" + TruncateForLog(dynamicContext));
+                Log.Info($"AI 动态上下文已注入（{dynamicContext.Length} 字，内容不写日志）");
             var prompt = AiPromptBuilder.BuildChatPrompt(history, budget, counter, out var droppedMessages,
                 dynamicContext);
             var promptTokens = counter(prompt);
@@ -743,9 +915,10 @@ public sealed class AiService : IAiService, IDisposable
         catch (OperationCanceledException)
         {
             sw.Stop();
-            Log.Info($"AI 生成已被取消（已生成 {tokenCount} tokens）");
-            var partial = AiTextSanitizer.CleanAssistantText(sb.ToString());
-            return AiTextSanitizer.IsUsableReply(partial) ? partial : null;
+            // v1.15：取消必须向上传播（不吞 OCE），ChatWindow 才能进入“已停止生成”分支；
+            // 已生成的增量已经通过 onDelta 实时交给调用方，不会再从返回值里“假装正常结束”。
+            Log.Info($"AI 生成已被取消（已生成 {tokenCount} tokens，耗时 {sw.Elapsed.TotalSeconds:0.0}s，内容不写日志）");
+            throw;
         }
         catch (Exception ex)
         {
@@ -768,7 +941,8 @@ public sealed class AiService : IAiService, IDisposable
             _lastTokensPerSecond = tps;
             _lastGeneratedTokens = tokenCount;
         }
-        Log.Info($"AI 回复（{tokenCount} tokens / {sw.Elapsed.TotalSeconds:0.0}s，{tps:0.0} tok/s）：{TruncateForLog(text)}");
+        // v1.15：日志只记录长度/耗时/是否为空，不记录用户与模型文本内容（与“聊天不落盘”一致）
+        Log.Info($"AI 回复：{tokenCount} tokens / {sw.Elapsed.TotalSeconds:0.0}s，{tps:0.0} tok/s，{text.Length} 字，{(text.Length == 0 ? "空" : "非空")}（内容不写日志）");
         return AiTextSanitizer.IsUsableReply(text) ? text : null;
     }
 
@@ -832,7 +1006,7 @@ public sealed class AiService : IAiService, IDisposable
         }
         sw.Stop();
         var text = AiTextSanitizer.CleanReply(sb.ToString());
-        Log.Info($"AI 原始生成（{sw.Elapsed.TotalSeconds:0.0}s）：{TruncateForLog(text)}");
+        Log.Info($"AI 原始生成：耗时 {sw.Elapsed.TotalSeconds:0.0}s，{text.Length} 字，{(text.Length == 0 ? "空" : "非空")}（内容不写日志）");
         return text;
     }
 
@@ -889,7 +1063,7 @@ public sealed class AiService : IAiService, IDisposable
         var greeting = AiTextSanitizer.CleanAssistantText(text);
         greeting = AiTextSanitizer.LimitLength(greeting, 60);
         if (!AiTextSanitizer.IsUsableReply(greeting)) return null;
-        Log.Info("AI 开场白：" + greeting);
+        Log.Info($"AI 开场白已生成（{greeting.Length} 字，内容不写日志）");
         return greeting;
     }
 
@@ -931,7 +1105,7 @@ public sealed class AiService : IAiService, IDisposable
                             _quipCache.Enqueue(line);
                         }
                     }
-                    Log.Info($"AI 台词预取成功 {lines.Count} 条：{string.Join(" / ", lines)}");
+                    Log.Info($"AI 台词预取成功 {lines.Count} 条（内容不写日志）");
                 }
                 catch (Exception ex)
                 {
@@ -1004,7 +1178,7 @@ public sealed class AiService : IAiService, IDisposable
                             _dutyQuipCache.Enqueue(line);
                         }
                     }
-                    Log.Info($"AI 值日台词预取成功 {lines.Count} 条：{string.Join(" / ", lines)}");
+                    Log.Info($"AI 值日台词预取成功 {lines.Count} 条（内容不写日志）");
                 }
                 catch (Exception ex)
                 {
@@ -1161,30 +1335,74 @@ public sealed class AiService : IAiService, IDisposable
     }
 
     /// <summary>
-    /// 安全地更新设置：若当前不在 UI 线程，则调度到 UI 线程再改。
-    /// 这样 Settings.Changed 的订阅方（各窗口）可以安全地按 UI 线程假设处理，不会因为 AI 后台任务而跨线程崩溃。
+    /// 安全地更新设置：若当前不在 UI 线程，则调度到 UI 线程再改并立即保存。
+    /// v1.15：改为同步等待 UI 线程写回（最多 3 秒，避免极端同步等待死锁），写回后立即 Settings.Save()，
+    /// 不再用 BeginInvoke 异步排队——否则应用在后台下载/加载完成后马上退出时，设置可能还没写回就丢失。
+    /// 这样 Settings.Changed 的订阅方（各窗口）仍按 UI 线程假设处理，不会因为 AI 后台任务而跨线程崩溃。
     /// </summary>
     private void UpdateSettingsSafe(Action<AppSettings> mutate)
     {
         if (mutate is null) return;
+        void Apply()
+        {
+            try
+            {
+                _settings.Update(mutate);
+                _settings.Save();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("保存 AI 设置失败（不影响当前使用）：" + ex.Message);
+            }
+        }
+
         try
         {
             var app = Application.Current;
             var dispatcher = app?.Dispatcher;
             if (dispatcher is not null && !dispatcher.CheckAccess())
             {
-                dispatcher.BeginInvoke(new Action(() =>
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                 {
-                    try { _settings.Update(mutate); }
-                    catch (Exception ex) { Log.Warn("保存 AI 设置失败（不影响当前使用）：" + ex.Message); }
-                }));
+                    // 应用正在退出：UI 线程已不再处理队列，直接写回并落盘（此时也不再有窗口需要同步刷新）
+                    Apply();
+                    return;
+                }
+
+                var operation = dispatcher.InvokeAsync(Apply);
+                if (operation.Task.Wait(TimeSpan.FromSeconds(3))) return;
+                // 极端情况：UI 线程正同步等待当前后台任务（调用方用了 .GetAwaiter().GetResult()）。
+                // 不能无限等，直接写回并保存；稍后 UI 队列里的 Apply 会以相同内容幂等再执行一次。
+                Log.Warn("AI 设置写回等待 UI 线程超时（3 秒），改为直接写回并立即保存");
+                Apply();
                 return;
             }
-            _settings.Update(mutate);
+            Apply();
         }
         catch (Exception ex)
         {
             Log.Warn("保存 AI 设置失败（不影响当前使用）：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// v1.15：把 settings.json 里旧版的明文 API Key 迁移成 DPAPI 密文（dpapi:&lt;base64&gt;）并立即保存。
+    /// 已加密/未配置/DPAPI 不可用（仍返回明文）时不做改动。
+    /// </summary>
+    private void TryMigrateApiKeyToProtectedStorage()
+    {
+        try
+        {
+            var current = _settings.Current.Ai.ApiKey;
+            if (string.IsNullOrWhiteSpace(current) || AiApiSecurity.IsProtected(current)) return;
+            var protectedValue = AiApiSecurity.ProtectApiKey(current);
+            if (!AiApiSecurity.IsProtected(protectedValue)) return;
+            UpdateSettingsSafe(x => x.Ai.ApiKey = protectedValue);
+            Log.Info("AI 设置：旧版明文 API Key 已迁移为 Windows DPAPI 加密存储");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("迁移 API Key 存储方式失败（不影响使用）：" + ex.GetType().Name);
         }
     }
 
@@ -1274,9 +1492,6 @@ public sealed class AiService : IAiService, IDisposable
         return msg.Length > 200 ? msg[..200] : msg;
     }
 
-    private static string TruncateForLog(string text)
-        => string.IsNullOrEmpty(text) ? "" : (text.Length > 300 ? text[..300] + "…" : text);
-
     private void OnProcessExit(object? sender, EventArgs e)
     {
         try { Unload(); } catch { /* 进程退出，尽力而为 */ }
@@ -1290,5 +1505,3 @@ public sealed class AiService : IAiService, IDisposable
         Unload();
     }
 }
-
-

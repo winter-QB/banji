@@ -135,6 +135,9 @@
                 <StackPanel Orientation="Horizontal" Margin="2,8,0,0">
                     <Button x:Name="AiMappingButton" Content="AI 建议映射" Padding="12,5" Click="OnAiMappingClick"
                             ToolTip="让本地 Qwen 或你配置的 API 根据表头和样例判断学号/姓名/成绩列" />
+                    <Button x:Name="CancelAiMappingButton" Content="取消" Padding="10,5" Margin="8,0,0,0"
+                            Click="OnCancelAiMappingClick" Visibility="Collapsed"
+                            ToolTip="取消正在等待的 AI 映射请求（最多等 60 秒）" />
                     <TextBlock x:Name="AiMappingStatus" FontSize="11" Foreground="#8A93A3" VerticalAlignment="Center"
                                Margin="10,0,0,0" TextWrapping="Wrap" />
                 </StackPanel>

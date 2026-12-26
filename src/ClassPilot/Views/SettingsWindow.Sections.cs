@@ -51,7 +51,9 @@ public partial class SettingsWindow
             Card(
                 SliderRow("标准课时长度",
                     "抽签的公平约束窗口默认使用此长度；若在“抽签”分区开启“跟随当前课节”，则改用课表里这节课的真实时长（精确到秒）。",
-                    1, 180, s.ClassDurationMinutes, 1, v => $"{(int)Math.Round(v)} 分钟",
+                    SettingsRanges.ClassDurationMinutesMin, SettingsRanges.ClassDurationMinutesMax,
+                    Math.Clamp(s.ClassDurationMinutes, SettingsRanges.ClassDurationMinutesMin, SettingsRanges.ClassDurationMinutesMax),
+                    1, v => $"{(int)Math.Round(v)} 分钟",
                     v => Settings.Update(x => x.ClassDurationMinutes = (int)Math.Round(v))),
                 Divider(),
                 SliderRow("铃声误差",
@@ -67,11 +69,15 @@ public partial class SettingsWindow
                     Toggle(s.ShowClassEndNotice, v => Settings.Update(x => x.ShowClassEndNotice = v))),
                 Divider(),
                 SliderRow("提示停留秒数（旧版兼容）", "旧版全屏提示的停留时间；v1.3 起上课/下课已改为气泡，气泡停留秒数请在“提醒与隐藏”分区调整。",
-                    1, 30, s.NoticeDurationSeconds, 1, v => $"{(int)Math.Round(v)} 秒",
+                    SettingsRanges.NoticeDurationSecondsMin, SettingsRanges.NoticeDurationSecondsMax,
+                    Math.Clamp(s.NoticeDurationSeconds, SettingsRanges.NoticeDurationSecondsMin, SettingsRanges.NoticeDurationSecondsMax),
+                    1, v => $"{(int)Math.Round(v)} 秒",
                     v => Settings.Update(x => x.NoticeDurationSeconds = (int)Math.Round(v))),
                 Divider(),
                 SliderRow("下课超时行显示秒数", "下课后宠物上“距下课”行替换为“下课超时 mm:ss”的停留时间，之后自动恢复。",
-                    3, 60, s.EndOverrunSeconds, 1, v => $"{(int)Math.Round(v)} 秒",
+                    SettingsRanges.EndOverrunSecondsMin, SettingsRanges.EndOverrunSecondsMax,
+                    Math.Clamp(s.EndOverrunSeconds, SettingsRanges.EndOverrunSecondsMin, SettingsRanges.EndOverrunSecondsMax),
+                    1, v => $"{(int)Math.Round(v)} 秒",
                     v => Settings.Update(x => x.EndOverrunSeconds = (int)Math.Round(v)))
             ),
             Card(
@@ -167,7 +173,9 @@ public partial class SettingsWindow
         );
 
         var shapeCard = Card(
-            SliderRow("边框宽度", "默认 1.5px。", 0, 8, b.BorderThickness, 0.5, v => $"{v:0.0} px",
+            SliderRow("边框宽度", "默认 1.5px。", SettingsRanges.ButtonBorderThicknessMin, SettingsRanges.ButtonBorderThicknessMax,
+                Math.Clamp(b.BorderThickness, SettingsRanges.ButtonBorderThicknessMin, SettingsRanges.ButtonBorderThicknessMax),
+                0.5, v => $"{v:0.0} px",
                 v => UpdateButtons(x => x.BorderThickness = v)),
             Divider(),
             SliderRow("圆角 R", "默认 8，与 Win11 输入法预览框保持一致。", 0, 40, b.CornerRadius, 1, v => $"{v:0}",
@@ -275,7 +283,9 @@ public partial class SettingsWindow
                 Divider(),
                 ColorRow("边框颜色", "默认 #3E6BFF。", b.BorderColor, "#3E6BFF", v => Settings.Update(x => x.Bubble.BorderColor = v)),
                 Divider(),
-                SliderRow("边框粗细", "默认 2px。", 0, 8, b.BorderThickness, 0.5, v => $"{v:0.0} px",
+                SliderRow("边框粗细", "默认 2px。", SettingsRanges.BubbleBorderThicknessMin, SettingsRanges.BubbleBorderThicknessMax,
+                    Math.Clamp(b.BorderThickness, SettingsRanges.BubbleBorderThicknessMin, SettingsRanges.BubbleBorderThicknessMax),
+                    0.5, v => $"{v:0.0} px",
                     v => Settings.Update(x => x.Bubble.BorderThickness = v)),
                 Divider(),
                 ColorRow("文字颜色", "默认 #2E69FF。", b.TextColor, "#2E69FF", v => Settings.Update(x => x.Bubble.TextColor = v)),
@@ -796,14 +806,16 @@ public partial class SettingsWindow
             ),
             Card(
                 SliderRow("宠物无动态自动收起",
-                    "宠物 0~120 分钟无动态后自动收进屏幕侧边变成一道粗弧线；0 = 关闭（默认 10 分钟）。",
-                    0, 120, Math.Clamp(s.PetIdleCollapseMinutes, 0, 120), 1,
+                    "宠物 0~240 分钟无动态后自动收进屏幕侧边变成一道粗弧线；0 = 关闭（默认 10 分钟）。",
+                    SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax,
+                    Math.Clamp(s.PetIdleCollapseMinutes, SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax), 1,
                     v => v <= 0 ? "关闭" : $"{(int)Math.Round(v)} 分钟",
                     v => Settings.Update(x => x.PetIdleCollapseMinutes = (int)Math.Round(v))),
                 Divider(),
                 SliderRow("课表无操作自动折叠",
-                    "课表 0~120 分钟无操作后自动折叠成“下节课时间 + 下节课内容”；0 = 关闭（默认 10 分钟）。",
-                    0, 120, Math.Clamp(s.TimetableIdleFoldMinutes, 0, 120), 1,
+                    "课表 0~240 分钟无操作后自动折叠成“下节课时间 + 下节课内容”；0 = 关闭（默认 10 分钟）。",
+                    SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax,
+                    Math.Clamp(s.TimetableIdleFoldMinutes, SettingsRanges.IdleMinutesMin, SettingsRanges.IdleMinutesMax), 1,
                     v => v <= 0 ? "关闭" : $"{(int)Math.Round(v)} 分钟",
                     v => Settings.Update(x => x.TimetableIdleFoldMinutes = (int)Math.Round(v)))
             ),
@@ -1107,7 +1119,10 @@ public partial class SettingsWindow
                 Row("清醒一下", "程序内合成、随机播放的 0.3 秒以内单拍音效；音量在“通用”分区调节。",
                     ActionButton("播放一次", () => AppServices.Current.Audio.PlayRandomSting(), primary: true)),
                 Divider(),
-                SliderRow("超时全屏字号", "“计时器超时”文字大小。", 40, 200, s.Notice.TimerTimeoutFontSize, 1, v => $"{v:0}",
+                SliderRow("超时全屏字号", "“计时器超时”文字大小。",
+                    SettingsRanges.TimerTimeoutFontSizeMin, SettingsRanges.TimerTimeoutFontSizeMax,
+                    Math.Clamp(s.Notice.TimerTimeoutFontSize, SettingsRanges.TimerTimeoutFontSizeMin, SettingsRanges.TimerTimeoutFontSizeMax),
+                    1, v => $"{v:0}",
                     v => Settings.Update(x => x.Notice.TimerTimeoutFontSize = v))
             ),
             Card(
@@ -1450,7 +1465,8 @@ public partial class SettingsWindow
             TextWrapping = TextWrapping.Wrap,
             Text = "• 备份包含：设置、花名册、课表、临时换课、值日/单双周、抽签历史、宠物养成、远程永久授权密码\n" +
                    "• 备份文件是 .classpilot（本质是 zip），可以拷到 U 盘/网盘，换电脑或重装后恢复\n" +
-                   "• 恢复会覆盖当前全部本地数据，建议先“导出备份”一份当前数据\n" +
+                   "• 恢复只会用备份包内包含的白名单数据文件（设置/花名册/课表/临时换课/值日/抽签历史/宠物养成/远程永久授权密码）覆盖当前对应文件，其余文件保留；建议先“导出备份”一份当前数据\n" +
+                   "• 备份可能包含永久授权密钥、AI API Key 等敏感信息，请妥善保管，不要发给不可信的人\n" +
                    "• 恢复后请立即重启ClassPilot；重启前不要再改设置，避免旧数据写回覆盖备份\n" +
                    $"• 数据目录：{AppPaths.Root}"
         };
@@ -1461,7 +1477,7 @@ public partial class SettingsWindow
                 Row("导出备份", "选择保存位置，把当前全部数据打包成一个 .classpilot 备份文件。",
                     ActionButton("导出备份…", OnExportBackup, primary: true)),
                 Divider(),
-                Row("从备份恢复", "先预览备份信息（时间/版本/名单数/课表），确认后覆盖当前数据；恢复后需要重启ClassPilot生效。",
+                Row("从备份恢复", "先预览备份信息（时间/版本/名单数/课表），确认后只覆盖备份包内的白名单数据文件，其余文件保留；恢复后需要重启ClassPilot生效。",
                     ActionButton("从备份恢复…", OnRestoreBackup)),
                 Divider(),
                 Row("立即重启ClassPilot", "恢复备份后点这里让新数据立即生效（重启前不会把当前内存里的旧数据写回磁盘）。",
@@ -1638,7 +1654,9 @@ public partial class SettingsWindow
                 $"花名册：{info.RosterCount} 份（{info.StudentCount} 人）\n" +
                 $"课表：{(info.HasTimetable ? "有" : "无")}　设置：{(info.HasSettings ? "有" : "无")}\n" +
                 $"文件大小：{FormatFileSize(size)}\n\n" +
-                "恢复会覆盖当前全部本地数据（设置/花名册/课表/抽签历史/养成），确定继续吗？";
+                "恢复只会覆盖备份包内包含的白名单数据文件（设置/花名册/课表/临时换课/值日/抽签历史/宠物养成/远程永久授权密码），其余文件保留。\n\n" +
+                "⚠ 备份可能包含永久授权密钥、AI API Key 等敏感信息，请确认来源可信并妥善保管备份文件，不要发给不可信的人。\n\n" +
+                "确定继续恢复吗？";
             var confirm = MessageBox.Show(text, "恢复备份", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (confirm != MessageBoxResult.Yes) return;
 
@@ -1985,6 +2003,29 @@ public partial class SettingsWindow
         keywordPanel.Children.Add(keywordHint);
 
         var setupBanner = new StackPanel();
+        // v1.15.0：向导里这一步不强制阻断（可一路“下一步”），文案明确说明“现在可先跳过、之后首次打开值日窗口仍会要求配置”。
+        if (_wizardMode)
+        {
+            setupBanner.Children.Add(new Border
+            {
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xD6, 0xE4, 0xFF)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = new TextBlock
+                {
+                    Text = "这一步可以跳过：现在直接点底部“下一步”继续即可，值日/轮值之后可在“设置 → 值日与轮值”里配置。\n" +
+                           "注意：第一次打开“值日与轮值”窗口时，仍会要求先完成值日配置向导（其中“开学第一周”为必填项，不能跳过）。",
+                    FontFamily = FontRegular,
+                    FontSize = 12,
+                    Foreground = TextPrimary,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 20
+                }
+            });
+        }
         if (duty.NeedsFirstTimeSetup)
         {
             setupBanner.Children.Add(new TextBlock

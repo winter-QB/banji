@@ -34,11 +34,20 @@ public partial class RosterImportWindow : Window
     private SheetData? _sheet;
     private bool _suppressEvents;
     private bool _loaded;
+    // 复用同一个 AI 指令服务包装（内部走 AppServices.Current 的共享 AiService / 当前 AI 设置）
+    private readonly ClassPilot.Core.Ai.AiCommandService _aiCommand = new();
+    private CancellationTokenSource? _aiCts;
+    private bool _aiCancelledByUser;
 
     public RosterImportWindow()
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        Closed += (_, _) =>
+        {
+            // 关闭窗口时取消尚未返回的 AI 请求
+            try { _aiCts?.Cancel(); } catch { /* ignore */ }
+        };
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -211,17 +220,15 @@ public partial class RosterImportWindow : Window
         if (_suppressEvents || _sheet is null) return;
 
         var headerRow = GetSelectedHeaderRow();
-        var idColumn = ReadColumnIndex(IdColumnCombo);
-        var nameColumn = ReadColumnIndex(NameColumnCombo);
-        var scoreColumn = ReadColumnIndex(ScoreColumnCombo);
-
+        // 切换表头行后按新的表头（或“无表头”的数据区）重新分析，套用新的建议映射并刷新样例
+        var analysis = RosterImportAnalyzer.Analyze(_sheet, headerRow);
         var labels = RosterImportAnalyzer.BuildColumnLabels(_sheet, headerRow);
         _suppressEvents = true;
         try
         {
-            FillColumnCombo(IdColumnCombo, labels, idColumn);
-            FillColumnCombo(NameColumnCombo, labels, nameColumn);
-            FillColumnCombo(ScoreColumnCombo, labels, scoreColumn);
+            FillColumnCombo(IdColumnCombo, labels, analysis.IdColumn);
+            FillColumnCombo(NameColumnCombo, labels, analysis.NameColumn);
+            FillColumnCombo(ScoreColumnCombo, labels, analysis.ScoreColumn);
         }
         finally
         {
@@ -256,19 +263,32 @@ public partial class RosterImportWindow : Window
             MessageBox.Show(this, "请先选择一个花名册文件。", "AI 建议映射", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        if (_aiCts is not null) return; // 已有请求在进行中
+        var sheet = _sheet;
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        _aiCts = cts;
+        _aiCancelledByUser = false;
         try
         {
             AiMappingButton.IsEnabled = false;
-            AiMappingStatus.Text = "正在让 AI 看表头与样例…";
+            AiMappingButton.Content = "AI 思考中…";
+            CancelAiMappingButton.Visibility = Visibility.Visible;
+            AiMappingStatus.Text = "正在让 AI 看表头与样例…（最多等 60 秒，可点“取消”）";
             var headerRow = GetSelectedHeaderRow();
-            var labels = RosterImportAnalyzer.BuildColumnLabels(_sheet, headerRow);
-            var rows = RosterImportAnalyzer.BuildPreviewRows(_sheet, headerRow, 4);
+            var labels = RosterImportAnalyzer.BuildColumnLabels(sheet, headerRow);
+            var rows = RosterImportAnalyzer.BuildPreviewRows(sheet, headerRow, 4);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("列（从0开始）：" + string.Join(" | ", labels.Select((x, i) => $"{i}:{x}")));
             foreach (var row in rows)
                 sb.AppendLine("样例：" + string.Join(" | ", row));
             const string system = "你是花名册导入助手。根据表头和样例判断哪列是学号、姓名、成绩。只输出 JSON：{\"id\":整数或null,\"name\":整数或null,\"score\":整数或null,\"reply\":\"一句中文\"}。列号从0开始。";
-            var raw = await new ClassPilot.Core.Ai.AiCommandService().CompleteAsync(system, sb.ToString(), 128, 0.1);
+            var raw = await _aiCommand.CompleteAsync(system, sb.ToString(), 128, 0.1, cts.Token);
+            if (!ReferenceEquals(_sheet, sheet))
+            {
+                // 等待期间用户切换了工作表，旧建议不能再套到新表上
+                AiMappingStatus.Text = "工作表已切换，本次 AI 建议未应用。";
+                return;
+            }
             if (string.IsNullOrWhiteSpace(raw))
             {
                 AiMappingStatus.Text = "没有拿到模型回答。请先加载本地 Qwen，或在 AI 指令的服务设置里填写 API Key。";
@@ -296,6 +316,12 @@ public partial class RosterImportWindow : Window
             var reply = root.TryGetProperty("reply", out var rp) ? rp.GetString() : null;
             AiMappingStatus.Text = string.IsNullOrWhiteSpace(reply) ? "已应用 AI 建议的列映射。" : "已应用 AI 建议：" + reply;
         }
+        catch (OperationCanceledException)
+        {
+            AiMappingStatus.Text = _aiCancelledByUser
+                ? "已取消 AI 建议，当前映射保持不变。"
+                : "AI 映射超过 60 秒，已取消；当前映射保持不变。";
+        }
         catch (Exception ex)
         {
             Log.Error("AI 花名册映射失败", ex);
@@ -304,8 +330,23 @@ public partial class RosterImportWindow : Window
         finally
         {
             _suppressEvents = false;
+            if (ReferenceEquals(_aiCts, cts))
+            {
+                _aiCts = null;
+                cts.Dispose();
+            }
             AiMappingButton.IsEnabled = true;
+            AiMappingButton.Content = "AI 建议映射";
+            CancelAiMappingButton.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void OnCancelAiMappingClick(object sender, RoutedEventArgs e)
+    {
+        if (_aiCts is null) return;
+        _aiCancelledByUser = true;
+        try { _aiCts.Cancel(); } catch { /* ignore */ }
+        AiMappingStatus.Text = "正在取消 AI 建议…";
     }
 
     private static int? ReadColumnIndex(ComboBox combo)
@@ -450,7 +491,8 @@ public partial class RosterImportWindow : Window
         try
         {
             ImportButton.IsEnabled = false;
-            var roster = AppServices.Current.Rosters.Import(path, options);
+            var rosterService = AppServices.Current.Rosters;
+            var roster = rosterService.Import(path, options);
             try
             {
                 AppServices.Current.Rosters.SetActive(roster.Id);
@@ -460,8 +502,13 @@ public partial class RosterImportWindow : Window
                 Log.Error("导入后设置当前花名册失败", ex);
             }
 
+            // 重复学号/同名学生/缺少学号等提示：让用户知道哪些行被跳过
+            var importWarnings = (rosterService as RosterService)?.LastImportWarnings;
+            var warningText = importWarnings is { Count: > 0 }
+                ? "\n\n提示：\n· " + string.Join("\n· ", importWarnings)
+                : "";
             MessageBox.Show(this,
-                $"导入成功！\n\n花名册：“{roster.Name}”\n学生人数：{roster.Students.Count} 人\n已自动设为当前抽签花名册。",
+                $"导入成功！\n\n花名册：“{roster.Name}”\n学生人数：{roster.Students.Count} 人\n已自动设为当前抽签花名册。{warningText}",
                 "导入花名册", MessageBoxButton.OK, MessageBoxImage.Information);
             Close();
         }
