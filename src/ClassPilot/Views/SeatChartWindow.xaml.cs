@@ -128,11 +128,12 @@ public partial class SeatChartWindow : Window
         if (_loading) return;
         var previousRosterId = _cfg.RosterId;
         _roster = RosterCombo.SelectedItem as Roster;
-        _cfg.RosterId = _roster?.Id ?? "";
-        if (!string.Equals(previousRosterId, _cfg.RosterId, StringComparison.Ordinal) &&
+        var newRosterId = _roster?.Id ?? "";
+        if (!string.Equals(previousRosterId, newRosterId, StringComparison.Ordinal) &&
             (_cfg.Seats.Count > 0 || _cfg.GuardianSeats.Count > 0))
         {
             // 旧座位记录的是旧花名册学生的 Key/姓名；换名单后必须重填或清空，不能继续显示旧名单的人。
+            // 先 PushUndo 再改 RosterId：撤销时恢复到旧花名册 + 旧座位，而不是新名单配旧座位。
             PushUndo();
             var refill = _roster is not null && MessageBox.Show(
                 "已切换花名册。是否用新花名册的学生重新填入座位？\n\n选“是”按新名单重排（可撤销）；选“否”清空现有座位，改为手动安排。",
@@ -142,6 +143,7 @@ public partial class SeatChartWindow : Window
             _selectedTag = null;
             if (refill && _roster is not null) FillRoster();
         }
+        _cfg.RosterId = newRosterId;
         _cfg.Normalize();
         RefreshStudentCombo();
         Persist();
@@ -226,6 +228,13 @@ public partial class SeatChartWindow : Window
         try
         {
             _cfg = _undo.Pop().Clone();
+            _roster = Svc.Rosters.Get(_cfg.RosterId) ?? Svc.Rosters.Active ?? Svc.Rosters.Rosters.FirstOrDefault();
+            if (_roster is not null)
+            {
+                _loading = true;
+                try { RosterCombo.SelectedItem = _roster; } finally { _loading = false; }
+            }
+            RefreshStudentCombo();
             Persist();
             _selectedTag = null;
             RefreshPreview();

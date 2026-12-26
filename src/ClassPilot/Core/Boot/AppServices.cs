@@ -322,6 +322,8 @@ public sealed class AppServices
                 Rosters.Save();
                 Timetable.Save();
             }
+            // 先释放单实例互斥量：否则新进程可能在旧进程退出前抢跑，误判已有实例而把自己关掉。
+            try { (Application.Current as ClassPilot.App)?.ReleaseSingleInstance(); } catch { /* ignore */ }
             var exe = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exe))
                 Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
@@ -348,6 +350,7 @@ public sealed class AppServices
                 Rosters.Save();
                 Timetable.Save();
             }
+            try { (Application.Current as ClassPilot.App)?.ReleaseSingleInstance(); } catch { /* ignore */ }
             var exe = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exe))
                 Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });

@@ -1,4 +1,4 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 <#
 .SYNOPSIS
     验证“单文件发布版 / 安装版”能否加载 LLamaSharp 本地模型并生成内容（隔离实例，不碰用户实例）。
@@ -46,8 +46,9 @@ function Assert-True([bool]$Condition, [string]$Message) {
 }
 
 # 与 AppPaths 一致：设置 CLASSPILOT_INSTANCE_SUFFIX 后，日志在 %APPDATA%\ClassPilot-qa-<suffix>\logs，而不是正式数据目录。
-$safeSuffix = ($Suffix -replace '[^A-Za-z0-9]', '')
-$dataFolder = if ($safeSuffix) { "ClassPilot-qa-$safeSuffix" } else { "ClassPilot" }
+$safeSuffix = ($Suffix -replace '[^\p{L}\p{Nd}]', '')
+if ([string]::IsNullOrWhiteSpace($Suffix)) { $dataFolder = "ClassPilot" }
+else { if (-not $safeSuffix) { $safeSuffix = "qa" }; $dataFolder = "ClassPilot-qa-$safeSuffix" }
 $logDir = Join-Path $env:APPDATA "$dataFolder\logs"
 $logFile = $null
 function Get-AppLog {

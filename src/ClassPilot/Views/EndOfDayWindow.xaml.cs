@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using ClassPilot.Core.Abstractions;
 using ClassPilot.Core.Boot;
 using ClassPilot.Core.Infrastructure;
+using ClassPilot.Core.Models;
 
 namespace ClassPilot.Views;
 
@@ -43,7 +44,8 @@ public partial class EndOfDayWindow : Window
                 if (ov is not null && ov.CourseReplacements.TryGetValue(p.Index, out var replaced))
                     course = replaced; // 替换成空字符串/null = 当天这节课改为空课，不再回退周课表
                 else
-                    course = parityEnabled ? tt.CourseAt(tomorrow.DayOfWeek, p.Index, parity) : tt.CourseAt(tomorrow.DayOfWeek, p.Index);
+                    // 关闭单双周时只认通用课程（与 ScheduleService 一致）；CourseAt 旧重载会回退到任意单/双周专用条目。
+                    course = parityEnabled ? tt.CourseAt(tomorrow.DayOfWeek, p.Index, parity) : tt.EntryAt(tomorrow.DayOfWeek, p.Index, WeekType.All)?.Course;
                 if (string.IsNullOrWhiteSpace(course)) continue;
                 any = true;
                 TomorrowPanel.Children.Add(new TextBlock

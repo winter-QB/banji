@@ -114,7 +114,7 @@ public sealed class AiCommandService
         {
             if (text.Contains("正计时")) args["kind"] = "stopwatch";
             else if (text.Contains("倒计时")) args["kind"] = "countdown";
-            var m = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)\s*分钟");
+            var m = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)\s*分(?:钟)?");
             if (m.Success) args["minutes"] = m.Groups[1].Value;
             var s = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)\s*秒");
             if (s.Success) args["seconds"] = s.Groups[1].Value;
@@ -434,7 +434,7 @@ public sealed class AiCommandService
                 var hasMinutes = int.TryParse(Arg(plan, "minutes", ""), out var minutes);
                 var hasSeconds = int.TryParse(Arg(plan, "seconds", ""), out var seconds);
                 if (!hasMinutes && !hasSeconds) minutes = 5;
-                var totalSeconds = Math.Clamp(minutes * 60 + seconds, 1, 180 * 60);
+                var totalSeconds = (int)Math.Clamp((long)minutes * 60 + seconds, 1, 180 * 60);
                 _svc.Timers.StartCountdown(TimeSpan.FromSeconds(totalSeconds));
                 var mm = totalSeconds / 60;
                 var ss = totalSeconds % 60;

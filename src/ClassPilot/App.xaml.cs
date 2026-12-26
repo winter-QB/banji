@@ -773,11 +773,18 @@ public partial class App : Application
         Log.Info("QA：已恢复原课表");
     }
 
+    /// <summary>重启时先释放单实例互斥量，避免新进程启动过快误判“已有实例”而立即退出。</summary>
+    public void ReleaseSingleInstance()
+    {
+        try { _instanceMutex?.ReleaseMutex(); } catch { /* ignore */ }
+        try { _instanceMutex?.Dispose(); } catch { /* ignore */ }
+        _instanceMutex = null;
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _ipc?.Dispose();
-        try { _instanceMutex?.ReleaseMutex(); } catch { /* ignore */ }
-        _instanceMutex?.Dispose();
+        ReleaseSingleInstance();
         base.OnExit(e);
     }
 }

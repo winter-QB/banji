@@ -300,7 +300,8 @@ public sealed class AiService : IAiService, IDisposable
         {
             try { weights?.Dispose(); } catch { /* ignore */ }
             Log.Error("AI 模型加载失败（将回退为未加载状态）", ex);
-            SetStatus(AiModelStatus.Failed);
+            // 已有加载好的模型时，新模型（损坏/OOM/自检失败）加载失败不应把旧模型打成 Failed。
+            if (_weights is null) SetStatus(AiModelStatus.Failed);
             return false;
         }
         finally
@@ -700,6 +701,9 @@ public sealed class AiService : IAiService, IDisposable
         {
             await _generateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             started = true;
+            // 持锁后重新取快照：若等待锁期间被 Unload，旧 weights 已被释放，必须放弃本次生成。
+            if (!TryGetModelSnapshot(out weights, out modelParams) || weights is null || modelParams is null)
+                return null;
 
             using var context = weights.CreateContext(modelParams);
             var counter = MakeTokenCounter(context);
@@ -792,6 +796,8 @@ public sealed class AiService : IAiService, IDisposable
         {
             await _generateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             started = true;
+            if (!TryGetModelSnapshot(out weights, out modelParams) || weights is null || modelParams is null)
+                return null;
             using var context = weights.CreateContext(modelParams);
             var executor = new InteractiveExecutor(context);
             var inferenceParams = new InferenceParams
@@ -1055,6 +1061,9 @@ public sealed class AiService : IAiService, IDisposable
                 await _generateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 acquired = true;
             }
+            // 持锁后重新取快照，避免 Unload 在“取快照”和“拿到生成锁”之间释放旧权重。
+            if (!TryGetModelSnapshot(out weights, out modelParams) || weights is null || modelParams is null)
+                return null;
 
             using var context = weights.CreateContext(modelParams);
             var executor = new InteractiveExecutor(context);
@@ -1281,6 +1290,5 @@ public sealed class AiService : IAiService, IDisposable
         Unload();
     }
 }
-
 
 

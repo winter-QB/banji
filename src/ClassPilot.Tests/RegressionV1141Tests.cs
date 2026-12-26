@@ -154,5 +154,9 @@ public static class RegressionV1141Tests
         var mixed = (AiCommandPlan)method.Invoke(null, new object[] { plan, "开始1分钟30秒倒计时" })!;
         Assert.Equal("1", mixed.Args.GetValueOrDefault("minutes"));
         Assert.Equal("30", mixed.Args.GetValueOrDefault("seconds"));
+
+        var shortForm = (AiCommandPlan)method.Invoke(null, new object[] { plan, "开始1分30秒倒计时" })!;
+        Assert.Equal("1", shortForm.Args.GetValueOrDefault("minutes"));
+        Assert.Equal("30", shortForm.Args.GetValueOrDefault("seconds"));
     }
 }
